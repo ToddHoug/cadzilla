@@ -1,0 +1,381 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; CZFLICK.Z88 -- display flicker test matrix for the real board (8080 code)
+;
+; Dark bars about 16 px wide flicker across the picture during heavy drawing
+; and during palette cycling. This program crosses a drawing source with one
+; kind of host bus activity at a time, over a static picture, so that the
+; owner can see which combination makes the bars (README.md has the matrix
+; and the scope recipe).
+;
+; The picture: the whole screen bright white (index 0FFH), with a red tick
+; every 16 px (x = 16k, one display fetch apart). Colour 0 starts bright
+; magenta: nothing on the screen uses it, so magenta means the shift
+; registers loaded zeros, and black means a blank (~BLANK, or the Bt453's
+; own ~CS, which forces the black level).
+;
+; A test is two keys, a drawing source then a host activity, e.g. 1Q:
+;   0  no drawing
+;   1  CLR over the off-screen frame words 60000H-FFFFFH (writes only)
+;   2  SCLR OR 0 over the same words (read-modify-write, no change)
+;   3  SCLR OR 0 over the visible screen (read-modify-write, no change)
+;
+;   Q  quiet: a delay loop, no I/O at all
+;   N  IN from port 10H (not this board)
+;   S  ACRTC status reads (CZRSR)
+;   F  ACRTC FIFO writes: WPR MASK = 0FFFFH, its value already (drawing 0)
+;   A  Bt453 address-register writes
+;   P  Bt453 palette writes: entry 0F0H re-written with the same RGB
+;   O  MODE register re-written with its shadowed value
+;
+; Each test runs 16-48 slices of 8192 loop passes (about 10-16 s at 2 MHz,
+; set per activity in ACTTAB) with no console I/O. Between slices the
+; drawing is refilled if the write FIFO is empty: one status read, then 8
+; words, the size of the FIFO. Other keys: M colour 0 magenta/black, D the
+; ACP timing check (10 off-screen CLRs, timed from the console), X exit.
+;
+; Every ACRTC access goes through cz88gfx's aligned CZPORT routines. After
+; any Bt453 or MODE write the ACRTC's AR is set again (ARFIX) before the
+; ACRTC is used: such writes have disturbed it on the real board (czgfx 1.6).
+;
+        INCLUDE "CZ88GFX.INC"
+;
+        ORG     0100H           ;a CP/M .COM
+;
+BDOS    EQU     0005H
+CONIN   EQU     1
+CONOUT  EQU     2
+PSTRING EQU     9
+CR      EQU     0DH
+LF      EQU     0AH
+;
+NBPORT  EQU     10H             ;an I/O port that isn't this board's
+PALIX   EQU     0F0H            ;the palette entry P re-writes
+TICK    EQU     RED+BRIGHT
+SLICEN  EQU     8192            ;loop passes per slice
+;
+START:  LXI     H,0
+        DAD     SP
+        SHLD    OLDSP
+        LXI     SP,STACK
+        LXI     D,MHELLO
+        CALL    PRINT
+        GINIT   CZM1K
+        CALL    PICT
+        GPAL    PALIX,1,2,3     ;P's entry, with the values P writes
+        CALL    C0MAG
+;
+; ---- the menu ----
+;
+MENU:   LXI     D,MMENU
+        CALL    PRINT
+        CALL    GETKEY
+        CPI     'X'
+        JZ      QUIT
+        CPI     'M'
+        JZ      KEYM
+        CPI     'D'
+        JZ      KEYD
+        SUI     '0'
+        JC      BADKEY
+        CPI     4
+        JNC     BADKEY
+        STA     DRAWK
+        CALL    GETKEY          ;the host activity
+        LXI     H,ACTTAB
+FINDA:  MOV     B,A
+        MOV     A,M
+        ORA     A
+        JZ      BADKEY
+        CMP     B
+        JZ      GOTA
+        MOV     A,B
+        INX     H
+        INX     H
+        INX     H
+        INX     H
+        INX     H
+        JMP     FINDA
+GOTA:   INX     H
+        MOV     A,M             ;1 if it disturbs the ACRTC's AR
+        STA     ACTFX
+        INX     H
+        MOV     A,M             ;its slice count
+        STA     NSLICE
+        INX     H
+        CALL    CZLDW           ;DE = the activity routine
+        XCHG
+        SHLD    ACTJ+1
+        MOV     A,B
+        CPI     'F'             ;F needs the FIFO to itself
+        JNZ     RUNT
+        LDA     DRAWK
+        ORA     A
+        JZ      RUNT
+        LXI     D,MFDRAW
+        CALL    PRINT
+        JMP     MENU
+;
+BADKEY: LXI     D,MBAD
+        CALL    PRINT
+        JMP     MENU
+;
+; ---- run one test ----
+;
+RUNT:   LXI     D,MRUN
+        CALL    PRINT
+        LDA     DRAWK           ;the drawing's 8-word table, if any
+        ADD     A
+        MOV     E,A
+        MVI     D,0
+        LXI     H,DRWTAB
+        DAD     D
+        CALL    CZLDW
+        XCHG
+        SHLD    DRWP
+        LDA     NSLICE
+        MOV     C,A
+SLICE:  CALL    SERV            ;refill the drawing
+        LXI     D,SLICEN
+PASS:
+ACTJ:   CALL    AQUIET          ;the activity (patched)
+        DCX     D
+        MOV     A,D
+        ORA     E
+        JNZ     PASS
+        DCR     C
+        JNZ     SLICE
+        CALL    FIXAR           ;let the drawing finish
+        GWAIT
+        LXI     D,MDONE
+        CALL    PRINT
+        JMP     MENU
+;
+; SERV -- between slices: if drawing and the write FIFO is empty, queue
+; the drawing's 8 words. Keeps C.
+;
+SERV:   LHLD    DRWP
+        MOV     A,H
+        ORA     L
+        RZ
+        CALL    FIXAR
+        CALL    CZRSR
+        ANI     SRWFE
+        RZ                      ;the last load is still in the FIFO
+        PUSH    B
+        LXI     B,8
+        CALL    CZSEND
+        POP     B
+        RET
+;
+; FIXAR -- set the ACRTC's AR to r00 again if the activity may have
+; disturbed it: re-write the DCR with the value CZINIT gave it (CZWREG
+; leaves AR = r00).
+;
+FIXAR:  LDA     ACTFX
+        ORA     A
+        RZ
+ARFIX:  PUSH    B
+        PUSH    H
+        MVI     B,06H           ;DCR: SE1, base screen displayed
+        LXI     H,4000H
+        CALL    CZWREG
+        POP     H
+        POP     B
+        RET
+;
+; ---- the host activities: each keeps BC and DE ----
+;
+AQUIET: RET
+;
+ANONB:  IN      NBPORT
+        RET
+;
+ASTAT:  JMP     CZRSR
+;
+AFIFO:  LXI     H,0804H         ;WPR MASK
+        CALL    CZPUTW
+        LXI     H,0FFFFH        ;  = all bits, as GINIT set it
+        JMP     CZPUTW
+;
+AADDR:  MVI     A,PALIX
+        OUT     DACADR
+        RET
+;
+APAL:   MVI     A,PALIX
+        OUT     DACADR
+        MVI     A,1
+        OUT     DACPAL
+        MVI     A,2
+        OUT     DACPAL
+        MVI     A,3
+        OUT     DACPAL
+        RET
+;
+AMODE:  LDA     CZMREG
+        OUT     MODEREG
+        RET
+;
+; ---- M: colour 0 magenta or black ----
+;
+KEYM:   LDA     C0FLG
+        ORA     A
+        JZ      KEYM1
+        CALL    C0BLK
+        JMP     MENU
+KEYM1:  CALL    C0MAG
+        JMP     MENU
+;
+C0MAG:  GPAL    0,255,0,255
+        MVI     A,1
+        STA     C0FLG
+        LXI     D,MC0MAG
+        JMP     C0X
+C0BLK:  GPAL    0,0,0,0
+        XRA     A
+        STA     C0FLG
+        LXI     D,MC0BLK
+C0X:    CALL    PRINT
+        JMP     ARFIX
+;
+; ---- D: the ACP check, 10 off-screen CLRs, each waited for ----
+;
+; In display priority (ACP=0) the chip draws only in the retraces; in
+; drawing priority it also takes display cycles and is about 4 times
+; faster. Time it from the two console lines.
+;
+KEYD:   LXI     D,MDSTRT
+        CALL    PRINT
+        MVI     C,10
+KEYD1:  LXI     H,TCLR
+        PUSH    B
+        LXI     B,8
+        CALL    CZSEND
+        POP     B
+        GWAIT
+        DCR     C
+        JNZ     KEYD1
+        LXI     D,MDEND
+        CALL    PRINT
+        JMP     MENU
+;
+; ---- X: give the board back as GINIT leaves it ----
+;
+QUIT:   GINIT   CZM1K
+        LXI     D,MBYE
+        CALL    PRINT
+        LHLD    OLDSP
+        SPHL
+        RET
+;
+; ---- the static picture ----
+;
+PICT:   GCLS    WHITE+BRIGHT
+        GCOLOR  TICK
+        LXI     H,0
+PICT1:  LXI     D,0
+        CALL    CZMOVE
+        LXI     D,768           ;(the end point isn't drawn)
+        CALL    CZLINE
+        LXI     D,16
+        DAD     D
+        MOV     A,H
+        CPI     4               ;up to x = 1008
+        JC      PICT1
+        GWAIT
+        RET
+;
+; ---- console ----
+;
+; GETKEY -- A = the next key, upper case, then CR LF
+;
+GETKEY: MVI     C,CONIN
+        CALL    BDOS
+        CPI     'a'
+        JC      GETK1
+        SUI     20H
+GETK1:  PUSH    PSW
+        LXI     D,MCRLF
+        CALL    PRINT
+        POP     PSW
+        RET
+;
+PRINT:  MVI     C,PSTRING       ;print the $-terminated string at DE
+        JMP     BDOS
+;
+; ---- tables ----
+;
+; Host activities: key, ARFIX needed (1), slices, routine. The slice
+; counts keep every test at about 10-16 s on a 2 MHz 8080 (counted in
+; altairsim's T-states; the ACRTC's DTACK waits on the board add a little).
+;
+ACTTAB: DB      'Q',0,48
+        DW      AQUIET
+        DB      'N',0,48
+        DW      ANONB
+        DB      'S',0,48
+        DW      ASTAT
+        DB      'F',0,16
+        DW      AFIFO
+        DB      'A',1,48
+        DW      AADDR
+        DB      'P',1,24
+        DW      APAL
+        DB      'O',1,48
+        DW      AMODE
+        DB      0
+;
+; Drawing sources 0-3: their 8-word FIFO loads (0: none)
+;
+DRWTAB: DW      0,TCLR,TSCLRO,TSCLRV
+;
+; RWP = base screen, word 60000H (the first word after 768 rasters of 512
+; words), then 1280 rasters of 512 words, to the end of the 1M-word frame
+;
+TCLR:   DW      080CH,4060H     ;WPR RWP: DN=01 base, RWPH = 60H
+        DW      080DH,0000H
+        DW      5800H,0000H     ;CLR, data 0
+        DW      511,-1279       ;AX = 512 words, AY = 1280 rasters down
+TSCLRO: DW      080CH,4060H
+        DW      080DH,0000H
+        DW      5C01H,0000H     ;SCLR OR 0: read, OR nothing, write back
+        DW      511,-1279
+;
+; the visible screen, word 0, 768 rasters
+;
+TSCLRV: DW      080CH,4000H
+        DW      080DH,0000H
+        DW      5C01H,0000H
+        DW      511,-767
+;
+; ---- messages ----
+;
+MHELLO: DB      "CZFLICK -- flicker test matrix, 1024x768",CR,LF,"$"
+MMENU:  DB      CR,LF
+        DB      "Draw: 0 none 1 CLR off 2 SCLR off 3 SCLR on",CR,LF
+        DB      "Host: Q quiet N IN 10H S status F FIFO",CR,LF
+        DB      "      A DAC addr P palette O MODE",CR,LF
+        DB      "M colour 0, D ACP timing, X exit",CR,LF
+        DB      "Test? $"
+MBAD:   DB      "?",CR,LF,"$"
+MFDRAW: DB      "F only with drawing 0",CR,LF,"$"
+MRUN:   DB      "run$"
+MDONE:  DB      " done",CR,LF,"$"
+MC0MAG: DB      "colour 0 magenta",CR,LF,"$"
+MC0BLK: DB      "colour 0 black",CR,LF,"$"
+MDSTRT: DB      "D start$"
+MDEND:  DB      " D end",CR,LF,"$"
+MBYE:   DB      "Bye.",CR,LF,"$"
+MCRLF:  DB      CR,LF,"$"
+;
+; ---- variables ----
+;
+DRAWK:  DB      0               ;drawing source 0-3
+ACTFX:  DB      0               ;1: the activity may disturb AR
+NSLICE: DB      0               ;slices in this test
+C0FLG:  DB      0               ;1: colour 0 is magenta
+DRWP:   DW      0               ;the drawing's FIFO load, 0 = none
+OLDSP:  DW      0
+        DEFS    64
+STACK:
