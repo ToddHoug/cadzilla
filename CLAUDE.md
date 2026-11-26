@@ -80,7 +80,7 @@ board and can be assembled/run on real S100/Altair bus hardware or altairsim emu
   - `build.sh` builds it on the host in DOSBox into the gitignored
     `build/CZ86GFX.L86` and links the check `CZ86CHK`; `tools/release.sh`
     snapshots `CZ86GFX.L86` + `CZ86GFX.INC` into `releases/<ver>/`
-    (`CZ86VER` in `CZ86GFX.INC`). No release has been made yet.
+    (`CZ86VER` in `CZ86GFX.INC`). Release 1.6 exists.
   - An x86 project pins a release (or `dev`) in its tracked `cz86gfx.version`;
     `dosbuild.py` and the cdos build put its two files beside the sources.
     The `.SUB` links `CZ86GFX.L86[S]` and the `.A86` has `INCLUDE CZ86GFX.INC`.

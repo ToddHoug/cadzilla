@@ -72,7 +72,8 @@ def build(proj):
             if f.is_file():
                 shutil.copy(f, tmp / f.name.upper())
         for f in x86_pin(proj):         # the pinned cz86gfx: CZ86GFX.INC, CZ86GFX.L86
-            shutil.copy(f, tmp / f.name)
+            shutil.copyfile(f, tmp / f.name)    # (not copy: a release is read-only,
+                                                # and the tools open files for writing)
         for d in conf.get("put", "").split():
             for f in (proj / d).iterdir():
                 if f.is_file():

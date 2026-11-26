@@ -311,7 +311,7 @@ def cdos_build(proj, name, conf, lines, objs, binary, text, log, verbose):
         if pin:
             with tempfile.TemporaryDirectory(prefix="cz86pin-") as tmp:
                 for f in pin:
-                    shutil.copy(f, Path(tmp) / f.name)
+                    shutil.copyfile(f, Path(tmp) / f.name)
                 s.hostdir(Path(tmp))
                 s.cmd("R *.*", 300)
         for line in lines:

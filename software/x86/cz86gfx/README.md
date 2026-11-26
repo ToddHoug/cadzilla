@@ -54,7 +54,7 @@ software/x86/cz86gfx/build.sh           # DOSBox: build/CZ86GFX.L86, and links C
 software/x86/cz86gfx/tools/release.sh   # snapshot into releases/<ver>/ (read-only)
 ```
 
-No release has been made yet; consumers use `dev`.
+Release 1.6 is in `releases/1.6/` (`CZ86GFX.L86`, `CZ86GFX.INC`). It is never edited: raise `CZ86VER` for the next one.
 
 ## Status
 
