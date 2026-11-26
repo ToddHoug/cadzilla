@@ -113,6 +113,17 @@ else
   printf '  %-10s skipped  %s\n' z88dk "${why#error: } -- sudo snap install z88dk --edge; the z88dk and zcc projects won't be built"
 fi
 
+# pascal100: optional, the 16-bit IEEE 696 / CP/M-86 machine (tools/pascal100/);
+# the same search as p100session.py
+P100_BIN="${PASCAL100:-}"
+[ -n "$P100_BIN" ] || P100_BIN="$(command -v pascal100 || true)"
+[ -n "$P100_BIN" ] || P100_BIN="$HOME/Projects/Open_Source/pascal100/build/pascal100"
+if [ -x "$P100_BIN" ] && "$P100_BIN" -n -x "SHOW BOARD cadzilla" -x QUIT >/dev/null 2>&1; then
+  ok pascal100 "$("$P100_BIN" --version | head -n1)  ($P100_BIN)"
+else
+  opt pascal100 "only for 16-bit/CP/M-86 work (tools/pascal100/README.md): a pascal100 with the cadzilla board, on PATH or \$PASCAL100"
+fi
+
 if [ -d tools/altairsim/upstream/GSX ]; then
   ok gsx "tools/altairsim/upstream/ (fetch_upstream.sh)"
 else

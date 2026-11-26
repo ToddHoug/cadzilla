@@ -30,6 +30,7 @@ tools/altairsim/upstream/*
 # altairsim's own command-history file -- can leak into pristine/ if it's ever booted
 # directly (which it never should be); ignored everywhere as a safety net
 .altairsim_history
+.pascal100_history
 
 # OS
 .DS_Store

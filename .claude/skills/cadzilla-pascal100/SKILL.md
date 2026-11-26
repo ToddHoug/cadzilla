@@ -1,0 +1,142 @@
+---
+name: cadzilla-pascal100
+description: Runs and debugs CADzilla software on pascal100, the IEEE 696 (16-bit S-100) sibling of altairsim -- an 8086 CompuPro CPU 86/87 booting CompuPro CP/M-86 1.1 with the CADzilla board in 16-bit mode (host_bus SW1-6, io_decode SW1-7, word OUT DX,AX to the ACRTC at 72H) -- on a project's own work/ copy of the tracked pristine cadzilla86 machine, driven through the pascal100 MCP server (mcp__pascal100__* tools) or headlessly with tools/pascal100/scripts/p100session.py. Use this whenever the user mentions pascal100, IEEE 696, the 16-bit bus, 16-bit I/O, the 8086/8088/80286, CP/M-86, ASM86, GENCMD, DDT86, .CMD or .A86 files, the cadzilla86 machine, host_bus or io_decode, or wants to run, test or debug something "on the 16-bit machine" or "under CP/M-86", or to set up an x86 toolchain for the board -- that toolchain builds on this skill. For 8-bit CP/M 2.2 work on altairsim use the cadzilla-build-* skills (asm, m80, rmac, z88dk, zcc) instead.
+---
+
+# CADzilla on pascal100 (CP/M-86, 16-bit bus)
+
+pascal100 runs the CADzilla on a 16-bit IEEE 696 bus. Use it the same way as
+altairsim: a tracked, read-only pristine machine; each project's own `work/`
+copy; the MCP server for running and debugging; a headless driver for scripted
+runs. `tools/pascal100/README.md` has the background. This file is the working
+procedure.
+
+## 0. Before touching the emulator
+
+- **The tools must be loaded.** Check for `mcp__pascal100__run`. If it is
+  missing, point the user at the README's "One-time setup" (`claude mcp add
+  pascal100 -- …/pascal100 -n --mcp`, then a new session). Don't guess at setup.
+  For a scripted run without MCP, use `p100session.py` (below).
+- **Pick the `work/`.** For a project that is `software/<tc>/<name>/work/`;
+  for a throwaway run, a directory in the scratchpad.
+- **Make or refresh it** with `tools/pascal100/scripts/sync_pristine.sh <work>`.
+  `--machine-only` keeps the disks. A full sync resets the disks to pristine and
+  discards everything built there, so ask first if the `work/` already exists.
+- **Never** `CONFIG LOAD`, `MOUNT` or boot anything under
+  `tools/pascal100/pristine/`. If `SHOW MOUNTS` names pristine, stop and reload
+  the work machine. A write-protect error means you are on the wrong path:
+  never fix it with `chmod`.
+- **One writer per disk.** Never run `p100session.py` on a `work/` that the MCP
+  server has loaded. Close the MCP session first (step 4).
+
+## 1. Load the work machine and boot
+
+```
+monitor {command: "SHOW MOUNTS"}
+monitor {command: "CONFIG LOAD <abs>/work/cadzilla86.toml"}
+run {from: 1048560, until: "A>", timeout_ms: 15000}
+```
+
+- Load `cadzilla86.toml`, never `cadzilla86-base.toml`. Only the first
+  carries the project's `machine.toml` overlay.
+- `from` is decimal: 1048560 = FFFF0, the 8086 reset address. `--mcp` doesn't
+  run the machine's `startup`; `CONFIG LOAD` only sets the PC there.
+- The prompt is **`A>`**, not altairsim's `A0>`. The boot ends at
+  `Total Memory: 1 MEGABYTE` and then `A>`.
+- **A server from an earlier session** may still hold a booted guest whose disks
+  were unmounted. Check `SHOW MOUNTS` and `regs`. If `fd0:drive0` isn't this
+  `work/`'s `CPM86SYS.DSK`, `CONFIG LOAD` again and boot clean. Never `MOUNT` a
+  disk under a running CP/M.
+- For real-time pacing, `CONFIG LOAD <abs>/work/cadzilla86-real.toml` instead:
+  an 8 MHz 8086 and `draw_rate = "real"`. Use it for running, not for
+  assembling.
+
+## 2. Move files, run, check the board
+
+```
+monitor {command: "SET hb0 HOSTDIR=<abs dir>"}
+run {input: "R FOO.A86\r", until: "A>"}          # host -> A:  (R *.A86, R x B:X also work)
+run {input: "FOO\r", until: "A>", timeout_ms: 20000}
+run {input: "W FOO.CMD\r", until: "A>"}          # binary by extension; add T or B to force
+board_get {id: "cad0"}
+```
+
+- `R`, `W` and `HDIR` are `.CMD` programs on A:. They use the same host bridge
+  as altairsim's `.COM` versions, with the same 8.3 and uppercase rules. Use
+  absolute `HOSTDIR` paths.
+- On the CP/M-86 disk you have `ASM86`, `GENCMD`, `DDT86`, `PIP`, `ED`, `STAT`,
+  `SUBMIT` and `HELP`. A program is a `.CMD`.
+- **Check the drawing** with `board_get cad0`:
+  - `wiring` should say `ok` (8 bpp, GAI +8). Anything else names the wrong
+    register.
+  - `picture` should be full size `at (0,0)` for the `mode`.
+  - `video` should be on.
+  - `status` is the ACRTC SR, and CER must be clear.
+  - `snapshot` saves machine state only, not the frame, so there is no
+    framebuffer decode here as there is on altairsim.
+- **16-bit I/O.** With `host_bus = "16"` (the pristine default), write the
+  ACRTC address at 70 with a byte `OUT`. Use word `OUT DX,AX` / `IN AX,DX` with
+  `DX = 72H` for register and FIFO data. A byte OUT to 72 puts `FF` in the high
+  byte. The Bt453 at 74-77 takes byte I/O. A project that wants 8-bit transfers
+  sets `host_bus = "8"` in its `machine.toml`, which takes effect at the ACRTC's
+  next reset.
+- **Control keys** don't get through `run {input}`. Use
+  `monitor {command: "TYPE \"\\^C\""}` (`\\^Z`, `\xHH` too). End lines with
+  `\r`. A one-key answer takes no `\r`.
+
+## 3. Debugging
+
+- `regs`; `disasm {address: …, segment: …}`, where `segment` is the 8086
+  seg:off; `step`; `mem_dump` takes 24-bit addresses.
+- `breakpoints` on ports compare all 16 bits above `0xFF`. `bus_io` and
+  `bus_trace` show the actual 8- or 16-bit cycles, which is the way to confirm a
+  SIXTN* word transfer at 72.
+- `SHOW cad0` at the monitor lists the board's settings and live values
+  (`acrtc_bus`, `amode`, `olen`, `olsel`, `status`).
+- If a `run` times out, call `run` again with no input. Never `reset` while the
+  disk is busy.
+- pascal100, like altairsim, models none of the real chip's hangs (ELPS limit,
+  PAINT seeds, the stop-mode dead state). Passing here is not a pass on the
+  board.
+
+## 4. Close the session: always, unasked
+
+```
+run {timeout_ms: 5000}                    # repeat until stopped: "idle" and no output
+monitor {command: "UNMOUNT fd0:drive0"}
+monitor {command: "UNMOUNT fd0:drive1"}
+```
+
+```bash
+tools/pascal100/scripts/check_dsk86.py <work>/*.DSK       # every image: ok
+git status --short tools/pascal100/pristine               # must be empty
+```
+
+A match on `A>` is not idle: the BIOS can still be holding a written sector.
+Unmount only after an idle `run`. Close out before any other `CONFIG LOAD`, and
+before handing the `work/` to `p100session.py`.
+
+## Headless: p100session.py
+
+```bash
+tools/pascal100/scripts/p100session.py smoke <work>               # boot, A:/B:, R/W round trip
+tools/pascal100/scripts/p100session.py exec <work> "DIR" "STAT B:" --hostdir <dir>
+```
+
+- `P100Session` (in `p100session.py`) is `tools/altairsim/scripts/cpmsession.py`'s
+  `Session` with the pascal100 binary, `A>`, `0xFFFF0` and the `fd0` drives.
+- It takes `work/.lock`, refuses pristine mounts, always closes idle and
+  unmounted, and runs `check_dsk86.py` afterwards.
+- Transcripts go to `<work>/SMOKE.LOG` and `<work>/EXEC.LOG`.
+- A toolchain's `build` command belongs in this script, next to `smoke` and
+  `exec`.
+
+## Next: the x86 toolchain
+
+A CP/M-86 toolchain for the board builds on this skill: on-disk ASM86 + GENCMD,
+or a host cross-assembler and `R`. When you add it, also:
+- give it a `software/<toolchain>/` directory, a `build` recipe in
+  `p100session.py`, and the toolchain in `tools/build.sh`,
+  `new_project.sh` and CLAUDE.md;
+- give it its own `cadzilla-build-*` skill that points here for the machine and
+  the session rules.

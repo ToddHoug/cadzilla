@@ -90,6 +90,14 @@ board and can be assembled/run on real S100/Altair bus hardware or altairsim emu
   **Never boot, `CONFIG LOAD` or `MOUNT` anything from here**; always use a
   project's own `work/`. Kept read-only on the host; its git status must
   stay clean.
+- `tools/pascal100/` — the 16-bit side: pascal100, altairsim's IEEE 696
+  sibling (`~/Projects/Open_Source/pascal100`), runs the board on an 8086
+  under CompuPro CP/M-86 with `host_bus`/`io_decode` (SW1-6/7). Its own
+  read-only `pristine/` (`cadzilla86.toml`, `CPM86SYS.DSK`) follows the same
+  never-touch rule; `scripts/sync_pristine.sh` makes a `work/` whose
+  `cadzilla86.toml` sits on it through `base`; `scripts/p100session.py` is
+  the headless driver. Prompt `A>`, boot `run {from: 1048560}`. Skill
+  `cadzilla-pascal100`; see `tools/pascal100/README.md`.
 - `docs/` — design notes, decisions, datasheets
 - `tools/` — build/assemble/program scripts; `tools/z88dk/` is the z88dk host
   toolchain (`z88build.sh`, README)
@@ -226,8 +234,9 @@ re-sends its whole history every turn.
   (ELPS limit, PAINT seeds, stop-mode read-back, second-program hang); see
   the `acrtc-*` memory notes and verify with I/O traces.
 - **Only load the MCP servers a task needs**: altairsim for build/run/debug,
-  serial for the real board, konnect for schematics (read-only). Always idle
-  and unmount altairsim when done.
+  pascal100 for 16-bit/CP/M-86 work, serial for the real board, konnect for
+  schematics (read-only). Always idle and unmount altairsim and pascal100
+  when done.
 - **Model choice**: a cheaper model for builds, reruns and doc fixes; the
   stronger one for real-chip debugging and timing.
 

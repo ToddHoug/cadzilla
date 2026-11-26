@@ -1,0 +1,104 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Todd Houg
+#
+# THE PRISTINE CADZILLA86 MACHINE: CompuPro CP/M-86 1.1 on an 8086, with a CADzilla in 16-bit
+# mode, for pascal100 (the IEEE 696 sibling of altairsim). Adapted from pascal100's
+# examples/cadzilla86/cadzilla86-console.toml (pascal100 is MIT licensed).
+#
+# NEVER LOAD THIS FILE FROM HERE. CONFIG LOAD, MOUNT or boot only a project's own copy,
+# software/<toolchain>/<project>/work/cadzilla86.toml, which tools/pascal100/scripts/
+# sync_pristine.sh makes. There this file is cadzilla86-base.toml, and the project's
+# machine.toml overlay sits on top of it (`base`). Booting it here would let CP/M write into
+# the master disks.
+#
+# BOOT. --mcp does not run `startup`: boot with run {from: 1048560, until: "A>"} (FFFF0, the
+# 8086 reset address; `from` is a decimal number). The Disk 1 boot ROM answers every memory
+# read while it boots, so the 8086 runs its routine 0, which loads CPM.SYS. The prompt is
+# A>, not altairsim's A0>.
+#
+# THE CONSOLE is channel A of the Interfacer 1 on `console`: under --mcp, the run/send/recv
+# tools; at a terminal, stdio.
+
+[machine]
+name    = "cadzilla86-cpm"
+startup = ["RUN FFFF0"]   # not run under --mcp; boot with run {from: 1048560}
+
+# THE CPU 86/87: an 8086 on a 16-bit IEEE 696 bus, no 8087. clock_hz = 0 runs flat out.
+[[board]]
+type = "cpu8687"
+id   = "cpu"
+
+# THE CONSOLE: channel A of an Interfacer 1 at 00-01. Channel B is not connected.
+[[board]]
+type = "interfacer1"
+id   = "if1"
+
+  [board.unit.a]
+  connect = "console"
+
+# THE DISK 1 at C0, boot routine 0. Two 8" drives, CompuPro double density (track 0 26x128,
+# tracks 1-76 8x1024; 625,920 bytes): A: the system disk, B: a blank scratch disk.
+[[board]]
+type    = "disk1"
+id      = "fd0"
+port    = C0
+routine = 0
+
+  [[board.drive]]
+  unit  = 0
+  mount = "CPM86SYS.DSK"
+
+  [[board.drive]]
+  unit  = 1
+  mount = "SCRATCH.DSK"
+
+# THE SYSTEM SUPPORT 1 at 50-5F, for its clock (CLOCK.CMD, TOD.CMD). Serial port unused.
+[[board]]
+type = "ss1"
+id   = "ss1"
+base = 50
+
+  [board.unit.serial]
+  connect = "null"
+
+# THE CADZILLA at 70-77: 70 ACRTC address (OUT) / status (IN), 71 MODE (OUT only), 72-73 the
+# ACRTC data port, 74-77 the Bt453. A project's machine.toml may change mode, host_bus,
+# io_decode or draw_rate.
+#
+# host_bus = "16" (SW1-6 off): the ACRTC comes out of reset in 16-bit mode. A word
+# OUT DX,AX / IN AX,DX with DX = 72H moves one register or FIFO word in one 16-bit bus cycle
+# (AL = the low byte, at 72). Write the address register at 70 with a byte OUT. A byte OUT
+# to 72 in this mode puts FF in the high byte: use word I/O there. The monitor's OUT is
+# 8-bit, so a recipe typed at the monitor needs host_bus = "8".
+# io_decode = "8" (SW1-7 off): A0-A7 only. interrupt = "none" (SW1-8 off).
+[[board]]
+type      = "cadzilla"
+id        = "cad0"
+port      = 70
+mode      = "1024x768"
+host_bus  = "16"
+io_decode = "8"
+draw_rate = "full"
+interrupt = "none"
+
+# THE HOST BRIDGE at B0, for R.CMD, W.CMD and HDIR.CMD (ALTAIRSIM HOSTBRIDGE 1, the same
+# protocol as altairsim's R/W). hostdir "" = the folder pascal100 started in; a session sets
+# it with SET hb0 HOSTDIR=<dir>.
+[[board]]
+type    = "hostbridge"
+id      = "hb0"
+port    = B0
+hostdir = ""
+
+# 1 MB of RAM at 00000-FFFFF. ext = true: the board decodes A16-A23.
+[[board]]
+type           = "memory"
+id             = "mem0"
+ext            = true
+fill           = "zero"
+honors_phantom = "read"
+
+  [[board.region]]
+  type = "ram"
+  at   = 000000
+  size = "1M"

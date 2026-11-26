@@ -87,7 +87,17 @@ def find_altairsim():
 
 
 class Session:
-    """One altairsim --mcp child process, driven like the MCP tools."""
+    """One altairsim --mcp child process, driven like the MCP tools.
+
+    The simulator-specific pieces are class attributes, so another
+    altairsim-family simulator (pascal100: tools/pascal100/scripts/
+    p100session.py) is a subclass that overrides them."""
+
+    NAME = "altairsim"
+    PROMPT = PROMPT
+    BOOT = BOOT
+    DRIVES = ("dsk0:drive0", "dsk0:drive1")
+    find_binary = staticmethod(find_altairsim)
 
     def __init__(self, toml, log, verbose=False):
         self.log = log
@@ -95,7 +105,7 @@ class Session:
         self.transcript = []          # (step, output) for every guest command
         toml = Path(toml).resolve()
         self.proc = subprocess.Popen(
-            [find_altairsim(), str(toml), "--mcp"], cwd=str(toml.parent),
+            [self.find_binary(), str(toml), "--mcp"], cwd=str(toml.parent),
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             text=True, bufsize=1)
         self.next_id = 0
@@ -108,7 +118,7 @@ class Session:
             self.proc.stdin.write(json.dumps(msg) + "\n")
             self.proc.stdin.flush()
         except BrokenPipeError:
-            raise SetupError("altairsim exited: " + self.proc.stderr.read().strip())
+            raise SetupError(f"{self.NAME} exited: " + self.proc.stderr.read().strip())
 
     def _rpc(self, method, params):
         self.next_id += 1
@@ -116,19 +126,19 @@ class Session:
         while True:
             line = self.proc.stdout.readline()
             if not line:
-                raise SetupError("altairsim exited: " + self.proc.stderr.read().strip())
+                raise SetupError(f"{self.NAME} exited: " + self.proc.stderr.read().strip())
             reply = json.loads(line)
             if reply.get("id") != self.next_id:
                 continue                      # a notification
             if "error" in reply:
-                raise SetupError(f"altairsim {method}: {reply['error'].get('message')}")
+                raise SetupError(f"{self.NAME} {method}: {reply['error'].get('message')}")
             return reply["result"]
 
     def tool(self, name, args):
         result = self._rpc("tools/call", {"name": name, "arguments": args})
         text = "".join(c.get("text", "") for c in result.get("content", []))
         if result.get("isError"):
-            raise SetupError(f"altairsim {name} {args}: {text.strip()}")
+            raise SetupError(f"{self.NAME} {name} {args}: {text.strip()}")
         return result.get("structuredContent", {}), text
 
     def monitor(self, command):
@@ -148,25 +158,26 @@ class Session:
             print(f"===== {step}\n{output}", flush=True)
 
     def boot(self):
-        out, stopped = self.run(15000, **{"from": BOOT, "until": PROMPT})
+        out, stopped = self.run(15000, **{"from": self.BOOT, "until": self.PROMPT})
         self._note("boot", out)
         if stopped != "match":
-            raise SetupError(f"CP/M didn't boot to {PROMPT} (stopped: {stopped})")
+            raise SetupError(f"CP/M didn't boot to {self.PROMPT} (stopped: {stopped})")
 
     def hostdir(self, path):
         self.monitor(f"SET hb0 HOSTDIR={path}")
 
     def cmd(self, line, timeout_s=120):
-        """Type one CP/M command line and wait for the next A0> prompt."""
-        out, stopped = self.run(min(timeout_s * 1000, 600000), input=line + "\r", until=PROMPT)
+        """Type one CP/M command line and wait for the next prompt."""
+        out, stopped = self.run(min(timeout_s * 1000, 600000), input=line + "\r",
+                                until=self.PROMPT)
         deadline = time.monotonic() + timeout_s
         while stopped == "timeout" and time.monotonic() < deadline:
-            more, stopped = self.run(min(timeout_s * 1000, 600000), until=PROMPT)
+            more, stopped = self.run(min(timeout_s * 1000, 600000), until=self.PROMPT)
             out += more
         self._note(line, out)
         if stopped != "match":
             self._unstick()
-            raise BuildError(f"'{line}' never got back to {PROMPT} (stopped: {stopped}); "
+            raise BuildError(f"'{line}' never got back to {self.PROMPT} (stopped: {stopped}); "
                              f"it ended with: {out.strip()[-200:]!r}")
         return out
 
@@ -176,7 +187,7 @@ class Session:
         deadline = time.monotonic() + timeout_s
         # Idle only counts once a further run prints nothing and the prompt is last.
         while time.monotonic() < deadline:
-            if stopped == "idle" and out.rstrip().endswith(PROMPT):
+            if stopped == "idle" and out.rstrip().endswith(self.PROMPT):
                 more, stopped = self.run(2000)
                 if not more:
                     break
@@ -189,19 +200,19 @@ class Session:
             more, stopped = self.run(min(timeout_s * 1000, 600000))
             out += more
         self._note(line, out)
-        if not out.rstrip().endswith(PROMPT):
+        if not out.rstrip().endswith(self.PROMPT):
             self._unstick()
-            raise BuildError(f"'{line}' didn't finish at {PROMPT} (stopped: {stopped}); "
+            raise BuildError(f"'{line}' didn't finish at {self.PROMPT} (stopped: {stopped}); "
                              f"it ended with: {out.strip()[-200:]!r}")
         return out
 
     def _unstick(self):
         """A program waiting for input (L80's * prompt, say): ^C back to the CCP."""
-        out, _ = self.run(5000, input="\u0003", until=PROMPT)
+        out, _ = self.run(5000, input="\u0003", until=self.PROMPT)
         self._note("^C", out)
 
     def close(self):
-        """Idle (the BIOS flushes its last track), then unmount both drives."""
+        """Idle (the BIOS flushes its last track), then unmount every drive."""
         if self.proc.poll() is not None:
             return
         try:
@@ -209,8 +220,8 @@ class Session:
                 out, stopped = self.run(5000)
                 if stopped == "idle" and not out:
                     break
-            self.monitor("UNMOUNT dsk0:drive0")
-            self.monitor("UNMOUNT dsk0:drive1")
+            for drive in self.DRIVES:
+                self.monitor(f"UNMOUNT {drive}")
         finally:
             self.proc.stdin.close()
             try:
