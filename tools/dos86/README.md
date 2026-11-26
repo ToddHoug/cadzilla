@@ -1,17 +1,19 @@
 # tools/dos86: DRI's x86 tools for DOS, run on the host in DOSBox
 
-The **dos86** toolchain builds CP/M-86 programs for the CADzilla's 16-bit
-side on the host. It is the x86 counterpart of the z88dk flow. DRI's
+The x86 toolchain's default build host, **dos**, builds CP/M-86 programs for
+the CADzilla's 16-bit side on the host. It is the x86 counterpart of the
+z88dk flow. DRI's
 DOS-hosted RASM86 and LINKCMD run in DOSBox with no window, and they write a
 `.CMD`. `p100session.py build` then only `R`s that `.CMD` onto the
 pascal100 cadzilla86 machine's `A:`, where it runs under CP/M-86 1.1
 (`tools/pascal100/README.md`).
 
-The other x86 toolchain, **cpm86**, runs the CP/M-86 versions of the same
-tools inside Concurrent DOS 8-16 on pascal100. Both build byte-identical
-`.CMD`s from the same source: this was checked with `hello86`.
+The other build host, **cdos** (`build.sh --host cdos`), runs the CP/M-86
+versions of the same tools inside Concurrent DOS 8-16 on pascal100. Both build
+byte-identical `.CMD`s from the same `src/<NAME>.SUB`; `build.sh --verify`
+builds both and checks it.
 
-Skill: `cadzilla-build-dos86`.
+Skill: `cadzilla-build-x86`.
 
 ## Layout
 
@@ -19,7 +21,7 @@ Skill: `cadzilla-build-dos86`.
 tools/dos86/
   bin/          DRI's DOS tools, as shipped in DOS86PR2.ZIP (read-only, tracked)
   dosrun.py     run DOS command lines in DOSBox, headless; prints their output
-  dosbuild.py   build one dos86 project: src/<NAME>.BAT's lines -> build/<NAME>.CMD
+  dosbuild.py   build one x86 project: src/<NAME>.SUB's lines -> build/<NAME>.CMD
 ```
 
 ## The tools (`bin/`)
@@ -71,17 +73,20 @@ tools/dos86/dosrun.py <dir> "RASM86 FOO" "LINKCMD FOO"
 ## Building a project: `dosbuild.py`
 
 ```bash
-tools/dos86/dosbuild.py software/dos86/<name>      # -> build/<NAME>.CMD
+tools/dos86/dosbuild.py software/x86/<name>      # -> build/<NAME>.CMD
 ```
 
 `tools/build.sh` runs it, and then `p100session.py build`. The project's
-tracked `src/<NAME>.BAT` holds one tool per line, and REM lines are skipped:
+tracked `src/<NAME>.SUB` holds one tool per line:
 
 ```
 RASM86 PRINT
-RASM86 DHELLO86
-LINKCMD DHELLO86,PRINT
+RASM86 HELLO86
+LINK86 HELLO86,PRINT
 ```
+
+- `LINK86` runs as `LINKCMD`, the same LINK86 2.02 for DOS, with the same
+  command line. So the one `.SUB` also builds inside Concurrent DOS.
 
 - All the lines run in one DOSBox session, on a fresh copy of `src/`. So
   nothing stale can be linked.
@@ -94,4 +99,4 @@ LINKCMD DHELLO86,PRINT
   (the DOSBox transcript). Then `<NAME>.LOG` holds the pascal100 session that
   put the `.CMD` on `A:`.
 - `cpmbuild.conf` works as for the CP/M toolchains: `name`, `submit` (another
-  `.BAT`), `binary`, `text`, `put`.
+  `.SUB`), `binary`, `text`, `put`.

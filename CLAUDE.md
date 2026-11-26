@@ -37,8 +37,8 @@ board and can be assembled/run on real S100/Altair bus hardware or altairsim emu
     shapes, HUD on the overlay, its own FIFO-load ACRTC sender), czflick
     (the display-flicker test matrix: drawing x host bus activity)
   - `zcc/`: chello, cgfxdemo, cgsxdemo, dxfview
-  - `cpm86/`: hello86; `dos86/`: dhello86 (8086 CP/M-86 programs for the
-    board's 16-bit side, run on pascal100; see "Software toolchains")
+  - `x86/`: hello86 (8086 CP/M-86 programs for the board's 16-bit side,
+    run on pascal100; see "Software toolchains")
 
   Each shared library lives with the toolchain that builds it. `rmac/ddcz`
   links czgfx, and the zcc projects use cz88gfx. A project name is unique
@@ -101,13 +101,14 @@ board and can be assembled/run on real S100/Altair bus hardware or altairsim emu
   the headless driver. Prompt `A>`, boot `run {from: 1048560}`. Skill
   `cadzilla-pascal100`; see `tools/pascal100/README.md`.
   - Its pristine also holds `cdos86.toml` + `CDOS816.DSK`: Concurrent DOS
-    8-16 on an 80286, the cpm86 toolchain's **build** machine (prompt `0A>`,
+    8-16 on an 80286, the x86 toolchain's `--host cdos` **build** machine (prompt `0A>`,
     never idle). `sync_pristine.sh --cdos` copies it into a work/;
     `make_cdos86.py` remakes the disk.
 - `docs/` — design notes, decisions, datasheets
 - `tools/` — build/assemble/program scripts; `tools/z88dk/` is the z88dk host
-  toolchain (`z88build.sh`, README); `tools/dos86/` is the dos86 one (DRI's
-  DOS x86 tools in `bin/`, `dosrun.py` runs them in headless DOSBox)
+  toolchain (`z88build.sh`, README); `tools/dos86/` is the x86 toolchain's
+  default build host (DRI's DOS x86 tools in `bin/`, `dosrun.py` runs them in
+  headless DOSBox)
   - `tools/setup.sh` is the fresh-clone setup. It checks the dependencies,
     then builds every project with `tools/build.sh`.
   - `tools/build.sh <project>` builds one project: it syncs `work/`, does
@@ -205,21 +206,24 @@ Software toolchains (`tools/altairsim/README.md`):
   viewer; its drawings are in `dxf/`, converted from DWG by its
   `tools/dwg2dxf.sh`). Skill `cadzilla-build-zcc`; see
   "C with zcc" in `tools/z88dk/README.md`.
-- **The x86 toolchains** build 8086 CP/M-86 `.CMD`s from relocatable `.A86`
-  modules (`CSEG`/`DSEG`, `EXTRN`/`PUBLIC`, BDOS `INT 224`). The program runs
-  on pascal100's cadzilla86 machine (CP/M-86 1.1, board in 16-bit mode), and
-  `build.sh` puts it on `A:` there. Both builds give byte-identical `.CMD`s.
-  - **cpm86**: DRI RASM86 1.4 + LINK86 2.02 run inside Concurrent DOS 8-16
-    on the project's cdos86 build machine, by its tracked `src/<NAME>.SUB`.
-    These tools need CP/M-86 Plus BDOS calls: never run them on CP/M-86 1.1,
-    where RASM86 reads 128 bytes per 1K and halts the CPU. About 50 s a build
-    (`hello86`; skill `cadzilla-build-cpm86`).
-  - **dos86**: DRI's DOS RASM86 1.4a + LINKCMD 2.02 run on the host in
-    headless DOSBox (`tools/dos86/dosbuild.py`), by its tracked
-    `src/<NAME>.BAT`. About 15 s (`dhello86`; skill `cadzilla-build-dos86`;
-    `tools/dos86/README.md`).
+- **The x86 toolchain** (DRI RASM86 + LINK86) builds 8086 CP/M-86 `.CMD`s
+  from relocatable `.A86` modules (`CSEG`/`DSEG`, `EXTRN`/`PUBLIC`, BDOS
+  `INT 224`) by the project's tracked `src/<NAME>.SUB`. The program runs on
+  pascal100's cadzilla86 machine (CP/M-86 1.1, board in 16-bit mode), and
+  `build.sh` puts it on `A:` there. The `.SUB` runs on either of two build
+  hosts, which give byte-identical `.CMD`s (`build.sh --verify` builds both
+  and compares them):
+  - **dos** (the default): DRI's DOS RASM86 1.4a + LINKCMD 2.02 (LINK86 for
+    DOS) on the host in headless DOSBox (`tools/dos86/dosbuild.py`). About
+    15 s.
+  - **cdos** (`build.sh --host cdos`): RASM86 1.4 + LINK86 2.02 inside
+    Concurrent DOS 8-16 on the project's cdos86 build machine, the all-period
+    build. These tools need CP/M-86 Plus BDOS calls: never run them on CP/M-86
+    1.1, where RASM86 reads 128 bytes per 1K and halts the CPU. About 50 s.
+
+  (`hello86`; skill `cadzilla-build-x86`; `tools/dos86/README.md`.)
 - New projects: skill `new-cadzilla-project`
-  (`--toolchain asm|m80|z88dk|zcc|rmac|cpm86|dos86`, `--cpu 8080|8085|z80` for
+  (`--toolchain asm|m80|z88dk|zcc|rmac|x86`, `--cpu 8080|8085|z80` for
   z88dk and zcc, `--mode WxH`).
 
 _TBD — fill in as tooling is chosen: KiCAD version, GAL assembler

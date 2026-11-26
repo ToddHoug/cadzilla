@@ -31,7 +31,7 @@
 # everything built on them) alone. Without it the disks are reset to pristine,
 # which discards everything built there.
 #
-# --cdos also copies the cdos86 BUILD machine, which the cpm86 toolchain needs
+# --cdos also copies the cdos86 BUILD machine, which the x86 toolchain's --host cdos needs
 # (RASM86/LINK86 need CP/M-86 Plus calls that CP/M-86 1.1 doesn't have):
 #   cdos86.toml            Concurrent DOS 8-16 4.1 on an 80286 (CONFIG LOAD this)
 #   CDOS816.DSK            its 36 MB Q540 hard disk: the tools on C:, the build drive
@@ -137,7 +137,7 @@ fi
 if [ "$MACHINE_ONLY" -eq 1 ]; then
   echo "Synced pristine pascal100 machine (cadzilla86 disks untouched) into $DEST:"
   say_machine
-  [ "$CDOS" -eq 1 ] && printf '  cdos86.toml (the cpm86 build machine)\n'
+  [ "$CDOS" -eq 1 ] && printf '  cdos86.toml (the cdos build machine)\n'
   [ "$CDOS_REFRESHED" -eq 1 ] && printf '  CDOS816.DSK (its build disk: missing or older than pristine'"'"'s)\n'
   exit 0
 fi
@@ -152,5 +152,5 @@ printf '  CPM86SYS.DSK\n  SCRATCH.DSK (from EMPTY.DSK)\n'
 if [ "$CDOS" -eq 1 ]; then
   cp -f --sparse=always "$CDOSDSK" "$DEST/CDOS816.DSK"
   chmod u+w "$DEST/CDOS816.DSK"
-  printf '  cdos86.toml + CDOS816.DSK (the cpm86 build machine)\n'
+  printf '  cdos86.toml + CDOS816.DSK (the cdos build machine)\n'
 fi

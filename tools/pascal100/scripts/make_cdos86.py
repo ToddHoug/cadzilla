@@ -8,7 +8,7 @@
 The disk is pascal100's examples/cdos8-16/cdos816.dsk (Concurrent DOS 8-16 4.1, at
 pascal100 commit 8bd69fc) with every file of DRI's CPM86PR2.ZIP (RASM86 1.4, LINK86
 2.02, LIB86 1.3, XREF86 1.1, LU86 1.3, ASM86 1.1, INDEXER 3.0 and READ.ME) on C:, the
-cpm86 toolchain's build drive, and without A:AUTO.BAT. That file starts the SPUZ
+x86 toolchain's --host cdos build drive, and without A:AUTO.BAT. That file starts the SPUZ
 manager and the print manager at every boot (SPZ, PRINTMGR START 0 1 2), which a
 build needs neither of; without it the machine boots in about 9.5 s, not 12.8. Why Concurrent DOS: those tools need CP/M-86 Plus BDOS
 calls that the cadzilla86 machine's CP/M-86 1.1 lacks (tools/pascal100/README.md).

@@ -1,11 +1,11 @@
 ; SPDX-License-Identifier: GPL-3.0-or-later
 ; Copyright (C) 2026 Todd Houg
 ;
-; HELLO86.A86 -- CADzilla program for CP/M-86, cpm86 toolchain: DRI RASM86 1.4 + LINK86 2.02
+; HELLO86.A86 -- CADzilla program for CP/M-86, x86 toolchain: DRI RASM86 + LINK86
 ;
-; Build (cadzilla-build-cpm86 skill): software/cpm86/hello86/build.sh.
-; On the project's cdos86 build machine (Concurrent DOS 8-16), from the
-; files R'd onto C: from src/, it types each line of HELLO86.SUB:
+; Build (cadzilla-build-x86 skill): software/x86/hello86/build.sh. Each line of
+; HELLO86.SUB runs on the build host: DRI's DOS RASM86 1.4a + LINKCMD in DOSBox
+; (the default), or RASM86 1.4 + LINK86 2.02 on the cdos86 machine (--host cdos).
 ;   RASM86 PRINT              -- PRINT.OBJ, PRINT.LST, PRINT.SYM
 ;   RASM86 HELLO86            -- HELLO86.OBJ, HELLO86.LST, HELLO86.SYM
 ;   LINK86 HELLO86,PRINT      -- HELLO86.CMD, HELLO86.SYM

@@ -5,7 +5,7 @@
 # Build one CADzilla software project, with no assistant and no typing at
 # CP/M: its work/ machine and disks, its program, and the program on its disk.
 #
-#     tools/build.sh [--clean] [--verbose] <project-dir>
+#     tools/build.sh [--clean] [--verbose] [--host dos|cdos] [--verify] <project-dir>
 #
 # <project-dir> is software/<toolchain>/<name>, or any path inside it (".", or
 # its work/). Every project also has a build.sh of its own that runs this on
@@ -24,9 +24,7 @@
 #      everything on the project's disks, so it is never the default.
 # 2. z88dk and zcc projects are built on the host: tools/z88dk/z88build.sh or
 #    zccbuild.sh. software/z88dk/cz88gfx, a host-built library with no disk,
-#    runs its own tools/build.sh and stops there. dos86 projects are built on
-#    the host too, by DRI's DOS-hosted RASM86/LINKCMD in DOSBox:
-#    tools/dos86/dosbuild.py.
+#    runs its own tools/build.sh and stops there.
 # 3. The CP/M side, by tools/altairsim/scripts/cpmsession.py, which drives
 #    altairsim headlessly: ASM/M80/RMAC projects are assembled and linked in
 #    CP/M on the project's disk and their outputs pulled back into build/; a
@@ -35,13 +33,17 @@
 #        cd software/<toolchain>/<name>/work && altairsim cadzilla.toml
 #    boots to A0> with it ready to run.
 #
-# The x86 toolchains (cpm86, dos86) run on pascal100 instead of altairsim
-# (tools/pascal100/README.md). Their work/ is the cadzilla86 machine (CP/M-86
-# 1.1, sync_pristine.sh of tools/pascal100), plus for cpm86 the cdos86 build
-# machine (--cdos: Concurrent DOS 8-16, where RASM86 1.4 and LINK86 2.02 run).
-# tools/pascal100/scripts/p100session.py build does their pascal100 side: cpm86
-# assembles and links on cdos86 and pulls the .CMD back; both put the .CMD on
-# the cadzilla86 machine's A:, so
+# The x86 toolchain (software/x86/) runs on pascal100 instead of altairsim
+# (tools/pascal100/README.md). Its work/ is the cadzilla86 machine (CP/M-86 1.1,
+# sync_pristine.sh of tools/pascal100). The project's src/<NAME>.SUB runs on
+# one of two build hosts, to a byte-identical .CMD:
+#    --host dos   (default, about 15 s) DRI's DOS RASM86 + LINKCMD in a headless
+#                 DOSBox on the host: tools/dos86/dosbuild.py;
+#    --host cdos  (about 50 s) RASM86 1.4 + LINK86 2.02 inside Concurrent DOS
+#                 8-16 on the cdos86 build machine, which sync_pristine.sh
+#                 --cdos adds to work/: p100session.py build --host cdos;
+#    --verify     both, and fails unless the two .CMDs match.
+# p100session.py build then puts the .CMD on the cadzilla86 machine's A:, so
 #        cd software/<toolchain>/<name>/work && pascal100 cadzilla86.toml
 # boots to A> with it ready to run.
 #
@@ -58,18 +60,24 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 SCRIPTS="$REPO_ROOT/tools/altairsim/scripts"
 
 usage() {
-  echo "Usage: $0 [--clean] [--verbose] <project-dir>" >&2
+  echo "Usage: $0 [--clean] [--verbose] [--host dos|cdos] [--verify] <project-dir>" >&2
   exit 2
 }
 
 CLEAN=0
+HOST=dos
+VERIFY=0
+HOST_SET=0
 VERBOSE=()
 ARG=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --clean) CLEAN=1 ;;
     --verbose) VERBOSE=(--verbose) ;;
-    -h|--help) sed -n '5,40p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --host) [ $# -ge 2 ] || usage; HOST="$2"; HOST_SET=1; shift
+            case "$HOST" in dos|cdos) ;; *) usage ;; esac ;;
+    --verify) VERIFY=1; HOST_SET=1 ;;
+    -h|--help) sed -n '5,56p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) usage ;;
     *) [ -z "$ARG" ] || usage; ARG="$1" ;;
   esac
@@ -94,9 +102,14 @@ fi
 TC="$(basename "$(dirname "$PROJ")")"
 REL="${PROJ#"$REPO_ROOT"/}"
 case "$TC" in
-  asm|m80|rmac|z88dk|zcc|cpm86|dos86) ;;
+  asm|m80|rmac|z88dk|zcc|x86) ;;
   *) echo "error: $REL: unknown toolchain directory '$TC'" >&2; exit 2 ;;
 esac
+
+if [ "$HOST_SET" -eq 1 ] && [ "$TC" != x86 ]; then
+  echo "error: --host and --verify are for software/x86/ projects" >&2
+  exit 2
+fi
 
 # sync_pristine.sh and attach_libdisk.sh find the repo from the current directory.
 cd "$REPO_ROOT"
@@ -107,45 +120,70 @@ if [ "$REL" = "software/z88dk/cz88gfx" ]; then
   exec software/z88dk/cz88gfx/tools/build.sh
 fi
 
-# The x86 toolchains: pascal100's machines, a host build for dos86, then
+# The x86 toolchain: pascal100's machines, the build on its host, then
 # p100session.py for the pascal100 side.
-if [ "$TC" = cpm86 ] || [ "$TC" = dos86 ]; then
+if [ "$TC" = x86 ]; then
   P100="$REPO_ROOT/tools/pascal100"
   WORK="$PROJ/work"
   TOML="$WORK/cadzilla86.toml"
+  # cdos86 goes into work/ only for a cdos build: it is a 36 MB disk.
   CDOS=()
-  [ "$TC" = cpm86 ] && CDOS=(--cdos)
+  [ "$HOST" = cdos ] || [ "$VERIFY" -eq 1 ] && CDOS=(--cdos)
   if [ "$CLEAN" -eq 1 ] || [ ! -f "$TOML" ]; then
     "$P100/scripts/sync_pristine.sh" "${CDOS[@]}" "$WORK" | sed 's/^/  /'
   elif [ "$PROJ/machine.toml" -nt "$TOML" ] || [ "$P100/pristine/cadzilla86.toml" -nt "$TOML" ] \
        || [ "$P100/pristine/cadzilla86-real.toml" -nt "$WORK/cadzilla86-real.toml" ] \
-       || { [ "$TC" = cpm86 ] && { [ ! -f "$WORK/CDOS816.DSK" ] \
+       || { [ ${#CDOS[@]} -gt 0 ] && { [ ! -f "$WORK/CDOS816.DSK" ] \
               || [ "$P100/pristine/cdos86.toml" -nt "$WORK/cdos86.toml" ] \
               || [ "$P100/pristine/CDOS816.DSK" -nt "$WORK/CDOS816.DSK" ]; }; }; then
     "$P100/scripts/sync_pristine.sh" --machine-only "${CDOS[@]}" "$WORK" | sed 's/^/  /'
   fi
   shopt -s nullglob
-  for f in "$PROJ"/src/*.A86 "$PROJ"/src/*.INC "$PROJ"/src/*.SUB "$PROJ"/src/*.BAT; do
+  for f in "$PROJ"/src/*.A86 "$PROJ"/src/*.INC "$PROJ"/src/*.SUB; do
     if grep -qv $'\r$' "$f"; then
       "$SCRIPTS/crlf.sh" "$f"
       echo "  gave ${f#"$REPO_ROOT"/} CR/LF line endings"
     fi
   done
   shopt -u nullglob
-  NAME=()
-  if [ "$TC" = dos86 ]; then
+  # dos: DRI's DOS RASM86/LINKCMD in DOSBox on the host, then the .CMD onto A:.
+  dos_build() {
+    local out cmd
     out="$(python3 "$REPO_ROOT/tools/dos86/dosbuild.py" "$PROJ" 2>&1)" \
-      || { printf '%s\n' "$out" >&2; exit 1; }
+      || { printf '%s\n' "$out" >&2; return 1; }
     printf '%s\n' "$out" | sed 's/^/  /'
     cmd="$(printf '%s\n' "$out" | sed -n 's|^  build/\([A-Z0-9]*\)\.CMD .*|\1|p' | head -n1)"
     if [ -z "$cmd" ]; then
       echo "error: dosbuild.py didn't say which .CMD it built" >&2
-      exit 1
+      return 1
     fi
-    NAME=(--name "$cmd")
+    python3 "$P100/scripts/p100session.py" build "$PROJ" --name "$cmd" --host dos "${VERBOSE[@]}"
+  }
+  # cdos: RASM86/LINK86 inside Concurrent DOS on cdos86, then the .CMD onto A:.
+  cdos_build() {
+    python3 "$P100/scripts/p100session.py" build "$PROJ" --host cdos "${VERBOSE[@]}"
+  }
+  if [ "$VERIFY" -eq 0 ]; then
+    "${HOST}_build"
+    exit $?
   fi
-  python3 "$P100/scripts/p100session.py" build "$PROJ" "${NAME[@]}" "${VERBOSE[@]}"
-  exit $?
+  # --verify: both hosts, and their .CMDs must match byte for byte.
+  dos_build || exit 1
+  SAVED="$(mktemp -d)"
+  trap 'rm -rf "$SAVED"' EXIT
+  cp "$PROJ"/build/*.CMD "$SAVED"/
+  echo "  -- and again on cdos86"
+  cdos_build || exit 1
+  status=0
+  for f in "$SAVED"/*.CMD; do
+    if cmp -s "$f" "$PROJ/build/$(basename "$f")"; then
+      echo "  verify: build/$(basename "$f") is byte-identical from DOSBox and cdos86"
+    else
+      echo "error: build/$(basename "$f") differs between DOSBox and cdos86" >&2
+      status=1
+    fi
+  done
+  exit $status
 fi
 
 # 1. The work/ machine and its disks.

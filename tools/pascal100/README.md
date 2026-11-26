@@ -12,13 +12,15 @@ as altairsim's, so the session flow is the one you know, with a different
 machine. Use it for 8086 / CP/M-86 / 16-bit work. All 8-bit CP/M 2.2 work stays
 on altairsim.
 
-Skill: `cadzilla-pascal100`. The two x86 toolchains build on it:
-- **cpm86** (`cadzilla-build-cpm86`): DRI RASM86 + LINK86 inside Concurrent DOS
-  8-16 on the cdos86 build machine (below);
-- **dos86** (`cadzilla-build-dos86`): DRI's DOS-hosted RASM86 + LINKCMD in
-  DOSBox on the host (`tools/dos86/README.md`).
+Skill: `cadzilla-pascal100`. The x86 toolchain (`software/x86/`, skill
+`cadzilla-build-x86`) builds on it, from a project's `src/<NAME>.SUB`, on one
+of two build hosts:
+- **dos** (the default): DRI's DOS-hosted RASM86 + LINKCMD in DOSBox on the
+  host (`tools/dos86/README.md`);
+- **cdos** (`build.sh --host cdos`): DRI RASM86 + LINK86 inside Concurrent DOS
+  8-16 on the cdos86 build machine (below).
 
-Either way the `.CMD` runs on the cadzilla86 machine.
+Either way the `.CMD` is byte-identical, and it runs on the cadzilla86 machine.
 
 ## Layout
 
@@ -30,7 +32,7 @@ tools/pascal100/
     CPM86SYS.DSK             A: CompuPro CP/M-86 1.1 + ASM86, GENCMD, DDT86, PIP, ED,
                              SUBMIT, R/W/HDIR.CMD
     EMPTY.DSK                B: blank (all E5), copied as SCRATCH.DSK
-    cdos86.toml              the cpm86 BUILD machine: Concurrent DOS 8-16 4.1, 80286
+    cdos86.toml              the cdos BUILD machine: Concurrent DOS 8-16 4.1, 80286
     CDOS816.DSK              its 36 MB Q540 hard disk; DRI's CPM86PR2.ZIP tools on C:
   scripts/
     sync_pristine.sh         pristine -> a work/ dir (+ the project's machine.toml);
@@ -122,8 +124,8 @@ run {input: "W FOO.LST T\r", until: "A>"}
 ```
 
 The ASM86/GENCMD lines are only an illustration: they are CP/M-86 1.1's own
-absolute assembler. The x86 toolchains (cpm86, dos86) build relocatable code
-with RASM86 + LINK86 instead. See below and their skills.
+absolute assembler. The x86 toolchain builds relocatable code
+with RASM86 + LINK86 instead. See below and its skill.
 
 **R and W** work like altairsim's: the same host bridge protocol and the same
 8.3 rules. A drive prefix works on the CP/M side (`R FOO.BIN B:FOO.BIN`,
@@ -140,7 +142,7 @@ monitor {command: "UNMOUNT fd0:drive1"}
 Then run `tools/pascal100/scripts/check_dsk86.py <work>/*.DSK`. It should print
 `ok` for every image. `git status tools/pascal100/pristine` must stay clean.
 
-## The cdos86 build machine (cpm86 toolchain)
+## The cdos86 build machine (`--host cdos`)
 
 DRI's newer CP/M-86 tools in `CPM86PR2.ZIP` are RASM86 1.4, LINK86 2.02,
 LIB86 1.3, XREF86 1.1 and LU86 1.3. They were built for CP/M-86 Plus and
@@ -156,7 +158,7 @@ Concurrent DOS, and **they do not work on the cadzilla86 machine's CP/M-86
 They build on **cdos86**: pascal100's Concurrent DOS 8-16 4.1 example (CPU
 286, Disk 3 + Quantum Q540, Interfacer 4s, SPUZ, PC Video), whose BDOS has
 those calls. The `.CMD` they write runs on cadzilla86 and is byte-identical to
-the dos86 toolchain's.
+the DOSBox build's (`build.sh --verify` checks it).
 
 | | cadzilla86 (runs) | cdos86 (builds) |
 |---|---|---|
@@ -212,7 +214,7 @@ The zip itself is `9afc67da8ad55c76f9b9abdfa07add13a345eb4c2cedd0b9007c70fe451bf
 `CDOS816.DSK` beside the cadzilla86 files. `--machine-only --cdos` rewrites
 `cdos86.toml`, and copies the disk again when it is missing or older than
 pristine's. It is only a build disk: every build `R`s `src/` onto it and `W`s
-the outputs off it. `tools/build.sh` does this for every cpm86 project. Each work/ holds its own 36 MB copy.
+the outputs off it. `tools/build.sh` does this for a `--host cdos` or `--verify` build. Each work/ holds its own 36 MB copy.
 
 **By hand over MCP** (one machine per server at a time; close one before
 `CONFIG LOAD` of the other):
@@ -239,16 +241,16 @@ after a cdos86 session.
 ```bash
 tools/pascal100/scripts/p100session.py smoke <work-dir>
 tools/pascal100/scripts/p100session.py exec <work-dir> "DIR" "STAT B:" [--hostdir DIR]
-tools/pascal100/scripts/p100session.py build software/<cpm86|dos86>/<name> [--name N]
+tools/pascal100/scripts/p100session.py build software/x86/<name> [--host dos|cdos] [--name N]
 ```
 
 `build` is the pascal100 side of an x86 project's build; `tools/build.sh` runs
 it.
-- **cpm86**: on cdos86's `C:`, ERA the stale `.OBJ`s and outputs, `R` `src/*.*`,
-  type each line of `src/<NAME>.SUB`, and `W` the `.CMD` and the listings back
-  into `build/`. Then, on cadzilla86, `R` the `.CMD` onto `A:`.
-- **dos86**: the `.CMD` is built on the host already (`tools/dos86/dosbuild.py`).
-  `R` it onto cadzilla86's `A:`.
+- **`--host cdos`**: on cdos86's `C:`, ERA the stale `.OBJ`s and outputs, `R`
+  `src/*.*`, type each line of `src/<NAME>.SUB`, and `W` the `.CMD` and the
+  listings back into `build/`. Then, on cadzilla86, `R` the `.CMD` onto `A:`.
+- **`--host dos`** (the default): the `.CMD` is built on the host already
+  (`tools/dos86/dosbuild.py`). `R` it onto cadzilla86's `A:`.
 - A failed step (RASM86's error lines and count, LINK86's `NO FILE` or
   undefined-symbol table, an unknown command) fails the build, and the program
   isn't pulled back. The transcript goes to `build/<NAME>.LOG`.
@@ -292,7 +294,7 @@ it.
 
 | | altairsim | pascal100 |
 |---|---|---|
-| work machine | `work/cadzilla.toml` (pristine + appended overlay) | `work/cadzilla86.toml` (`base` + overlay); cpm86 also `work/cdos86.toml` |
+| work machine | `work/cadzilla.toml` (pristine + appended overlay) | `work/cadzilla86.toml` (`base` + overlay); for `--host cdos` also `work/cdos86.toml` |
 | boot | `run {from: 65280, until: "A0>"}` (FF00) | `run {from: 1048560, until: "A>"}` (FFFF0) |
 | prompt | `A0>` | `A>` |
 | drives | `dsk0:drive0/1` | `fd0:drive0/1` |

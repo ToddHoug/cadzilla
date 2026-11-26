@@ -1,21 +1,24 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Todd Houg
-"""Build a CADzilla dos86 project on the host, with DRI's DOS-hosted x86 tools in DOSBox.
+"""Build a CADzilla x86 project on the host, with DRI's DOS-hosted x86 tools in DOSBox.
 
-    dosbuild.py software/dos86/<name>
+    dosbuild.py software/x86/<name>
+
+The default build host of tools/build.sh (--host dos); --host cdos runs the same
+script inside Concurrent DOS instead (p100session.py build), to the same .CMD.
 
 The project:
-  src/<NAME>.BAT   the build script: RASM86 and LINKCMD lines, one per step, e.g.
+  src/<NAME>.SUB   the build script, one tool per line, e.g.
                        RASM86 PRINT
-                       RASM86 DHELLO86
-                       LINKCMD DHELLO86,PRINT
-                   (LINKCMD writes a CP/M-86 .CMD; LINKEXE a DOS .EXE, which the
-                   cadzilla86 machine can't run). REM lines are skipped. Its name
-                   is the program's name.
+                       RASM86 HELLO86
+                       LINK86 HELLO86,PRINT
+                   LINK86 runs as LINKCMD, its DOS twin with the same command
+                   line, which writes a CP/M-86 .CMD (LINKEXE, a DOS .EXE, can't
+                   run on the cadzilla86 machine). Its name is the program's.
   src/*.A86        the modules (8.3 names, UPPERCASE), and any INCLUDE files
   cpmbuild.conf    optional, as for the CP/M toolchains: name, submit (another
-                   .BAT), binary, text
+                   .SUB), binary, text, put
 
 All the lines run in one DOSBox session (tools/dos86/dosrun.py, headless) on a fresh
 copy of src/, so nothing stale can be linked. Its output is scanned for the tools' error messages
@@ -30,6 +33,7 @@ machine's A:.
 Exit status: 0 built, 1 the build failed, 2 couldn't run.
 """
 import fnmatch
+import re
 import shutil
 import sys
 import tempfile
@@ -55,8 +59,8 @@ def transcript(text):
 def build(proj):
     proj = Path(proj).resolve()
     tc, name, script, conf, lines, objs, binary, text = x86_project(proj)
-    if tc != "dos86":
-        raise SetupError(f"{proj} is not a dos86 project")
+    # LINK86 is CP/M-86's linker; LINKCMD is the same LINK86 2.02 for DOS.
+    lines = [re.sub(r"(?i)^LINK86\b", "LINKCMD", ln) for ln in lines]
     src, out = proj / "src", proj / "build"
     out.mkdir(exist_ok=True)
     remove_stale(out, binary + text + [f"{name}.OUT"])

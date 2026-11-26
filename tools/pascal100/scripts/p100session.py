@@ -16,15 +16,15 @@ Commands:
   exec <work-dir> CMD...      boot, type each CP/M-86 command, print the
                               transcript (--hostdir sets hb0's folder first)
   build <project-dir>         the pascal100 side of an x86 project's build
-                              (tools/build.sh runs it), by toolchain:
-     cpm86  on the project's cdos86 build machine (Concurrent DOS 8-16, whose
-            CP/M-86 Plus calls RASM86 1.4 and LINK86 2.02 need): R src/*.* onto
-            C:, type each line of src/<NAME>.SUB, W the .CMD and listings back
-            into build/; then, on the cadzilla86 machine, R the .CMD onto A:
-     dos86  built on the host already (tools/dos86/dosbuild.py): R
-            build/<NAME>.CMD onto the cadzilla86 machine's A:
-            Stale outputs are ERA'd first; a failed build pulls back no
-            program. The transcript goes to build/<NAME>.LOG.
+                              (tools/build.sh runs it), by build host:
+     --host dos   (default) built on the host already (tools/dos86/dosbuild.py):
+                  R build/<NAME>.CMD onto the cadzilla86 machine's A:
+     --host cdos  first on the project's cdos86 build machine (Concurrent DOS
+                  8-16, whose CP/M-86 Plus calls RASM86 1.4 and LINK86 2.02
+                  need): R src/*.* onto C:, type each line of src/<NAME>.SUB,
+                  W the .CMD and listings back into build/; then as dos.
+                  Stale outputs are ERA'd first; a failed build pulls back no
+                  program. The transcript goes to build/<NAME>.LOG.
 
 <work-dir> is made by tools/pascal100/scripts/sync_pristine.sh. Never run this
 on a work/ that an MCP pascal100 server has loaded: both would write the same
@@ -167,9 +167,10 @@ class WorkSession:
         return False
 
 
-# ---- x86 builds (cpm86, dos86) ------------------------------------------------
+# ---- x86 builds (software/x86/) --------------------------------------------------
 
-X86_TOOLCHAINS = ("cpm86", "dos86")
+X86_TOOLCHAINS = ("x86",)
+HOSTS = ("dos", "cdos")
 LINKERS = {"LINK86": ".CMD", "LINKCMD": ".CMD", "LINKEXE": ".EXE"}
 LISTINGS = ["*.LST", "*.SYM", "*.MAP"]
 
@@ -187,7 +188,7 @@ X86_ERRORS = [
 
 
 def x86_script(path):
-    """A .SUB or .BAT build script: its command lines, the .OBJs its RASM86 lines
+    """A .SUB build script (also read by dosbuild.py, which runs it in DOSBox): its command lines, the .OBJs its RASM86 lines
     make, and the programs its linker lines make (LINK86 OUT=A,B[opts] -> OUT.CMD,
     LINK86 A,B -> A.CMD; LINKEXE -> .EXE)."""
     lines, objs, outs = [], [], []
@@ -214,11 +215,11 @@ def x86_project(proj, name_arg=None):
     proj = Path(proj).resolve()
     tc = proj.parent.name
     if tc not in X86_TOOLCHAINS:
-        raise SetupError(f"{proj} is not under software/cpm86/ or software/dos86/")
+        raise SetupError(f"{proj} is not under software/x86/")
     conf = read_conf(proj / "cpmbuild.conf")
     if name_arg:
         conf["name"] = name_arg
-    ext = ".SUB" if tc == "cpm86" else ".BAT"
+    ext = ".SUB"
     src = proj / "src"
     if conf.get("name"):
         name = conf["name"].upper()
@@ -309,7 +310,7 @@ def put_cmd(proj, name, program, log, verbose):
             raise BuildError(f"{program} didn't arrive on A:\n" + "\n".join(errors))
 
 
-def build(proj, name_arg, verbose):
+def build(proj, name_arg, host, verbose):
     proj = Path(proj).resolve()
     tc, name, script, conf, lines, objs, binary, text = x86_project(proj, name_arg)
     work, out = proj / "work", proj / "build"
@@ -319,9 +320,9 @@ def build(proj, name_arg, verbose):
         raise SetupError("refusing to touch pristine/")
     out.mkdir(exist_ok=True)
     log = out / f"{name}.LOG"
-    log.write_text(f"p100session.py build {proj}  ({time.strftime('%Y-%m-%d %H:%M:%S')})\n")
+    log.write_text(f"p100session.py build {proj} --host {host}  ({time.strftime('%Y-%m-%d %H:%M:%S')})\n")
     try:
-        if tc == "cpm86":
+        if host == "cdos":
             errors = cdos_build(proj, name, conf, lines, objs, binary, text, log, verbose)
             if errors:
                 raise BuildError("\n".join(errors))
@@ -389,9 +390,11 @@ def main():
     ex.add_argument("commands", nargs="+")
     ex.add_argument("--hostdir", help="hb0's folder for R/W (default: the work dir)")
     ex.add_argument("--verbose", action="store_true")
-    bd = sub.add_parser("build", help="the pascal100 side of a cpm86/dos86 project's build")
+    bd = sub.add_parser("build", help="the pascal100 side of an x86 project's build")
     bd.add_argument("project")
-    bd.add_argument("--name", help="the program name (default: the one .SUB/.BAT in src/)")
+    bd.add_argument("--name", help="the program name (default: the one .SUB in src/)")
+    bd.add_argument("--host", choices=HOSTS, default="dos",
+                    help="where it was built: dos (DOSBox, already done) or cdos (here, on cdos86)")
     bd.add_argument("--verbose", action="store_true")
     args = ap.parse_args()
     try:
@@ -400,7 +403,7 @@ def main():
         elif args.cmd == "exec":
             exec_cmds(args.work, args.commands, args.hostdir, args.verbose)
         else:
-            name, log = build(args.project, args.name, args.verbose)
+            name, log = build(args.project, args.name, args.host, args.verbose)
             print(f"  {name}: built and on A: of {Path(args.project).resolve() / 'work'} "
                   f"(transcript build/{log.name})")
     except SetupError as e:
