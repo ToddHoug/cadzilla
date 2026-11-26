@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Todd Houg
+"""Build a CADzilla dos86 project on the host, with DRI's DOS-hosted x86 tools in DOSBox.
+
+    dosbuild.py software/dos86/<name>
+
+The project:
+  src/<NAME>.BAT   the build script: RASM86 and LINKCMD lines, one per step, e.g.
+                       RASM86 PRINT
+                       RASM86 DHELLO86
+                       LINKCMD DHELLO86,PRINT
+                   (LINKCMD writes a CP/M-86 .CMD; LINKEXE a DOS .EXE, which the
+                   cadzilla86 machine can't run). REM lines are skipped. Its name
+                   is the program's name.
+  src/*.A86        the modules (8.3 names, UPPERCASE), and any INCLUDE files
+  cpmbuild.conf    optional, as for the CP/M toolchains: name, submit (another
+                   .BAT), binary, text
+
+All the lines run in one DOSBox session (tools/dos86/dosrun.py, headless) on a fresh
+copy of src/, so nothing stale can be linked. Its output is scanned for the tools' error messages
+(p100session.X86_ERRORS); LINKCMD writes a .CMD even with undefined symbols, so a
+failed build keeps only the listings.
+
+Writes into build/ (gitignored): <NAME>.CMD, the listings (*.LST, *.SYM, *.MAP) and
+<NAME>.OUT, the DOSBox transcript. Prints '  build/<NAME>.CMD <n> bytes' last, which
+tools/build.sh reads; then p100session.py build puts the .CMD on the cadzilla86
+machine's A:.
+
+Exit status: 0 built, 1 the build failed, 2 couldn't run.
+"""
+import fnmatch
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent / "pascal100" / "scripts"))
+from dosrun import DosRunError, run  # noqa: E402
+from p100session import (BuildError, SetupError, remove_stale,  # noqa: E402
+                         x86_errors, x86_project)
+
+
+def transcript(text):
+    """dosrun's output as (command, output) steps, split at its '===== ' headers."""
+    steps = []
+    for chunk in text.split("\n===== ")[1:]:
+        cmd, _, body = chunk.partition("\n")
+        steps.append((cmd.strip(), body))
+    return steps
+
+
+def build(proj):
+    proj = Path(proj).resolve()
+    tc, name, script, conf, lines, objs, binary, text = x86_project(proj)
+    if tc != "dos86":
+        raise SetupError(f"{proj} is not a dos86 project")
+    src, out = proj / "src", proj / "build"
+    out.mkdir(exist_ok=True)
+    remove_stale(out, binary + text + [f"{name}.OUT"])
+    with tempfile.TemporaryDirectory(prefix="dosbuild-") as tmp:
+        tmp = Path(tmp)
+        for f in src.iterdir():
+            if f.is_file():
+                shutil.copy(f, tmp / f.name.upper())
+        for d in conf.get("put", "").split():
+            for f in (proj / d).iterdir():
+                if f.is_file():
+                    shutil.copy(f, tmp / f.name.upper())
+        try:
+            log = run(tmp, lines)
+        except DosRunError as e:
+            raise SetupError(str(e))
+        (out / f"{name}.OUT").write_text(log)
+        errors = x86_errors(transcript("\n" + log), ())
+        made = [f for f in tmp.iterdir() if f.is_file()]
+        for f in made:
+            if any(fnmatch.fnmatch(f.name, p) for p in text):
+                shutil.copy(f, out / f.name)
+        if errors:
+            raise BuildError("\n".join(errors))
+        for p in binary:
+            hits = [f for f in made if fnmatch.fnmatch(f.name, p)]
+            if not hits:
+                raise BuildError(f"  {script.name} made no {p}")
+            for f in hits:
+                shutil.copy(f, out / f.name)
+    return name, binary
+
+
+def main():
+    if len(sys.argv) != 2 or sys.argv[1].startswith("-"):
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 2
+    proj = Path(sys.argv[1])
+    try:
+        name, binary = build(proj)
+    except SetupError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    except BuildError as e:
+        print(f"error: the DOS build of {proj} failed:\n{e}\n"
+              f"  transcript: {proj / 'build' / (x86_project(proj)[1] + '.OUT')}",
+              file=sys.stderr)
+        return 1
+    out = proj.resolve() / "build"
+    for p in binary:
+        for f in sorted(out.iterdir()):
+            if fnmatch.fnmatch(f.name, p):
+                print(f"  build/{f.name} {f.stat().st_size} bytes")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

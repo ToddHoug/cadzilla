@@ -6,7 +6,7 @@
 # plus a minimal starter assembly source file, correctly CR/LF-terminated and
 # uppercased for CP/M.
 #
-# Usage: new_project.sh <project-name> [--toolchain asm|m80|z88dk|zcc|rmac] [--cpu 8080|8085|z80] [--mode WxH] [--cpm-name NAME] [welcome-message]
+# Usage: new_project.sh <project-name> [--toolchain asm|m80|z88dk|zcc|rmac|cpm86|dos86] [--cpu 8080|8085|z80] [--mode WxH] [--cpm-name NAME] [welcome-message]
 #
 # --mode is the display resolution: 640x480, 800x600 or 1024x768 (default,
 # the pristine machine's). It is written to the project's tracked
@@ -40,6 +40,15 @@
 #        <NAME>.SUB that assembles both and links them into <NAME>.COM
 #        (cadzilla-build-rmac skill). LINK's [OP] option makes a .PRL instead,
 #        the format of a GSX-80 device driver.
+#   cpm86  DRI RASM86 + LINK86, the 16-bit side: an 8086 CP/M-86 program
+#        (<NAME>.CMD) from relocatable <NAME>.A86 plus PRINT.A86, built by the
+#        tracked <NAME>.SUB on the project's cdos86 build machine (Concurrent DOS
+#        8-16 on pascal100: RASM86 1.4 and LINK86 2.02 need its CP/M-86 Plus
+#        calls), then run on the cadzilla86 machine, CP/M-86 1.1 with the board in
+#        16-bit mode (cadzilla-build-cpm86 skill).
+#   dos86  the same program from DRI's DOS-hosted RASM86 + LINKCMD, run on the
+#        HOST in DOSBox (tools/dos86/dosbuild.py) by the tracked <NAME>.BAT; the
+#        .CMD is only R'd onto the cadzilla86 machine (cadzilla-build-dos86 skill).
 #
 # --cpu (z88dk and zcc only; default 8080) is the target CPU: 8080, 8085 or
 # z80. It is written to machine.toml as a cpu0 [[board]] block, which both puts
@@ -80,7 +89,7 @@ while [ $# -gt 0 ]; do
       ;;
     --toolchain)
       if [ $# -lt 2 ]; then
-        echo "error: --toolchain needs a value (asm, m80, z88dk, zcc or rmac)" >&2
+        echo "error: --toolchain needs a value (asm, m80, z88dk, zcc, rmac, cpm86 or dos86)" >&2
         exit 1
       fi
       TOOLCHAIN="$2"
@@ -109,7 +118,7 @@ while [ $# -gt 0 ]; do
 done
 
 if [ -z "$NAME" ]; then
-  echo "Usage: $0 <project-name> [--toolchain asm|m80|z88dk|zcc|rmac] [--cpu 8080|8085|z80] [--mode WxH] [--cpm-name NAME] [welcome-message]" >&2
+  echo "Usage: $0 <project-name> [--toolchain asm|m80|z88dk|zcc|rmac|cpm86|dos86] [--cpu 8080|8085|z80] [--mode WxH] [--cpm-name NAME] [welcome-message]" >&2
   exit 1
 fi
 
@@ -135,8 +144,9 @@ case "$TOOLCHAIN" in
   z88dk) EXT="Z88" ;;
   zcc) EXT="c" ;;
   rmac) EXT="ASM" ;;
+  cpm86|dos86) EXT="A86" ;;
   *)
-    echo "error: --toolchain must be asm, m80, z88dk, zcc or rmac, not '$TOOLCHAIN'" >&2
+    echo "error: --toolchain must be asm, m80, z88dk, zcc, rmac, cpm86 or dos86, not '$TOOLCHAIN'" >&2
     exit 1
     ;;
 esac
@@ -152,7 +162,7 @@ if [ "$TOOLCHAIN" = "z88dk" ] || [ "$TOOLCHAIN" = "zcc" ]; then
       ;;
   esac
 elif [ -n "$CPU" ]; then
-  echo "error: --cpu is for --toolchain z88dk or zcc only (ASM.COM, M80 and RMAC assemble 8080 code)" >&2
+  echo "error: --cpu is for --toolchain z88dk or zcc only (ASM.COM, M80 and RMAC assemble 8080 code; cpm86 and dos86, 8086 code)" >&2
   exit 1
 fi
 
@@ -251,10 +261,14 @@ else
   ASM_PATH="$PROJECT_DIR/src/$CPM_NAME.$EXT"
 fi
 # An rmac project has a second module, PRINT.ASM, and the build script
-# <NAME>.SUB that assembles both and links them.
-if [ "$TOOLCHAIN" = "rmac" ]; then
-  PRINT_PATH="$PROJECT_DIR/src/PRINT.ASM"
+# <NAME>.SUB that assembles both and links them. cpm86 and dos86 have the same
+# pair as .A86 files, built by <NAME>.SUB (cpm86) or <NAME>.BAT (dos86).
+X86=0
+[ "$TOOLCHAIN" = "cpm86" ] || [ "$TOOLCHAIN" = "dos86" ] && X86=1
+if [ "$TOOLCHAIN" = "rmac" ] || [ "$X86" -eq 1 ]; then
+  PRINT_PATH="$PROJECT_DIR/src/PRINT.$EXT"
   SUB_PATH="$PROJECT_DIR/src/$CPM_NAME.SUB"
+  [ "$TOOLCHAIN" = "dos86" ] && SUB_PATH="$PROJECT_DIR/src/$CPM_NAME.BAT"
   if [ "$CPM_NAME" = "PRINT" ]; then
     echo "error: 'PRINT' is the starter's second module name -- pick another" >&2
     exit 1
@@ -324,6 +338,22 @@ else
   else
     AGREE="if the program programs the ACRTC, its timing must agree with it"
   fi
+  if [ "$X86" -eq 1 ]; then
+  cat > "$OVERLAY" <<EOF
+# software/$TOOLCHAIN/$NAME's own straps on top of tools/pascal100/pristine/cadzilla86.toml.
+# tools/pascal100/scripts/sync_pristine.sh puts this into work/cadzilla86.toml, whose
+# base is a copy of pristine's machine (a [[board]] block for the same id changes
+# pristine's). Only [[board]] tables may appear here.
+#
+# The monitor resolution: 640x480, 800x600 or 1024x768 --
+# $AGREE.
+# pristine has host_bus = "16" (word OUT DX,AX to the ACRTC at 72H); set
+# host_bus = "8" here for byte transfers.
+[[board]]
+id   = "cad0"
+mode = "$MODE"
+EOF
+  else
   cat > "$OVERLAY" <<EOF
 # software/$TOOLCHAIN/$NAME's own straps on top of tools/altairsim/pristine/cadzilla.toml.
 # tools/altairsim/scripts/sync_pristine.sh appends this to work/cadzilla.toml
@@ -336,6 +366,7 @@ else
 id   = "cad0"
 mode = "$MODE"
 EOF
+  fi
   if [ "$TOOLCHAIN" = "z88dk" ]; then
     CPU_USE="tools/z88dk/z88build.sh reads this same block for z80asm's -m flag"
   else
@@ -361,10 +392,18 @@ fi
 # never shares (and never fills up) another project's disk. If one's already
 # there (e.g. re-running against an existing scaffold), keep its disks and just
 # refresh its machine file so the overlay above is in it.
+# An x86 project's work/ is pascal100's cadzilla86 machine (plus, for cpm86, the
+# cdos86 build machine) from tools/pascal100/scripts/sync_pristine.sh.
+SYNC="$REPO_ROOT/tools/altairsim/scripts/sync_pristine.sh"
+SYNC_OPTS=()
+if [ "$X86" -eq 1 ]; then
+  SYNC="$REPO_ROOT/tools/pascal100/scripts/sync_pristine.sh"
+  [ "$TOOLCHAIN" = "cpm86" ] && SYNC_OPTS=(--cdos)
+fi
 if [ ! -d "$PROJECT_DIR/work" ]; then
-  "$REPO_ROOT/tools/altairsim/scripts/sync_pristine.sh" "$PROJECT_DIR/work"
+  "$SYNC" "${SYNC_OPTS[@]}" "$PROJECT_DIR/work"
 else
-  "$REPO_ROOT/tools/altairsim/scripts/sync_pristine.sh" --machine-only "$PROJECT_DIR/work"
+  "$SYNC" --machine-only "${SYNC_OPTS[@]}" "$PROJECT_DIR/work"
 fi
 
 # An M80 project reads the czgfx library from drive B:, from its own copy of a
@@ -673,6 +712,122 @@ RMAC PRINT
 RMAC $CPM_NAME
 LINK $CPM_NAME,PRINT
 EOF
+elif [ "$X86" -eq 1 ]; then
+# An x86 starter for CP/M-86: two relocatable RASM86 modules linked into a .CMD
+# (small model: a code group and a data group; CP/M-86's loader sets DS). The
+# main one prints the message, then the ACRTC status register: a first look at the
+# board from the 16-bit machine.
+if [ "$TOOLCHAIN" = "cpm86" ]; then
+  HOW="cpm86 toolchain: DRI RASM86 1.4 + LINK86 2.02"
+  BUILT_BY="On the project's cdos86 build machine (Concurrent DOS 8-16), from the
+; files R'd onto C: from src/, it types each line of $CPM_NAME.SUB:"
+  LINKER="LINK86"
+  SKILL="cadzilla-build-cpm86"
+else
+  HOW="dos86 toolchain: DRI RASM86 1.4a + LINKCMD 2.02 for DOS"
+  BUILT_BY="On the host, in DOSBox (tools/dos86/dosbuild.py), on a copy of src/,
+; it runs each line of $CPM_NAME.BAT:"
+  LINKER="LINKCMD"
+  SKILL="cadzilla-build-dos86"
+fi
+STEP1="$(printf '%-26s' "RASM86 PRINT")"
+STEP2="$(printf '%-26s' "RASM86 $CPM_NAME")"
+STEP3="$(printf '%-26s' "$LINKER $CPM_NAME,PRINT")"
+cat > "$ASM_PATH" <<EOF
+; SPDX-License-Identifier: GPL-3.0-or-later
+; $COPYRIGHT
+;
+; $CPM_NAME.A86 -- CADzilla program for CP/M-86, $HOW
+;
+; Build ($SKILL skill): software/$TOOLCHAIN/$NAME/build.sh.
+; $BUILT_BY
+;   $STEP1-- PRINT.OBJ, PRINT.LST, PRINT.SYM
+;   $STEP2-- $CPM_NAME.OBJ, $CPM_NAME.LST, $CPM_NAME.SYM
+;   $STEP3-- $CPM_NAME.CMD, $CPM_NAME.SYM
+; and then puts $CPM_NAME.CMD on A: of the project's cadzilla86 machine (pascal100:
+; CP/M-86 1.1 on an 8086, the CADzilla in 16-bit mode), where A>$CPM_NAME runs it.
+;
+; It prints its message and the ACRTC status register (IN AL,70H), a first
+; check that the board answers on the 16-bit bus.
+;
+        EXTRN   PRINT:NEAR, PHEX:NEAR   ;in PRINT.A86
+;
+BDOS    EQU     224             ;CP/M-86's BDOS: INT 224, function number in CL
+ACRTC   EQU     70H             ;ACRTC status (IN) and address (OUT): byte I/O
+CR      EQU     0DH
+LF      EQU     0AH
+;
+        CSEG                    ;code: LINK86 puts it in the code group
+START:  MOV     DX,OFFSET MSG
+        CALL    PRINT
+        MOV     DX,OFFSET SRMSG
+        CALL    PRINT
+        IN      AL,ACRTC
+        CALL    PHEX
+        MOV     DX,OFFSET HCRLF
+        CALL    PRINT
+        MOV     CL,0            ;function 0, system reset: back to the CCP
+        MOV     DL,0            ;and free this program's memory
+        INT     BDOS
+;
+        DSEG                    ;data: the data group, after the base page
+MSG     DB      '$MESSAGE',CR,LF,'\$'
+SRMSG   DB      'ACRTC status: \$'
+HCRLF   DB      'H',CR,LF,'\$'
+;
+        END
+EOF
+printf '; SPDX-License-Identifier: GPL-3.0-or-later\n; %s\n' "$COPYRIGHT" > "$PRINT_PATH"
+cat >> "$PRINT_PATH" <<'EOF'
+;
+; PRINT.A86 -- a second module of a CADzilla CP/M-86 project: console output
+; through the BDOS (INT 224, function number in CL).
+;
+        PUBLIC  PRINT, PHEX
+;
+BDOS    EQU     224
+;
+        CSEG
+; PRINT: the '$'-terminated string at DS:DX (function 9).
+PRINT:  MOV     CL,9
+        INT     BDOS
+        RET
+;
+; PHEX: AL as two hex digits (function 2, the character in DL).
+PHEX:   PUSH    AX
+        MOV     CL,4
+        SHR     AL,CL
+        CALL    PNIB
+        POP     AX
+PNIB:   AND     AL,0FH          ;0-F to '0'-'9', 'A'-'F'
+        ADD     AL,90H
+        DAA
+        ADC     AL,40H
+        DAA
+        MOV     DL,AL
+        MOV     CL,2
+        INT     BDOS
+        RET
+;
+        END
+EOF
+if [ "$TOOLCHAIN" = "cpm86" ]; then
+  # A .SUB carries no header: SUBMIT has no comment syntax.
+  cat > "$SUB_PATH" <<EOF
+RASM86 PRINT
+RASM86 $CPM_NAME
+LINK86 $CPM_NAME,PRINT
+EOF
+else
+  cat > "$SUB_PATH" <<EOF
+REM SPDX-License-Identifier: GPL-3.0-or-later
+REM $COPYRIGHT
+REM The dos86 build: tools/dos86/dosbuild.py runs each line in DOSBox.
+RASM86 PRINT
+RASM86 $CPM_NAME
+LINKCMD $CPM_NAME,PRINT
+EOF
+fi
 elif [ "$TOOLCHAIN" = "zcc" ]; then
 # A zcc starter: the C counterpart of the z88dk one -- the message, then the
 # CPU it was compiled for (from zcc's predefined macros) and the CPU it finds
@@ -790,7 +945,7 @@ fi
 # CP/M's assemblers require CR/LF line endings -- an LF-only file silently
 # assembles to nothing at all, with no error (ASM.COM: just an empty "000H
 # USE FACTOR").
-if [ "$TOOLCHAIN" = "rmac" ]; then
+if [ "$TOOLCHAIN" = "rmac" ] || [ "$X86" -eq 1 ]; then
   "$REPO_ROOT/tools/altairsim/scripts/crlf.sh" "$ASM_PATH" "$PRINT_PATH" "$SUB_PATH"
 elif [ "$TOOLCHAIN" != "z88dk" ] && [ "$TOOLCHAIN" != "zcc" ]; then
   "$REPO_ROOT/tools/altairsim/scripts/crlf.sh" "$ASM_PATH"
@@ -808,6 +963,10 @@ elif [ "$TOOLCHAIN" = "rmac" ]; then
   printf '  %-19s %s\n' "src/$CPM_NAME.ASM" "(CR/LF, relocatable, for RMAC.COM)"
   printf '  %-19s %s\n' "src/PRINT.ASM" "(CR/LF, the second module it links with)"
   printf '  %-19s %s\n' "src/$CPM_NAME.SUB" "(CR/LF, the build: SUBMIT $CPM_NAME)"
+elif [ "$X86" -eq 1 ]; then
+  printf '  %-19s %s\n' "src/$CPM_NAME.A86" "(CR/LF, 8086, relocatable, for RASM86)"
+  printf '  %-19s %s\n' "src/PRINT.A86" "(CR/LF, the second module it links with)"
+  printf '  %-19s %s\n' "src/$(basename "$SUB_PATH")" "(CR/LF, the build: one tool per line)"
 else
   echo "  src/$CPM_NAME.ASM   (CR/LF line endings, ready for ASM.COM)"
 fi
@@ -824,6 +983,10 @@ else
 fi
 if [ "$TOOLCHAIN" = "m80" ]; then
   echo "  work/               (this project's own altairsim machine + disk; B: = czgfx library, read-only)"
+elif [ "$TOOLCHAIN" = "cpm86" ]; then
+  echo "  work/               (this project's own pascal100 machines: cadzilla86 to run, cdos86 to build)"
+elif [ "$TOOLCHAIN" = "dos86" ]; then
+  echo "  work/               (this project's own pascal100 cadzilla86 machine + disks)"
 else
   echo "  work/               (this project's own altairsim machine + disk(s))"
 fi

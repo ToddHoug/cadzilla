@@ -12,7 +12,13 @@ as altairsim's, so the session flow is the one you know, with a different
 machine. Use it for 8086 / CP/M-86 / 16-bit work. All 8-bit CP/M 2.2 work stays
 on altairsim.
 
-Skill: `cadzilla-pascal100`.
+Skill: `cadzilla-pascal100`. The two x86 toolchains build on it:
+- **cpm86** (`cadzilla-build-cpm86`): DRI RASM86 + LINK86 inside Concurrent DOS
+  8-16 on the cdos86 build machine (below);
+- **dos86** (`cadzilla-build-dos86`): DRI's DOS-hosted RASM86 + LINKCMD in
+  DOSBox on the host (`tools/dos86/README.md`).
+
+Either way the `.CMD` runs on the cadzilla86 machine.
 
 ## Layout
 
@@ -24,10 +30,14 @@ tools/pascal100/
     CPM86SYS.DSK             A: CompuPro CP/M-86 1.1 + ASM86, GENCMD, DDT86, PIP, ED,
                              SUBMIT, R/W/HDIR.CMD
     EMPTY.DSK                B: blank (all E5), copied as SCRATCH.DSK
+    cdos86.toml              the cpm86 BUILD machine: Concurrent DOS 8-16 4.1, 80286
+    CDOS816.DSK              its 36 MB Q540 hard disk; DRI's CPM86PR2.ZIP tools on C:
   scripts/
-    sync_pristine.sh         pristine -> a work/ dir (+ the project's machine.toml)
-    p100session.py           headless driver: smoke, exec (built on cpmsession.py)
+    sync_pristine.sh         pristine -> a work/ dir (+ the project's machine.toml);
+                             --cdos adds the build machine
+    p100session.py           headless driver: smoke, exec, build (on cpmsession.py)
     check_dsk86.py           directory sanity check of the 8" images
+    make_cdos86.py           remakes CDOS816.DSK from pascal100's disk + CPM86PR2.ZIP
 ```
 
 ## The machine
@@ -111,8 +121,9 @@ run {input: "W FOO.CMD\r", until: "A>"}
 run {input: "W FOO.LST T\r", until: "A>"}
 ```
 
-The ASM86/GENCMD lines are only an illustration. The x86 toolchain's own skill
-will define the build.
+The ASM86/GENCMD lines are only an illustration: they are CP/M-86 1.1's own
+absolute assembler. The x86 toolchains (cpm86, dos86) build relocatable code
+with RASM86 + LINK86 instead. See below and their skills.
 
 **R and W** work like altairsim's: the same host bridge protocol and the same
 8.3 rules. A drive prefix works on the CP/M side (`R FOO.BIN B:FOO.BIN`,
@@ -129,12 +140,120 @@ monitor {command: "UNMOUNT fd0:drive1"}
 Then run `tools/pascal100/scripts/check_dsk86.py <work>/*.DSK`. It should print
 `ok` for every image. `git status tools/pascal100/pristine` must stay clean.
 
+## The cdos86 build machine (cpm86 toolchain)
+
+DRI's newer CP/M-86 tools in `CPM86PR2.ZIP` are RASM86 1.4, LINK86 2.02,
+LIB86 1.3, XREF86 1.1 and LU86 1.3. They were built for CP/M-86 Plus and
+Concurrent DOS, and **they do not work on the cadzilla86 machine's CP/M-86
+1.1**:
+- RASM86 reads its source 8 records at a time with BDOS function 44
+  (multi-sector count), which 1.1 doesn't have. On 1.1 it gets only the first
+  128 bytes of each 1K, so a source over 128 bytes loses symbols.
+- RASM86 ends with function 143 (terminate). That call returns on 1.1, and
+  the program falls into its `HLT`, which stops the CPU.
+- LINK86 says `NO FILE` for an `.OBJ` that is on the disk.
+
+They build on **cdos86**: pascal100's Concurrent DOS 8-16 4.1 example (CPU
+286, Disk 3 + Quantum Q540, Interfacer 4s, SPUZ, PC Video), whose BDOS has
+those calls. The `.CMD` they write runs on cadzilla86 and is byte-identical to
+the dos86 toolchain's.
+
+| | cadzilla86 (runs) | cdos86 (builds) |
+|---|---|---|
+| machine | `work/cadzilla86.toml` | `work/cdos86.toml` (no overlay) |
+| system | CompuPro CP/M-86 1.1, 8086 | CompuPro Concurrent DOS 8-16 4.1, 80286 |
+| boot | `run {from: 1048560, until: "A>"}` | `run {until: "0A>", timeout_ms: 60000}` (about 9.5 s), then `\r` |
+| prompt | `A>` | `0A>` (user 0); `0C>` on the build drive |
+| disks | `fd0:drive0/1` | `hd0:drive0` = `A:`-`E:` |
+| console | Interfacer 1 channel A | tty1 (Interfacer 4, user 7) |
+| close | idle `run`, then unmount | **never idle** (its dispatcher always runs): wait 2 s, unmount |
+
+The drives on `CDOS816.DSK`:
+- `A:` the system. R, W and HDIR are among its SYS commands, which run from any
+  drive. Its own RASM86 1.2 and LINK86 are older; use `C:`'s.
+- `B:` the example's demos.
+- `C:` the build drive: the zip's eight files (`RASM86`, `LINK86`, `LIB86`,
+  `XREF86`, `LU`, `ASM86`, `INDEXER`, `READ.ME`). A build puts the project's
+  files there too, about 10 MB free.
+- `D:` the XIOS kit. `E:` is empty.
+
+**Where it came from.** `make_cdos86.py <CPM86PR2.ZIP>` makes
+`pristine/CDOS816.DSK`:
+1. It checks pinned SHA-256s of the zip, pascal100's
+   `examples/cdos8-16/cdos816.dsk` (commit `8bd69fc`, 2026-11-21, SHA-256
+   `6657a3c6...81eb77`) and every file.
+2. It boots `cdos86.toml` on a copy and `R`s the files onto `C:`, then `W`s
+   them back and compares them.
+3. It erases `A:AUTO.BAT`. That file ran `SPZ` (the SPUZ manager) and
+   `PRINTMGR START 0 1 2` on console 0 at every boot. A build needs neither,
+   and dropping it cuts the boot from 12.8 s to about 9.5 s. Assembly speed is
+   the same with or without them. The rest of the boot is the loader (about
+   3.7 s), reading `CCPM.SYS` (3 s) and system start-up (2.5 s).
+4. Only then does it write the disk.
+
+Two runs give the same image (SHA-256 `97e735e2...898096`). It takes about
+60 s. `cdos86.toml` is pascal100's `cdos816-console.toml` with the printers
+disconnected (pascal100 is MIT licensed).
+
+| `CPM86PR2.ZIP` file | Version | SHA-256 |
+|---|---|---|
+| `RASM86.CMD` | 1.4 (04-Feb-87) | `f804b187e87025e322c010b4b1a652f700ad71a0b6e61010a1f29216ac04d8be` |
+| `LINK86.CMD` | 2.02 | `ce751ad09c09db8a835372d2de658c15d361e87051766883e8a3a7c2299d1166` |
+| `LIB86.CMD` | 1.3 | `f000150df1155ff89f70fe1e32653ccfd8b64b7af716e093e82559a6b00220b0` |
+| `XREF86.CMD` | 1.1 | `663e8b41dc16d9ce1787213b32734af48cecddc45394b936a9133414dcd61fd7` |
+| `LU.CMD` | LU86 1.3 | `37c113c7bc325c928d8c9aa076dafbe5a46c6ecf7bfa7c7dea7a0ce0a0db2c39` |
+| `ASM86.CMD` | 1.1 | `81d433825956d150b6a6bca1b3e2284dde5f81f66c78ad57c942a8920473541c` |
+| `INDEXER.CMD` | 3.0 | `a86e3a209b5ce5733ad7ce58e40c5e2a625efb5cb157a700a1439bf913c07dfc` |
+| `READ.ME` | | `fe36b5000488c8adb7ab57116cecc7bb8defa209f149c515e4d31551b8102fc0` |
+
+The zip itself is `9afc67da8ad55c76f9b9abdfa07add13a345eb4c2cedd0b9007c70fe451bfece`.
+
+**A work/ with it.** `sync_pristine.sh --cdos <work>` copies `cdos86.toml` and
+`CDOS816.DSK` beside the cadzilla86 files. `--machine-only --cdos` rewrites
+`cdos86.toml`, and copies the disk again when it is missing or older than
+pristine's. It is only a build disk: every build `R`s `src/` onto it and `W`s
+the outputs off it. `tools/build.sh` does this for every cpm86 project. Each work/ holds its own 36 MB copy.
+
+**By hand over MCP** (one machine per server at a time; close one before
+`CONFIG LOAD` of the other):
+
+```
+monitor {command: "CONFIG LOAD <abs>/work/cdos86.toml"}
+run {until: "0A>", timeout_ms: 60000}
+run {input: "\r", until: "0A>"}
+run {input: "C:\r", until: "0C>"}
+monitor {command: "SET hb0 HOSTDIR=<abs>/src"}
+run {input: "R *.*\r", until: "0C>"}
+run {input: "RASM86 FOO\r", until: "0C>", timeout_ms: 60000}
+run {input: "LINK86 FOO\r", until: "0C>", timeout_ms: 60000}
+...
+run {timeout_ms: 2000}
+monitor {command: "UNMOUNT hd0:drive0"}
+```
+
+`check_dsk86.py` doesn't know the hard disk's format, so there is no disk check
+after a cdos86 session.
+
 ## Headless
 
 ```bash
 tools/pascal100/scripts/p100session.py smoke <work-dir>
 tools/pascal100/scripts/p100session.py exec <work-dir> "DIR" "STAT B:" [--hostdir DIR]
+tools/pascal100/scripts/p100session.py build software/<cpm86|dos86>/<name> [--name N]
 ```
+
+`build` is the pascal100 side of an x86 project's build; `tools/build.sh` runs
+it.
+- **cpm86**: on cdos86's `C:`, ERA the stale `.OBJ`s and outputs, `R` `src/*.*`,
+  type each line of `src/<NAME>.SUB`, and `W` the `.CMD` and the listings back
+  into `build/`. Then, on cadzilla86, `R` the `.CMD` onto `A:`.
+- **dos86**: the `.CMD` is built on the host already (`tools/dos86/dosbuild.py`).
+  `R` it onto cadzilla86's `A:`.
+- A failed step (RASM86's error lines and count, LINK86's `NO FILE` or
+  undefined-symbol table, an unknown command) fails the build, and the program
+  isn't pulled back. The transcript goes to `build/<NAME>.LOG`.
+- `CdosSession` (Concurrent DOS: `0A>`, boot by running, `drive()`, a 2 s close)
+  sits beside `P100Session` in the same script.
 
 - `smoke` boots, lists both drives, round-trips a file through `R`/`W`, and
   closes.
@@ -173,7 +292,7 @@ tools/pascal100/scripts/p100session.py exec <work-dir> "DIR" "STAT B:" [--hostdi
 
 | | altairsim | pascal100 |
 |---|---|---|
-| work machine | `work/cadzilla.toml` (pristine + appended overlay) | `work/cadzilla86.toml` (`base` + overlay) |
+| work machine | `work/cadzilla.toml` (pristine + appended overlay) | `work/cadzilla86.toml` (`base` + overlay); cpm86 also `work/cdos86.toml` |
 | boot | `run {from: 65280, until: "A0>"}` (FF00) | `run {from: 1048560, until: "A>"}` (FFFF0) |
 | prompt | `A0>` | `A>` |
 | drives | `dsk0:drive0/1` | `fd0:drive0/1` |

@@ -1,6 +1,6 @@
 ---
 name: new-cadzilla-project
-description: Scaffolds a new 8080/8085/Z80 CP/M software project in the CADzilla repo under software/<toolchain>/<name>/, with a starter source file for any of the five toolchains -- the original DRI ASM.COM (single .ASM), DRI RMAC + LINK-80 (relocatable .ASM modules plus a <NAME>.SUB build script; LINK can also write .PRL, e.g. GSX drivers), Microsoft M80/L80 with the shared czgfx graphics library (.MAC, library disk on B:), the z88dk host cross-assembler for the 8080, 8085 or Z80 with Intel and/or Zilog mnemonics (.Z88, --cpu; pins the cz88gfx graphics library, czgfx ported to z80asm), or the z88dk zcc C compiler for the 8080, 8085 or Z80 (lowercase .c plus a .Z88 module, --cpu) -- then builds it with its own build.sh and runs it through the altairsim MCP server to prove the toolchain actually works before real development starts. Use this whenever the user wants to start a new CADzilla software project, add a new program under software/, or scaffold an 8080/8085/Z80 assembly or C program for this repo -- even if they just say "make a new project called X" or "let's write a program that does Y" without mentioning CP/M, altairsim, or assembly explicitly. Also use it if the user asks how to add a new program to the repo.
+description: Scaffolds a new CADzilla software project under software/<toolchain>/<name>/ -- an 8080/8085/Z80 CP/M 2.2 program, or an 8086 CP/M-86 program for the board's 16-bit side -- with a starter source file for any of the seven toolchains -- the original DRI ASM.COM (single .ASM), DRI RMAC + LINK-80 (relocatable .ASM modules plus a <NAME>.SUB build script; LINK can also write .PRL, e.g. GSX drivers), Microsoft M80/L80 with the shared czgfx graphics library (.MAC, library disk on B:), the z88dk host cross-assembler for the 8080, 8085 or Z80 with Intel and/or Zilog mnemonics (.Z88, --cpu; pins the cz88gfx graphics library, czgfx ported to z80asm), the z88dk zcc C compiler for the 8080, 8085 or Z80 (lowercase .c plus a .Z88 module, --cpu), or one of the two x86 toolchains, DRI RASM86 + LINK86 inside Concurrent DOS on pascal100 (cpm86: .A86 modules plus a <NAME>.SUB) or DRI's DOS-hosted RASM86 + LINKCMD in DOSBox on the host (dos86: .A86 modules plus a <NAME>.BAT), both making a CP/M-86 .CMD -- then builds it with its own build.sh and runs it (altairsim, or pascal100's cadzilla86 machine for x86) to prove the toolchain actually works before real development starts. Use this whenever the user wants to start a new CADzilla software project, add a new program under software/, or scaffold an 8080/8085/Z80 assembly or C program, or an 8086/CP/M-86 program, for this repo -- even if they just say "make a new project called X" or "let's write a program that does Y" without mentioning CP/M, altairsim, or assembly explicitly. Also use it if the user asks how to add a new program to the repo.
 ---
 
 # New CADzilla project
@@ -11,7 +11,7 @@ server. `tools/altairsim/README.md` documents the full workflow and the
 gotchas found while building it; this skill exists so those gotchas don't
 have to be rediscovered every time a new project starts.
 
-There are five toolchains. The project is built for one of them:
+There are seven toolchains. The project is built for one of them:
 
 | `--toolchain` | Source | Build skill | Reference project |
 |---|---|---|---|
@@ -19,6 +19,8 @@ There are five toolchains. The project is built for one of them:
 | `rmac` | relocatable `<NAME>.ASM` + a second module `PRINT.ASM` (`CSEG`/`DSEG`, `EXTRN`/`PUBLIC`, no `ORG`); DRI `RMAC` + `LINK` 1.31, run by the tracked `<NAME>.SUB` (`SUBMIT <NAME>`); `LINK ...[OP]` writes a `.PRL` (the GSX-80 driver format) | `cadzilla-build-rmac` | `software/rmac/rhello` |
 | `m80` | relocatable `<NAME>.MAC`; Microsoft `M80` + `L80`; `INCLUDE B:CZGFX.INC`, the czgfx graphics macros and library, linked with `SUBMIT B:CZLINK` | `cadzilla-build-m80` | `software/m80/gfxdemo` |
 | `z88dk` | `<NAME>.Z88` (plus any other `.Z88` modules); z88dk's `z80asm`, run **on the host** by `tools/z88dk/z88build.sh`; Intel and/or Zilog mnemonics; targets the 8080, 8085 or Z80 (`--cpu`); draws with **cz88gfx** (czgfx ported to z80asm), pinned in `cz88gfx.version` | `cadzilla-build-z88dk` | `software/z88dk/zhello`, `software/z88dk/z88demo` (draws) |
+| `cpm86` | **8086**: relocatable `<NAME>.A86` + `PRINT.A86` (`CSEG`/`DSEG`, `EXTRN`/`PUBLIC`); DRI `RASM86` 1.4 + `LINK86` 2.02, run by the tracked `<NAME>.SUB` inside Concurrent DOS 8-16 on pascal100's **cdos86** build machine; the `.CMD` runs on the **cadzilla86** machine (CP/M-86 1.1, board in 16-bit mode) | `cadzilla-build-cpm86` | `software/cpm86/hello86` |
+| `dos86` | the same `.A86` modules; DRI's DOS `RASM86` 1.4a + `LINKCMD` 2.02, run **on the host** in DOSBox by the tracked `<NAME>.BAT` (`tools/dos86/dosbuild.py`); the `.CMD` runs on cadzilla86 | `cadzilla-build-dos86` | `software/dos86/dhello86` |
 | `zcc` | **C**: lowercase `<name>.c` (plus any other `.c` and `.Z88` modules); z88dk's `zcc`, run **on the host** by `tools/z88dk/zccbuild.sh`; targets the 8080, 8085 or Z80 (`--cpu`); draws with **cz88gfx**'s C bindings (`#include <cz88gfx.h>`), pinned in `cz88gfx.version` | `cadzilla-build-zcc` | `software/zcc/chello`, `software/zcc/cgfxdemo` (draws) |
 
 **For anything that draws on the CADzilla board, use a toolchain with a
@@ -32,8 +34,11 @@ inside CP/M; `z88dk` builds on the host and can target the 8085 or Z80.
 target is an 8085 or a Z80, when the user wants Zilog mnemonics or Z80
 instructions, or when they ask for host-side cross-assembly.** **Use `zcc`
 when the user wants to write C**; it draws with cz88gfx through
-`cz88gfx.h` (release 1.1 or later). If
-the user hasn't said which toolchain and it isn't obvious from what the
+`cz88gfx.h` (release 1.1 or later). **Use `cpm86` or `dos86` for an 8086
+program under CP/M-86** (the board's 16-bit side, pascal100). Neither has a
+graphics library yet. `cpm86` uses the period tools inside an emulated system
+(about 50 s a build); `dos86` builds the same source on the host in about 15 s.
+If the user hasn't said which toolchain and it isn't obvious from what the
 program does, ask.
 
 ## 1. Get the project name
@@ -57,7 +62,7 @@ requirement correctly, which are easy to get wrong by hand (writing the
 which `ASM.COM` accepts silently and then assembles into nothing):
 
 ```bash
-.claude/skills/new-cadzilla-project/scripts/new_project.sh <name> [--toolchain asm|m80|z88dk|zcc|rmac] [--cpu 8080|8085|z80] [--mode WxH] [--cpm-name NAME] ["<welcome message>"]
+.claude/skills/new-cadzilla-project/scripts/new_project.sh <name> [--toolchain asm|m80|z88dk|zcc|rmac|cpm86|dos86] [--cpu 8080|8085|z80] [--mode WxH] [--cpm-name NAME] ["<welcome message>"]
 ```
 
 `--cpu` (z88dk and zcc only, default `8080`) is the target CPU. The script
@@ -106,6 +111,20 @@ With `--toolchain rmac`, the script writes three CR/LF files instead of one
   `LINK <NAME>,PRINT`.
 
 The message can't contain `'` or `$`, as for `asm`.
+
+With `--toolchain cpm86` or `dos86`, the same pair is written as 8086 code,
+CR/LF:
+- `src/<NAME>.A86` prints the message, then `ACRTC status: xxH` (`IN AL,70H`),
+  a first look at the board from the 16-bit machine.
+- `src/PRINT.A86` holds `PRINT` (BDOS function 9 through `INT 224`) and `PHEX`.
+- The build script is `src/<NAME>.SUB` for cpm86 (`RASM86 PRINT`,
+  `RASM86 <NAME>`, `LINK86 <NAME>,PRINT`) or `src/<NAME>.BAT` for dos86 (the
+  same, with `LINKCMD`, after REM header lines).
+
+`machine.toml` is a pascal100 overlay, on `tools/pascal100/pristine/cadzilla86.toml`.
+`work/` is pascal100's cadzilla86 machine (`tools/pascal100/scripts/sync_pristine.sh`).
+For cpm86 it also gets the cdos86 build machine and its 36 MB disk (`--cdos`).
+`--cpu` is refused.
 
 With `--toolchain m80`, the script also pins the newest czgfx release
 (from `software/m80/czgfx/releases/`) in the project's tracked
@@ -194,6 +213,12 @@ The first-run check, by toolchain:
 - **m80:** the stub's message appears, and `board_get cad0` shows `status`
   with CER clear and `picture` as the project's mode at full size
   `at (0,0)` (e.g. `1024x768 at (0,0)`).
+- **cpm86 and dos86** run on pascal100, not altairsim. Use
+  `tools/pascal100/scripts/p100session.py exec software/<toolchain>/<name>/work "<NAME>"`,
+  or the pascal100 MCP server (`cadzilla-pascal100`: `CONFIG LOAD
+  .../work/cadzilla86.toml`, `run {from: 1048560, until: "A>"}`, close with
+  `UNMOUNT fd0:drive0`/`drive1`). Expect the welcome message, then
+  `ACRTC status: 23H` on a fresh machine (`FFH` would mean no board answered).
 
 Never `CONFIG LOAD` or `MOUNT` anything under `tools/altairsim/pristine/`.
 CP/M would write this project's files straight into the master disk image.

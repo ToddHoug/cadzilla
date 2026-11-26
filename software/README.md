@@ -2,7 +2,9 @@
 
 The programs and libraries in this directory run on the CADzilla board under
 CP/M 2.2. They are tested on the altairsim emulator, and they also run on real
-S100/Altair hardware. Projects are grouped by the toolchain that builds them:
+S100/Altair hardware. The `cpm86` and `dos86` projects are 8086 programs for
+the board's 16-bit side under CP/M-86, tested on the pascal100 emulator.
+Projects are grouped by the toolchain that builds them:
 
 ```
 software/
@@ -11,17 +13,21 @@ software/
   rmac/    DRI RMAC + LINK         rhello  ddcz
   z88dk/   z88dk z80asm            cz88gfx (library)  zhello  z88demo
   zcc/     z88dk zcc (C)           chello  cgfxdemo  cgsxdemo  dxfview
+  cpm86/   DRI RASM86 + LINK86     hello86              (8086, CP/M-86)
+  dos86/   DRI RASM86 + LINKCMD    dhello86             (8086, CP/M-86; built on DOS)
 ```
 
 The directory names are the values of the `--toolchain` option used to create
 a new project (see [Starting a new project](#starting-a-new-project)). Each
-project name is used only once across all five directories.
+project name is used only once across all seven directories.
 
 ## The toolchains
 
 The first three toolchains are period tools and run inside CP/M on the
 emulator. The two z88dk toolchains run on the host (Linux), and CP/M only
-receives the finished `.COM` file.
+receives the finished `.COM` file. The two x86 toolchains build CP/M-86 `.CMD`
+files: `cpm86` with period tools inside an emulated Concurrent DOS, and `dos86`
+with DRI's DOS versions of the same tools, run on the host in DOSBox.
 
 ### `asm/` — Digital Research ASM + LOAD
 
@@ -118,6 +124,40 @@ tools/z88dk/zccbuild.sh software/zcc/<name>        # -> build/<NAME>.COM
 | `cgsxdemo` | A GSX-80 client in C that draws through the `ddcz` driver |
 | [`dxfview`](zcc/dxfview/README.md) | An AutoCAD Release 10 DXF viewer, with 2D and 3D views. Zooming and panning redraw in seconds from a display list kept in the board's spare video memory. Comes with two vintage Space Shuttle drawings |
 
+### `cpm86/` — Digital Research RASM86 + LINK86 (8086, CP/M-86)
+
+DRI's relocating 8086 assembler and linker (RASM86 1.4, LINK86 2.02, plus
+LIB86 and XREF86). Sources are relocatable `.A86` modules (`CSEG`/`DSEG`,
+`PUBLIC`/`EXTRN`), and BDOS calls are `INT 224`. These versions need CP/M-86
+Plus system calls, so they run inside Concurrent DOS 8-16 on pascal100's
+**cdos86** build machine, by the project's `src/<NAME>.SUB`. The `.CMD` then
+runs on the **cadzilla86** machine: CP/M-86 1.1 on an 8086, with the CADzilla
+in 16-bit mode. A build takes about 50 s:
+
+```bash
+software/cpm86/<name>/build.sh                     # -> build/<NAME>.CMD, and A:<NAME>.CMD
+```
+
+| Project | What it is |
+|---|---|
+| `hello86` | A two-module hello program that also reads the ACRTC status: the starting point for x86 projects |
+
+### `dos86/` — Digital Research RASM86 + LINKCMD for DOS (8086, CP/M-86)
+
+The same language, built on the host. DRI's DOS-hosted RASM86 1.4a and
+LINKCMD 2.02 (which writes a CP/M-86 `.CMD`) run in a headless DOSBox, by the
+project's `src/<NAME>.BAT`. The `.CMD` is only copied onto the cadzilla86
+machine. It is byte-identical to what cpm86 builds from the same source. A
+build takes about 15 s:
+
+```bash
+tools/dos86/dosbuild.py software/dos86/<name>      # -> build/<NAME>.CMD
+```
+
+| Project | What it is |
+|---|---|
+| `dhello86` | `hello86`, built on DOS |
+
 ## What's in a project
 
 Every project directory has the same layout:
@@ -127,7 +167,7 @@ Every project directory has the same layout:
 | `src/` | yes | Source files |
 | `include/` | yes | Project-local include files |
 | `build/` | no | Build output: `.COM`, `.PRN`, `.REL`, `.MAP` and so on |
-| `work/` | no | The project's own emulated machine (`cadzilla.toml`) and CP/M disks |
+| `work/` | no | The project's own emulated machine (`cadzilla.toml`; for x86, pascal100's `cadzilla86.toml`, and for cpm86 also `cdos86.toml`) and its disks |
 | `machine.toml` | yes | The display resolution (`640x480`, `800x600` or `1024x768`) and, for z88dk and zcc, the CPU |
 | `czgfx.version` / `cz88gfx.version` | yes | The graphics library release the project builds against |
 
@@ -160,7 +200,7 @@ zcc toolchains, and the project's own `work/` machine:
 
 ```bash
 .claude/skills/new-cadzilla-project/scripts/new_project.sh <name> \
-    --toolchain asm|m80|rmac|z88dk|zcc \
+    --toolchain asm|m80|rmac|z88dk|zcc|cpm86|dos86 \
     [--cpu 8080|8085|z80] [--mode 640x480|800x600|1024x768] \
     [--cpm-name NAME] ["welcome message"]
 ```
@@ -195,6 +235,9 @@ running.
   resolution, and the M80 and RMAC toolchains in depth.
 - [tools/z88dk/README.md](../tools/z88dk/README.md): the z88dk toolchains,
   z80asm and zcc.
+- [tools/pascal100/README.md](../tools/pascal100/README.md) and
+  [tools/dos86/README.md](../tools/dos86/README.md): the 16-bit machine, the
+  cdos86 build machine, and the x86 toolchains.
 - [m80/czgfx/README.md](m80/czgfx/README.md) and
   [z88dk/cz88gfx/README.md](z88dk/cz88gfx/README.md): the graphics library
   APIs. The PDF guides are in [docs/](../docs/).

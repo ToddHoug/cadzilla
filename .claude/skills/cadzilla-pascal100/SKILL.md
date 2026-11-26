@@ -1,6 +1,6 @@
 ---
 name: cadzilla-pascal100
-description: Runs and debugs CADzilla software on pascal100, the IEEE 696 (16-bit S-100) sibling of altairsim -- an 8086 CompuPro CPU 86/87 booting CompuPro CP/M-86 1.1 with the CADzilla board in 16-bit mode (host_bus SW1-6, io_decode SW1-7, word OUT DX,AX to the ACRTC at 72H) -- on a project's own work/ copy of the tracked pristine cadzilla86 machine, driven through the pascal100 MCP server (mcp__pascal100__* tools) or headlessly with tools/pascal100/scripts/p100session.py. Use this whenever the user mentions pascal100, IEEE 696, the 16-bit bus, 16-bit I/O, the 8086/8088/80286, CP/M-86, ASM86, GENCMD, DDT86, .CMD or .A86 files, the cadzilla86 machine, host_bus or io_decode, or wants to run, test or debug something "on the 16-bit machine" or "under CP/M-86", or to set up an x86 toolchain for the board -- that toolchain builds on this skill. For 8-bit CP/M 2.2 work on altairsim use the cadzilla-build-* skills (asm, m80, rmac, z88dk, zcc) instead.
+description: Runs and debugs CADzilla software on pascal100, the IEEE 696 (16-bit S-100) sibling of altairsim -- an 8086 CompuPro CPU 86/87 booting CompuPro CP/M-86 1.1 with the CADzilla board in 16-bit mode (host_bus SW1-6, io_decode SW1-7, word OUT DX,AX to the ACRTC at 72H) -- on a project's own work/ copy of the tracked pristine cadzilla86 machine, driven through the pascal100 MCP server (mcp__pascal100__* tools) or headlessly with tools/pascal100/scripts/p100session.py. Use this whenever the user mentions pascal100, IEEE 696, the 16-bit bus, 16-bit I/O, the 8086/8088/80286, CP/M-86, ASM86, GENCMD, DDT86, .CMD or .A86 files, the cadzilla86 machine, host_bus or io_decode, or wants to run, test or debug something "on the 16-bit machine" or "under CP/M-86", or to run a program built by the x86 toolchains (cpm86, dos86: cadzilla-build-cpm86 and cadzilla-build-dos86 build on this skill). For 8-bit CP/M 2.2 work on altairsim use the cadzilla-build-* skills (asm, m80, rmac, z88dk, zcc) instead.
 ---
 
 # CADzilla on pascal100 (CP/M-86, 16-bit bus)
@@ -131,12 +131,19 @@ tools/pascal100/scripts/p100session.py exec <work> "DIR" "STAT B:" --hostdir <di
 - A toolchain's `build` command belongs in this script, next to `smoke` and
   `exec`.
 
-## Next: the x86 toolchain
+## The x86 toolchains
 
-A CP/M-86 toolchain for the board builds on this skill: on-disk ASM86 + GENCMD,
-or a host cross-assembler and `R`. When you add it, also:
-- give it a `software/<toolchain>/` directory, a `build` recipe in
-  `p100session.py`, and the toolchain in `tools/build.sh`,
-  `new_project.sh` and CLAUDE.md;
-- give it its own `cadzilla-build-*` skill that points here for the machine and
-  the session rules.
+Two toolchains build CP/M-86 programs for this machine. Both put the `.CMD` on
+`A:` of the project's cadzilla86 `work/`:
+- **cpm86** (`cadzilla-build-cpm86`, `software/cpm86/`): DRI RASM86 1.4 +
+  LINK86 2.02, run inside Concurrent DOS 8-16 on the **cdos86** build machine
+  (`work/cdos86.toml`, made by `sync_pristine.sh --cdos`). Those tools need
+  CP/M-86 Plus calls, so **never run them on this machine's CP/M-86 1.1**:
+  RASM86 reads 128 bytes of each 1K and then halts the CPU.
+- **dos86** (`cadzilla-build-dos86`, `software/dos86/`): DRI's DOS-hosted
+  RASM86 + LINKCMD, run on the host in DOSBox (`tools/dos86/`).
+
+`p100session.py build` is the pascal100 side of both. `tools/build.sh`,
+`new_project.sh` (`--toolchain cpm86|dos86`) and `tools/setup.sh` know both
+toolchains. CP/M-86 1.1's own `ASM86` + `GENCMD` on `A:` still work for an
+absolute program typed in by hand.

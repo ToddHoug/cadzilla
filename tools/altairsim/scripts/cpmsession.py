@@ -322,16 +322,18 @@ ERRORS = [
 ]
 
 
-def scan(transcript):
+def scan(transcript, prompts=(PROMPT,), errors=None):
+    """Error lines in a transcript, as '  [what] step: line'. pascal100's x86 builds
+    (tools/pascal100/scripts/p100session.py) pass their own prompts and patterns."""
     found = []
     for step, out in transcript:
         if step.startswith(("ERA ", "monitor ", "boot", "^C")):
             continue
         for line in out.replace("\r", "").split("\n"):
             # the command echo itself is not output
-            if line.strip() == step or line.startswith(PROMPT):
+            if line.strip() == step or line.startswith(tuple(prompts)):
                 continue
-            for pattern, what in ERRORS:
+            for pattern, what in (ERRORS if errors is None else errors):
                 if re.search(pattern, line):
                     found.append(f"  [{what}] {step}: {line.strip()}")
                     break

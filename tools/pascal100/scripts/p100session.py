@@ -15,6 +15,16 @@ Commands:
                               the host bridge work
   exec <work-dir> CMD...      boot, type each CP/M-86 command, print the
                               transcript (--hostdir sets hb0's folder first)
+  build <project-dir>         the pascal100 side of an x86 project's build
+                              (tools/build.sh runs it), by toolchain:
+     cpm86  on the project's cdos86 build machine (Concurrent DOS 8-16, whose
+            CP/M-86 Plus calls RASM86 1.4 and LINK86 2.02 need): R src/*.* onto
+            C:, type each line of src/<NAME>.SUB, W the .CMD and listings back
+            into build/; then, on the cadzilla86 machine, R the .CMD onto A:
+     dos86  built on the host already (tools/dos86/dosbuild.py): R
+            build/<NAME>.CMD onto the cadzilla86 machine's A:
+            Stale outputs are ERA'd first; a failed build pulls back no
+            program. The transcript goes to build/<NAME>.LOG.
 
 <work-dir> is made by tools/pascal100/scripts/sync_pristine.sh. Never run this
 on a work/ that an MCP pascal100 server has loaded: both would write the same
@@ -32,14 +42,18 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS.parent.parent / "altairsim" / "scripts"))
-from cpmsession import BuildError, Session, SetupError  # noqa: E402
+from cpmsession import (ERRORS, BuildError, Session, SetupError,  # noqa: E402
+                        read_conf, remove_stale, scan)
 
 DEFAULT_BINARY = Path.home() / "Projects" / "Open_Source" / "pascal100" / "build" / "pascal100"
 MACHINE = "cadzilla86.toml"
+BUILD_MACHINE = "cdos86.toml"
+FLOPPIES = ("CPM86SYS.DSK", "SCRATCH.DSK")     # what check_dsk86.py can check
 
 
 def find_pascal100():
@@ -66,6 +80,46 @@ class P100Session(Session):
     BOOT = 0xFFFF0
     DRIVES = ("fd0:drive0", "fd0:drive1")
     find_binary = staticmethod(find_pascal100)
+
+
+class CdosSession(P100Session):
+    """One pascal100 --mcp child process on the cdos86 build machine: Concurrent DOS 8-16
+    4.1 on an 80286, console tty1, the Q540 hard disk (A:-E:) on hd0."""
+
+    NAME = "pascal100 (cdos86)"
+    PROMPT = "0A>"
+    DRIVES = ("hd0:drive0",)
+
+    def boot(self):
+        """CONFIG LOAD leaves the PC at the 80286 reset address: just run. The sign-on ends
+        at 0A> after about 9.5 s; one Enter then gives a fresh prompt."""
+        out, _ = self.run(60000, until=self.PROMPT)
+        more, stopped = self.run(20000, input="\r", until=self.PROMPT)
+        self._note("boot", out + more)
+        if stopped != "match":
+            raise SetupError(f"Concurrent DOS didn't boot to {self.PROMPT} (stopped: {stopped})")
+
+    def drive(self, letter):
+        """Make <letter>: the current drive; the prompt becomes 0<letter>>."""
+        self.PROMPT = f"0{letter.upper()}>"
+        self.cmd(f"{letter.upper()}:")
+
+    def close(self):
+        """Concurrent DOS never goes idle (its dispatcher always runs), so the
+        CP/M-86 close (runs until idle) would wait 50 s for nothing. Here a closed
+        file is already on the disk: give the guest 2 s with no input, then unmount."""
+        if self.proc.poll() is not None:
+            return
+        try:
+            self.run(2000)
+            for drive in self.DRIVES:
+                self.monitor(f"UNMOUNT {drive}")
+        finally:
+            self.proc.stdin.close()
+            try:
+                self.proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
 
 
 class WorkSession:
@@ -105,12 +159,182 @@ class WorkSession:
                 self.session.close()
         finally:
             self.lock.close()
-        r = subprocess.run([sys.executable, str(SCRIPTS / "check_dsk86.py"),
-                            *map(str, sorted(self.work.glob("*.DSK")))],
+        disks = [str(self.work / d) for d in FLOPPIES if (self.work / d).exists()]
+        r = subprocess.run([sys.executable, str(SCRIPTS / "check_dsk86.py"), *disks],
                            capture_output=True, text=True)
         if r.returncode != 0 and exc[0] is None:
             raise BuildError("a work disk's directory is damaged:\n" + r.stdout + r.stderr)
         return False
+
+
+# ---- x86 builds (cpm86, dos86) ------------------------------------------------
+
+X86_TOOLCHAINS = ("cpm86", "dos86")
+LINKERS = {"LINK86": ".CMD", "LINKCMD": ".CMD", "LINKEXE": ".EXE"}
+LISTINGS = ["*.LST", "*.SYM", "*.MAP"]
+
+# What a failed x86 step prints, checked against the real tools (RASM86 1.4/1.4a,
+# LINK86/LINKCMD 2.02, Concurrent DOS 8-16, DOSBox), then cpmsession's CP/M list.
+X86_ERRORS = [
+    (r"\*\* ERROR NO:.*", "RASM86"),
+    (r"(?i)number of errors:\s*[1-9].*", "RASM86"),
+    (r"(?i)^\s*no file\b.*", "RASM86/LINK86: no such file"),
+    (r"^Undefined\s+Referenced in.*", "LINK86: undefined symbols"),
+    (r"Illegal command:.*|Bad command or file name.*", "DOS"),
+    (r"(?i)^\s*(command or )?file ?name not recognized.*|^\s*Command not found.*", "CDOS"),
+    *ERRORS,
+]
+
+
+def x86_script(path):
+    """A .SUB or .BAT build script: its command lines, the .OBJs its RASM86 lines
+    make, and the programs its linker lines make (LINK86 OUT=A,B[opts] -> OUT.CMD,
+    LINK86 A,B -> A.CMD; LINKEXE -> .EXE)."""
+    lines, objs, outs = [], [], []
+    for raw in path.read_text(errors="replace").splitlines():
+        line = raw.strip()
+        if not line or re.match(r"(?i)(@?rem\b|;|::)", line):
+            continue
+        lines.append(line)
+        words = line.split()
+        tool = words[0].upper().split(":")[-1]
+        if len(words) < 2:
+            continue
+        if tool == "RASM86":
+            objs.append(Path(words[1].split(":")[-1]).stem.upper() + ".OBJ")
+        elif tool in LINKERS:
+            first = re.split(r"[\s\[]", line.split(None, 1)[1])[0].split(",")[0]
+            name = first.split("=")[0] if "=" in first else first
+            outs.append(Path(name.split(":")[-1]).stem.upper() + LINKERS[tool])
+    return lines, objs, outs
+
+
+def x86_project(proj, name_arg=None):
+    """(toolchain, NAME, script path, conf, script lines, objs, binary, text)."""
+    proj = Path(proj).resolve()
+    tc = proj.parent.name
+    if tc not in X86_TOOLCHAINS:
+        raise SetupError(f"{proj} is not under software/cpm86/ or software/dos86/")
+    conf = read_conf(proj / "cpmbuild.conf")
+    if name_arg:
+        conf["name"] = name_arg
+    ext = ".SUB" if tc == "cpm86" else ".BAT"
+    src = proj / "src"
+    if conf.get("name"):
+        name = conf["name"].upper()
+    else:
+        names = sorted(p.stem for p in src.glob("*" + ext))
+        if len(names) == 1:
+            name = names[0]
+        elif proj.name.upper() in names:
+            name = proj.name.upper()
+        else:
+            raise SetupError(f"can't tell the program in {src} ({' '.join(names) or 'no ' + ext}):"
+                             f" add 'name =' to {proj / 'cpmbuild.conf'}")
+    script = src / f"{conf.get('submit', name)}{ext}"
+    if not script.is_file():
+        raise SetupError(f"no {script}")
+    lines, objs, outs = x86_script(script)
+    binary = conf["binary"].upper().split() if "binary" in conf else (outs or [f"{name}.CMD"])
+    text = conf["text"].upper().split() if "text" in conf else LISTINGS
+    return tc, name, script, conf, lines, objs, binary, text
+
+
+def x86_errors(transcript, prompts):
+    return scan(transcript, prompts=prompts, errors=X86_ERRORS)
+
+
+def cdos_build(proj, name, conf, lines, objs, binary, text, log, verbose):
+    """RASM86/LINK86 on the project's cdos86 machine, on C:; the outputs into build/."""
+    work, src, out = proj / "work", proj / "src", proj / "build"
+    if not (work / BUILD_MACHINE).is_file():
+        raise SetupError(f"no {work / BUILD_MACHINE} -- tools/build.sh makes it "
+                         "(sync_pristine.sh --cdos)")
+    lock = open(work / ".lock", "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        lock.close()
+        raise SetupError(f"{work} is in use by another p100session.py")
+    s = None
+    try:
+        s = CdosSession(work / BUILD_MACHINE, log, verbose)
+        s.boot()
+        mounts = s.monitor("SHOW MOUNTS")
+        if "pristine" in mounts:
+            raise SetupError("hd0 isn't this work/'s CDOS816.DSK:\n" + mounts)
+        s.drive("C")
+        # Stale outputs: a failed RASM86 must not leave an old .OBJ for LINK86 to use.
+        stale = [*objs, *binary]
+        for f in objs:
+            stale += [f[:-4] + ".LST", f[:-4] + ".SYM"]
+        for f in binary:
+            stale += [f[:-4] + ".SYM", f[:-4] + ".MAP"]
+        for f in dict.fromkeys(stale):
+            if "*" not in f and "?" not in f:
+                s.cmd(f"ERA {f}")
+        remove_stale(out, binary + text)
+        s.hostdir(src)
+        s.cmd("R *.*", 300)
+        for d in conf.get("put", "").split():
+            s.hostdir(proj / d)
+            s.cmd("R *.*", 300)
+        for line in lines:
+            s.cmd(line, 600)
+        failed = x86_errors(s.transcript, ("0A>", "0C>"))
+        s.hostdir(out)
+        if not failed:
+            for f in binary:
+                s.cmd(f"W {f} {f} B")
+        for pat in text:
+            s.cmd(f"W {pat} T")
+        s.cmd("DIR")
+    finally:
+        if s:
+            s.close()
+        lock.close()
+    return x86_errors(s.transcript, ("0A>", "0C>"))
+
+
+def put_cmd(proj, name, program, log, verbose):
+    """R build/<program> onto the cadzilla86 machine's A:, ready to run."""
+    work = proj / "work"
+    with WorkSession(work, log, verbose) as s:
+        s.hostdir(proj / "build")
+        s.cmd(f"ERA {program}")
+        s.cmd(f"R {program}")
+        out = s.cmd(f"DIR {name}.*")
+        errors = x86_errors(s.transcript[-3:], ("A>",))
+        if errors or Path(program).stem not in out:
+            raise BuildError(f"{program} didn't arrive on A:\n" + "\n".join(errors))
+
+
+def build(proj, name_arg, verbose):
+    proj = Path(proj).resolve()
+    tc, name, script, conf, lines, objs, binary, text = x86_project(proj, name_arg)
+    work, out = proj / "work", proj / "build"
+    if not (work / MACHINE).is_file():
+        raise SetupError(f"no {work / MACHINE} -- tools/build.sh makes it")
+    if "pristine" in work.parts:
+        raise SetupError("refusing to touch pristine/")
+    out.mkdir(exist_ok=True)
+    log = out / f"{name}.LOG"
+    log.write_text(f"p100session.py build {proj}  ({time.strftime('%Y-%m-%d %H:%M:%S')})\n")
+    try:
+        if tc == "cpm86":
+            errors = cdos_build(proj, name, conf, lines, objs, binary, text, log, verbose)
+            if errors:
+                raise BuildError("\n".join(errors))
+        missing = [p for p in binary if not (out / p).is_file()]
+        if missing:
+            raise BuildError("  no " + ", ".join(missing) + " in build/")
+        program = next((p for p in binary if p.endswith(".CMD")), None)
+        if program:
+            put_cmd(proj, name, program, log, verbose)
+    except BuildError as e:
+        e.log = log
+        raise
+    return name, log
 
 
 def smoke(work, verbose):
@@ -165,17 +389,29 @@ def main():
     ex.add_argument("commands", nargs="+")
     ex.add_argument("--hostdir", help="hb0's folder for R/W (default: the work dir)")
     ex.add_argument("--verbose", action="store_true")
+    bd = sub.add_parser("build", help="the pascal100 side of a cpm86/dos86 project's build")
+    bd.add_argument("project")
+    bd.add_argument("--name", help="the program name (default: the one .SUB/.BAT in src/)")
+    bd.add_argument("--verbose", action="store_true")
     args = ap.parse_args()
     try:
         if args.cmd == "smoke":
             smoke(args.work, args.verbose)
-        else:
+        elif args.cmd == "exec":
             exec_cmds(args.work, args.commands, args.hostdir, args.verbose)
+        else:
+            name, log = build(args.project, args.name, args.verbose)
+            print(f"  {name}: built and on A: of {Path(args.project).resolve() / 'work'} "
+                  f"(transcript build/{log.name})")
     except SetupError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
     except BuildError as e:
-        print(f"error: {e}", file=sys.stderr)
+        if args.cmd == "build":
+            print(f"error: the pascal100 build of {args.project} failed:", file=sys.stderr)
+        print(f"error: {e}" if args.cmd != "build" else str(e), file=sys.stderr)
+        if getattr(e, "log", None):
+            print(f"  transcript: {e.log}", file=sys.stderr)
         return 1
     return 0
 

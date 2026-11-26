@@ -1,0 +1,200 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Todd Houg
+#
+# THE PRISTINE CDOS86 BUILD MACHINE: CompuPro Concurrent DOS 8-16 4.1 on an 80286, from a
+# Quantum Q540 hard disk, for pascal100. It is where the cpm86 toolchain runs: DRI's RASM86
+# 1.4 and LINK86 2.02 (CPM86PR2.ZIP) need CP/M-86 Plus BDOS calls (function 44, multi-sector
+# count; function 143, terminate) that the cadzilla86 machine's CP/M-86 1.1 doesn't have. On
+# 1.1, RASM86 reads only the first 128 bytes of each 1K of source and halts the CPU on exit.
+# Concurrent DOS has those calls. The .CMD built here then runs on cadzilla86.
+#
+# Adapted from pascal100's examples/cdos8-16/cdos816-console.toml (pascal100 is MIT
+# licensed), at pascal100 commit 8bd69fc. The changes: the printers are not connected (no
+# print*.txt files), and there is no [display] or startup.
+#
+# NEVER LOAD THIS FILE FROM HERE. CONFIG LOAD only a project's own copy,
+# software/cpm86/<project>/work/cdos86.toml, which tools/pascal100/scripts/sync_pristine.sh
+# --cdos makes beside its copy of CDOS816.DSK.
+#
+# THE DISK, CDOS816.DSK: pascal100's cdos816.dsk with the files of CPM86PR2.ZIP on C: and no
+# A:AUTO.BAT (it started SPZ and the print manager, which a build doesn't need, and cost 3 s
+# a boot), made by tools/pascal100/scripts/make_cdos86.py. A: is the system (R, W and HDIR among its
+# SYS commands; its own RASM86 1.2 and LINK86 are older), B: the example's demos, C: the build
+# drive: the zip's tools, and each build's project files. D: is the XIOS kit, E: is empty.
+#
+# BOOT. --mcp does not run `startup`: run {until: "0A>", timeout_ms: 30000} (the PC is at the
+# 80286 reset address after CONFIG LOAD), then one Enter for a fresh 0A>. It takes about 9.5 s.
+# THE CONSOLE is tty1 (console 1, user 7 on the second Interfacer 4), on `console`: under
+# --mcp, the run/send/recv tools. The prompt is 0A> (user 0, drive A); 0C> on C:.
+# CLOSE: the machine never goes idle (the dispatcher always runs), so don't wait for idle:
+# run {timeout_ms: 2000}, then UNMOUNT hd0:drive0.
+
+[machine]
+name = "cdos86-build"
+[[board]]
+type = "cpu286"
+id   = "cpu"
+
+# An Interfacer 1 at 00-01, as in the machine this example was made on. Nothing is connected.
+[[board]]
+type = "interfacer1"
+id   = "if1"
+  [board.unit.a]
+  connect = "null"
+
+# THE SYSTEM SUPPORT 1 at 50: the interrupt controllers and the clock. Its serial port is not
+# a console in this system.
+[[board]]
+type = "ss1"
+id   = "ss1"
+base = 50
+  [board.unit.serial]
+  connect = "null"
+
+# THE DISK 1A at C0. Routine 5 boots from the hard disk and never looks for a floppy.
+#   8-inch drives 0 and 1 are I: and J:; 5.25-inch drives 2 and 3 are K: and L:. All are empty.
+[[board]]
+type      = "disk1a"
+id        = "fd0"
+port      = C0
+routine   = 5
+interrupt = "vi4"
+
+# THE DISK 3 hard disk controller, with a Quantum Q540 (40 MB). ATTN on VI1.
+[[board]]
+type      = "disk3"
+id        = "hd0"
+interrupt = "vi1"
+  [[board.drive]]
+  unit  = 0
+  mount = "CDOS816.DSK"
+
+# THE HOST BRIDGE at B0, for R, W and HDIR on A:. hostdir "" = the folder you started pascal100 in.
+[[board]]
+type    = "hostbridge"
+id      = "hb0"
+port    = B0
+hostdir = ""
+
+# TWO INTERFACER 4s (users 0-3 and 4-7) and an INTERFACER 3 (users 8-15), as the XIOS tables
+# expect (README.md, "Consoles and printers"):
+#   console 1 = user 7, console 2 = user 3, console 3 = user 2
+#   printer 0 = user 4 (Centronics), printer 1 = user 5, printer 2 = user 8
+[[board]]
+type  = "interfacer4"
+id    = "if4lo"
+users = "0-3"
+  [board.unit.centronics]
+  tx_int = "vi3"
+  [board.unit.parallel]
+  rx_int = "vi2"
+  [board.unit.user1]
+  tx_int  = "vi3"
+  rx_int  = "vi2"
+  connect = "null"
+  [board.unit.user2]
+  tx_int  = "vi3"
+  rx_int  = "vi2"
+  connect = "null"
+  [board.unit.user3]
+  tx_int  = "vi3"
+  rx_int  = "vi2"
+  connect = "null"
+
+[[board]]
+type  = "interfacer4"
+id    = "if4hi"
+users = "4-7"
+  # Printer 0 (the default): the Centronics port.
+  [board.unit.centronics]
+  tx_int  = "vi3"
+  connect = "null"           # printer 0: not connected
+  [board.unit.parallel]
+  rx_int = "vi2"
+  # Printer 1: serial port 5.
+  [board.unit.user1]
+  tx_int  = "vi3"
+  rx_int  = "vi2"
+  connect = "null"           # printer 1: not connected
+  [board.unit.user2]
+  tx_int  = "vi3"
+  rx_int  = "vi2"
+  connect = "null"
+  [board.unit.user3]
+  tx_int  = "vi3"
+  rx_int  = "vi2"
+  connect = "console"   # tty1 = your terminal
+
+[[board]]
+type  = "interfacer3"
+id    = "if3"
+users = "8-15"
+  # Printer 2: the Interfacer 3's first serial port.
+  [board.unit.user0]
+  tx_int  = "vi3"
+  rx_int  = "vi2"
+  connect = "null"           # printer 2: not connected
+  [board.unit.user1]
+  tx_int  = "vi3"
+  rx_int  = "vi2"
+  connect = "null"
+  [board.unit.user2]
+  tx_int  = "vi3"
+  rx_int  = "vi2"
+  connect = "null"
+  [board.unit.user3]
+  tx_int  = "vi3"
+  rx_int  = "vi2"
+  connect = "null"
+  [board.unit.user4]
+  tx_int  = "vi3"
+  rx_int  = "vi2"
+  connect = "null"
+  [board.unit.user5]
+  tx_int  = "vi3"
+  rx_int  = "vi2"
+  connect = "null"
+  [board.unit.user6]
+  tx_int  = "vi3"
+  rx_int  = "vi2"
+  connect = "null"
+  [board.unit.user7]
+  tx_int  = "vi3"
+  rx_int  = "vi2"
+  connect = "null"
+
+# THE SPUZ: a Z80 with its own 256K. SPZ starts it (pascal100's disk runs it from AUTO.BAT; this
+# build disk has none, so it stays idle); then 8080 .COM files run on it.
+[[board]]
+type = "spuz"
+id   = "spuz0"
+
+# 944K of RAM, with two holes: 0B8000-0BBFFF is the PC Video's screen RAM, and 0E0000-0EFFFF
+# is the SPUZ's window into its own memory.
+[[board]]
+type           = "memory"
+id             = "mem0"
+ext            = true
+fill           = "zero"
+honors_phantom = "read"   # the Disk 1A boot ROM answers every read; writes must still reach RAM
+  [[board.region]]
+  type = "ram"
+  at   = 000000
+  size = "736K"           # 000000-0B7FFF
+  [[board.region]]
+  type = "ram"
+  at   = 0BC000
+  size = "144K"           # 0BC000-0DFFFF
+  [[board.region]]
+  type = "ram"
+  at   = 0F0000
+  size = "64K"            # 0F0000-0FFFFF
+
+# THE PC VIDEO: console 0, in color. Type in its window.
+[[board]]
+type  = "pcvideo"
+id    = "pcv0"
+title = "Console 0 -- PC Video"
+width = 900
+  [board.unit.kbd]
+  connect = "null"        # the window is the keyboard

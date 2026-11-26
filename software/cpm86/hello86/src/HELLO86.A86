@@ -1,0 +1,43 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; HELLO86.A86 -- CADzilla program for CP/M-86, cpm86 toolchain: DRI RASM86 1.4 + LINK86 2.02
+;
+; Build (cadzilla-build-cpm86 skill): software/cpm86/hello86/build.sh.
+; On the project's cdos86 build machine (Concurrent DOS 8-16), from the
+; files R'd onto C: from src/, it types each line of HELLO86.SUB:
+;   RASM86 PRINT              -- PRINT.OBJ, PRINT.LST, PRINT.SYM
+;   RASM86 HELLO86            -- HELLO86.OBJ, HELLO86.LST, HELLO86.SYM
+;   LINK86 HELLO86,PRINT      -- HELLO86.CMD, HELLO86.SYM
+; and then puts HELLO86.CMD on A: of the project's cadzilla86 machine (pascal100:
+; CP/M-86 1.1 on an 8086, the CADzilla in 16-bit mode), where A>HELLO86 runs it.
+;
+; It prints its message and the ACRTC status register (IN AL,70H), a first
+; check that the board answers on the 16-bit bus.
+;
+        EXTRN   PRINT:NEAR, PHEX:NEAR   ;in PRINT.A86
+;
+BDOS    EQU     224             ;CP/M-86's BDOS: INT 224, function number in CL
+ACRTC   EQU     70H             ;ACRTC status (IN) and address (OUT): byte I/O
+CR      EQU     0DH
+LF      EQU     0AH
+;
+        CSEG                    ;code: LINK86 puts it in the code group
+START:  MOV     DX,OFFSET MSG
+        CALL    PRINT
+        MOV     DX,OFFSET SRMSG
+        CALL    PRINT
+        IN      AL,ACRTC
+        CALL    PHEX
+        MOV     DX,OFFSET HCRLF
+        CALL    PRINT
+        MOV     CL,0            ;function 0, system reset: back to the CCP
+        MOV     DL,0            ;and free this program's memory
+        INT     BDOS
+;
+        DSEG                    ;data: the data group, after the base page
+MSG     DB      'Hello from RASM86 and LINK86 on CP/M-86',CR,LF,'$'
+SRMSG   DB      'ACRTC status: $'
+HCRLF   DB      'H',CR,LF,'$'
+;
+        END

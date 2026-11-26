@@ -19,7 +19,8 @@ its disk is made again from scratch on every run:
 
 What goes on the disk:
   - From every project under software/<toolchain>/ that runs on a machine
-    (one with a machine.toml), except the hello examples (*hello):
+    (one with a machine.toml), except the hello examples (*hello) and the
+    x86 toolchains (cpm86, dos86: CP/M-86 programs, for pascal100):
     - its build/*.COM and *.PRL;
     - the directories its cpmbuild.conf `put`s (dxfview's drawings);
     - its EXTRAS below.
@@ -112,6 +113,10 @@ DESCRIBE = {
 }
 
 
+# The 16-bit toolchains: their .CMDs run on pascal100's CP/M-86, not here.
+X86_TOOLCHAINS = ("cpm86", "dos86")
+
+
 def board(toml, id_):
     """The [[board]] table with this id in a machine.toml, or {}."""
     with open(toml, "rb") as f:
@@ -160,6 +165,8 @@ class Project:
 def find_projects():
     found = []
     for p in sorted((REPO / "software").glob("*/*")):
+        if p.parent.name in X86_TOOLCHAINS:
+            continue                      # CP/M-86 programs: not for this 8-bit disk
         if (p / "machine.toml").is_file() and not p.name.endswith("hello"):
             found.append(Project(p))
     return found

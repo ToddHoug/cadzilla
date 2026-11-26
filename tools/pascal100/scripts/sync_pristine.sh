@@ -31,16 +31,29 @@
 # everything built on them) alone. Without it the disks are reset to pristine,
 # which discards everything built there.
 #
-# Usage: sync_pristine.sh [--machine-only] <dest-dir>
+# --cdos also copies the cdos86 BUILD machine, which the cpm86 toolchain needs
+# (RASM86/LINK86 need CP/M-86 Plus calls that CP/M-86 1.1 doesn't have):
+#   cdos86.toml            Concurrent DOS 8-16 4.1 on an 80286 (CONFIG LOAD this)
+#   CDOS816.DSK            its 36 MB Q540 hard disk: the tools on C:, the build drive
+# The machine takes no overlay: it only assembles and links. With
+# --machine-only, cdos86.toml is rewritten, and CDOS816.DSK copied when it is
+# missing or older than pristine's (it is only a build disk).
+#
+# Usage: sync_pristine.sh [--machine-only] [--cdos] <dest-dir>
 set -euo pipefail
 
 MACHINE_ONLY=0
-if [ "${1:-}" = "--machine-only" ]; then
-  MACHINE_ONLY=1
-  shift
-fi
+CDOS=0
+CDOS_REFRESHED=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --machine-only) MACHINE_ONLY=1; shift ;;
+    --cdos) CDOS=1; shift ;;
+    *) break ;;
+  esac
+done
 if [ $# -ne 1 ]; then
-  echo "Usage: $0 [--machine-only] <dest-dir>" >&2
+  echo "Usage: $0 [--machine-only] [--cdos] <dest-dir>" >&2
   exit 1
 fi
 
@@ -51,7 +64,9 @@ MACHINE="$PRISTINE/cadzilla86.toml"
 REAL="$PRISTINE/cadzilla86-real.toml"
 SYSDSK="$PRISTINE/CPM86SYS.DSK"
 EMPTYDSK="$PRISTINE/EMPTY.DSK"
-for t in "$MACHINE" "$REAL" "$SYSDSK" "$EMPTYDSK"; do
+CDOSTOML="$PRISTINE/cdos86.toml"
+CDOSDSK="$PRISTINE/CDOS816.DSK"
+for t in "$MACHINE" "$REAL" "$SYSDSK" "$EMPTYDSK" "$CDOSTOML" "$CDOSDSK"; do
   if [ ! -f "$t" ]; then
     echo "error: $t not found" >&2
     exit 1
@@ -66,7 +81,7 @@ fi
 
 # Pristine is never written. Git doesn't track write permission, so re-assert
 # it on every sync: something pointed at pristine by mistake then fails to write.
-chmod a-w "$MACHINE" "$REAL" "$SYSDSK" "$EMPTYDSK"
+chmod a-w "$MACHINE" "$REAL" "$SYSDSK" "$EMPTYDSK" "$CDOSTOML" "$CDOSDSK"
 
 OVERLAY="$(cd "$DEST/.." && pwd -P)/machine.toml"
 if [ -f "$OVERLAY" ]; then
@@ -106,9 +121,24 @@ say_machine() {
   printf '\n  cadzilla86-real.toml\n'
 }
 
+if [ "$CDOS" -eq 1 ]; then
+  cp -f "$CDOSTOML" "$DEST/cdos86.toml"
+  chmod u+w "$DEST/cdos86.toml"
+  # --machine-only keeps the disks, but the build disk is refreshed when it is
+  # missing or older than pristine's: it holds nothing a build doesn't put back
+  # (src/ is R'd onto C: and the outputs W'd off it every time).
+  if [ "$MACHINE_ONLY" -eq 1 ] && { [ ! -f "$DEST/CDOS816.DSK" ] || [ "$CDOSDSK" -nt "$DEST/CDOS816.DSK" ]; }; then
+    cp -f --sparse=always "$CDOSDSK" "$DEST/CDOS816.DSK"
+    chmod u+w "$DEST/CDOS816.DSK"
+    CDOS_REFRESHED=1
+  fi
+fi
+
 if [ "$MACHINE_ONLY" -eq 1 ]; then
-  echo "Synced pristine pascal100 machine (disks untouched) into $DEST:"
+  echo "Synced pristine pascal100 machine (cadzilla86 disks untouched) into $DEST:"
   say_machine
+  [ "$CDOS" -eq 1 ] && printf '  cdos86.toml (the cpm86 build machine)\n'
+  [ "$CDOS_REFRESHED" -eq 1 ] && printf '  CDOS816.DSK (its build disk: missing or older than pristine'"'"'s)\n'
   exit 0
 fi
 
@@ -119,3 +149,8 @@ chmod u+w "$DEST/CPM86SYS.DSK" "$DEST/SCRATCH.DSK"
 echo "Synced pristine pascal100 machine + disks into $DEST:"
 say_machine
 printf '  CPM86SYS.DSK\n  SCRATCH.DSK (from EMPTY.DSK)\n'
+if [ "$CDOS" -eq 1 ]; then
+  cp -f --sparse=always "$CDOSDSK" "$DEST/CDOS816.DSK"
+  chmod u+w "$DEST/CDOS816.DSK"
+  printf '  cdos86.toml + CDOS816.DSK (the cpm86 build machine)\n'
+fi

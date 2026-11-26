@@ -18,6 +18,8 @@
 #
 # Nothing is installed: a missing dependency is reported with how to get it.
 # Without z88dk, the z88dk and zcc projects are skipped and the rest built.
+# Without pascal100, so are the x86 projects (cpm86, dos86); dos86 also needs
+# DOSBox.
 # Running it again is safe and quick to reason about: a work/ that exists
 # keeps its disks, and each program is rebuilt onto them.
 #
@@ -118,10 +120,21 @@ fi
 P100_BIN="${PASCAL100:-}"
 [ -n "$P100_BIN" ] || P100_BIN="$(command -v pascal100 || true)"
 [ -n "$P100_BIN" ] || P100_BIN="$HOME/Projects/Open_Source/pascal100/build/pascal100"
+P100=1
 if [ -x "$P100_BIN" ] && "$P100_BIN" -n -x "SHOW BOARD cadzilla" -x QUIT >/dev/null 2>&1; then
   ok pascal100 "$("$P100_BIN" --version | head -n1)  ($P100_BIN)"
 else
-  opt pascal100 "only for 16-bit/CP/M-86 work (tools/pascal100/README.md): a pascal100 with the cadzilla board, on PATH or \$PASCAL100"
+  P100=0
+  opt pascal100 "only for 16-bit/CP/M-86 work (tools/pascal100/README.md): a pascal100 with the cadzilla board, on PATH or \$PASCAL100; the cpm86 and dos86 projects won't be built"
+fi
+
+# DOSBox: optional, runs DRI's DOS-hosted x86 tools for the dos86 projects
+HAVE_DOSBOX=1
+if DOSBOX_BIN="${DOSBOX:-$(command -v dosbox || true)}" && [ -n "$DOSBOX_BIN" ] && [ -x "$DOSBOX_BIN" ]; then
+  ok dosbox "$("$DOSBOX_BIN" --version 2>/dev/null | grep -m1 -i version | sed 's/,.*//')  ($DOSBOX_BIN)"
+else
+  HAVE_DOSBOX=0
+  opt dosbox "only for the dos86 projects (tools/dos86/README.md): apt install dosbox, or \$DOSBOX"
 fi
 
 if [ -d tools/altairsim/upstream/GSX ]; then
@@ -167,6 +180,13 @@ for p in "${PROJECTS[@]}"; do
     software/z88dk/*|software/zcc/*)
       if [ "$Z88DK" -eq 0 ]; then
         echo "== $p: skipped (no z88dk)"
+        RESULTS+=("skipped  $p")
+        continue
+      fi
+      ;;
+    software/cpm86/*|software/dos86/*)
+      if [ "$P100" -eq 0 ] || { [ "$HAVE_DOSBOX" -eq 0 ] && [[ "$p" == software/dos86/* ]]; }; then
+        echo "== $p: skipped (no pascal100 or DOSBox)"
         RESULTS+=("skipped  $p")
         continue
       fi

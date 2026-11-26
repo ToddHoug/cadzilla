@@ -77,9 +77,30 @@ remain the property of their owners and are under their owners' terms:
                                on these disks (czgfx, czbasic) are
                                GPL-3.0-or-later.
 
+  The x86 side:
+    tools/pascal100/pristine/CPM86SYS.DSK, tools/pascal100/pristine/EMPTY.DSK
+                               CompuPro CP/M-86 1.1 and its utilities
+                               (Digital Research, CompuPro), from the
+                               pascal100 emulator's example disk.
+    tools/pascal100/pristine/CDOS816.DSK
+                               CompuPro Concurrent DOS 8-16 4.1 (Digital
+                               Research, CompuPro/Viasyn) from the pascal100
+                               emulator's example disk, with DRI's CP/M-86
+                               RASM86, LINK86, LIB86, XREF86, LU86, ASM86 and
+                               INDEXER (CPM86PR2.ZIP) added on C:.
+    tools/dos86/bin/           DRI's DOS-hosted RASM86, LINKCMD, LINKEXE,
+                               LIB86, XREF86, SID86 and INDEXER
+                               (DOS86PR2.ZIP).
+                               These are Digital Research's (and CompuPro's)
+                               software and remain under their owners' terms.
+                               The pascal100 machine files they run on
+                               (tools/pascal100/pristine/*.toml) are adapted
+                               from pascal100 (MIT licence).
+
 See tools/altairsim/upstream/README.md for the provenance of the
 third-party CP/M tools, and for GSX-80 and the other tools that are kept
-out of the repository.
+out of the repository. tools/pascal100/README.md and tools/dos86/README.md
+give the provenance and SHA-256s of the x86 tools.
 
 
 Hardware notice (CERN-OHL-P-2.0)

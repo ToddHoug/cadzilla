@@ -1,0 +1,97 @@
+# tools/dos86: DRI's x86 tools for DOS, run on the host in DOSBox
+
+The **dos86** toolchain builds CP/M-86 programs for the CADzilla's 16-bit
+side on the host. It is the x86 counterpart of the z88dk flow. DRI's
+DOS-hosted RASM86 and LINKCMD run in DOSBox with no window, and they write a
+`.CMD`. `p100session.py build` then only `R`s that `.CMD` onto the
+pascal100 cadzilla86 machine's `A:`, where it runs under CP/M-86 1.1
+(`tools/pascal100/README.md`).
+
+The other x86 toolchain, **cpm86**, runs the CP/M-86 versions of the same
+tools inside Concurrent DOS 8-16 on pascal100. Both build byte-identical
+`.CMD`s from the same source: this was checked with `hello86`.
+
+Skill: `cadzilla-build-dos86`.
+
+## Layout
+
+```
+tools/dos86/
+  bin/          DRI's DOS tools, as shipped in DOS86PR2.ZIP (read-only, tracked)
+  dosrun.py     run DOS command lines in DOSBox, headless; prints their output
+  dosbuild.py   build one dos86 project: src/<NAME>.BAT's lines -> build/<NAME>.CMD
+```
+
+## The tools (`bin/`)
+
+These are from `DOS86PR2.ZIP` (1997-09-24, "newer versions of the CP/M-86
+programmer tools, DOS cross-platform versions"). The `READ.ME` is the zip's own.
+
+| File | Tool | Version | SHA-256 |
+|---|---|---|---|
+| `RASM86.EXE` | relocating assembler | 1.4a (12-Mar-87) | `6e389c46234d7a085f1a0cb60605a6be9158ed385c60319b75a982adf2fcb382` |
+| `LINKCMD.EXE` | linker: writes a CP/M-86 `.CMD` | 2.02 | `b82033961f1329921aa1bfe3362ff724c20c588ba13972549bb5b5a68f9941c6` |
+| `LINKEXE.EXE` | linker: writes a DOS `.EXE` | 2.02 | `419ce77a1e0ab58d18da1a612165b195ad549894718c4301eb5a6cb9e3f19641` |
+| `LIB86.EXE` | librarian | 1.3 | `56c9045111ebe5f970ef984e71f6242f568a4e8cf6a54f4c51c64632d2e407a5` |
+| `XREF86.EXE` | cross-reference | 1.1 | `9c24ece869e94047547e4b11a81f97fcb99a472389f97cbdb0c6de324e26eec5` |
+| `SID86.EXE` | DR debugger (DOS) | 3.0 | `0cf01a97970a67cd99d106dd0c730bca36cb103712e42469c496c8f485a9e450` |
+| `INDEXER.EXE` | Pascal MT+86 indexer | 3.0 | `abeaf7de9cf0c5fe3c471fc551c3144b6aa8bc1bcdb4fe52418cc276448b3cad` |
+| `READ.ME` | the zip's note | | `8b6be396b72c8e2aa69adeb59ee4293c6912b9de9560a47098a180d860e9eded` |
+
+The zip's own SHA-256 is
+`ab8041de806c0d68bf3ba96fbd95cfc91a6485eff47aa18b85f9a6a33baf72f5`.
+
+- `LINKEXE` writes a DOS `.EXE`, and the cadzilla86 machine can't run one. It is
+  kept because it came in the zip.
+- `SID86` debugs DOS programs, so it is no use for a `.CMD`. Debug a `.CMD`
+  with `DDT86` on the cadzilla86 machine.
+
+The tools are Digital Research's. They are under DRI's terms, as the CP/M
+tools on the `.DSK` images are (`LICENSE`).
+
+## Running them: `dosrun.py`
+
+```bash
+tools/dos86/dosrun.py <dir> "RASM86 FOO" "LINKCMD FOO"
+```
+
+- `<dir>` becomes `C:` and the current drive. `bin/` is `D:` and on the
+  PATH.
+- Each command's output goes into `<dir>/DOSRUN.OUT` under a
+  `===== <command>` header, and the script prints that file.
+- DOSBox runs with SDL's dummy video and audio drivers, from a generated
+  `dosbox.conf` whose `[autoexec]` ends in `exit`. A run takes about a second.
+- DOSBox returns no exit status from inside, so a caller judges the run from
+  its output.
+- The tools are DOS programs, so files need 8.3 names. DOSBox writes new files
+  in UPPERCASE.
+- DOSBox comes from the PATH, or from `$DOSBOX`. Tested with DOSBox 0.74-3
+  (`apt install dosbox`).
+
+## Building a project: `dosbuild.py`
+
+```bash
+tools/dos86/dosbuild.py software/dos86/<name>      # -> build/<NAME>.CMD
+```
+
+`tools/build.sh` runs it, and then `p100session.py build`. The project's
+tracked `src/<NAME>.BAT` holds one tool per line, and REM lines are skipped:
+
+```
+RASM86 PRINT
+RASM86 DHELLO86
+LINKCMD DHELLO86,PRINT
+```
+
+- All the lines run in one DOSBox session, on a fresh copy of `src/`. So
+  nothing stale can be linked.
+- The output is checked for the tools' error messages: RASM86's
+  `** ERROR NO:` lines and error count, `No file:`/`NO FILE`, LINK86's
+  `Undefined ... Referenced in` table, and DOS's `Illegal command`.
+- **LINKCMD writes a `.CMD` even when symbols are undefined.** A failed build
+  copies back only the listings, never the program.
+- Into `build/`: `<NAME>.CMD`, `*.LST`, `*.SYM`, `*.MAP`, and `<NAME>.OUT`
+  (the DOSBox transcript). Then `<NAME>.LOG` holds the pascal100 session that
+  put the `.CMD` on `A:`.
+- `cpmbuild.conf` works as for the CP/M toolchains: `name`, `submit` (another
+  `.BAT`), `binary`, `text`, `put`.
