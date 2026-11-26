@@ -1,0 +1,759 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; TCLK.A86 -- czdiag stage CLOCK: is the board's clock running, and how fast?
+;
+; The board has one oscillator, Y1 (the pixel clock, PCLK). U48 divides
+; it by 8 into the ACRTC's 2CLK (MODE AMODE=0). So:
+;
+; - Any ACRTC access that completes proves 2CLK, and Y1, run: with no
+;   2CLK the ACRTC never answers, and the CPU hangs on the access.
+; - The raster counter RCR (r80) counting up proves the display time
+;   base runs (STR=1). altairsim doesn't model RCR: it always reads 0.
+; - Timing RCR's wrap, once a frame, against a CPU loop of known cycle
+;   count measures the frame rate, given the CPU clock (MHZ=, or the C
+;   menu item). Then, the mode's rasters per frame (VC) and memory
+;   cycles per raster (HC+1) give 2CLK, and 8 x 2CLK the pixel clock.
+;
+; What can't be seen from the host: PCLK at the Bt453 and shift
+; registers, and the syncs. The V menu item's picture shows those.
+;
+        INCLUDE CZDIAG.INC
+        PUBLIC  CPUID,CPUKHZ,CPUTYP,MHZSET,PCPU,PKHZ,SCLK
+        EXTRN   ABORT:NEAR,CRLF:NEAR,DIV32:NEAR,ENSURE:NEAR,LDOP:NEAR,MDWORD:NEAR,MUL16:NEAR,PDEC:NEAR,PDEC32:NEAR,PFIX3:NEAR,PHEX4:NEAR,PINFO:NEAR,PMSG:NEAR,PSTR:NEAR,PUTW:NEAR,SET32:NEAR,SETRWP:NEAR,TBEGIN:NEAR,TEND:NEAR,TMSG:NEAR,TSTAT:NEAR,WCEDS:NEAR,WREG:NEAR
+        DSEG
+        EXTRN   ACC32:BYTE
+        EXTRN   LSR:BYTE
+        EXTRN   OP32:BYTE
+        EXTRN   TERRN:BYTE
+        EXTRN   TOFLG:BYTE
+        CSEG
+;
+;
+NFR     EQU     4  ;frames timed
+PAD     EQU     12  ;the timing loop's delay count
+NSAMP   EQU     512  ;RCR reads in the first test
+;
+; Cycles per pass of the timing loop (FRLOOP), by CPU: see the counts
+; there. Instruction fetches with memory wait states, and wait states
+; on the ACRTC's three accesses, would make it slower than this.
+;
+CYC86   EQU     41+PAD*18+24    ;8086: FRLOOP's clocks, with 24 for the
+                                ;ACRTC's two accesses (RDY waits)
+;
+; CPUID -- CPUTYP = 0 for an 8086/8088, 1 for an 80186 or later.
+; SP is pushed after it is decremented on an 8086/8088, and before on an
+; 80186 or later: PUSH SP / POP AX then differs from SP on the first.
+;
+CPUID:  PUSH    SP              ;an 8086 pushes SP less 2; a 186 or later,
+        POP     AX              ;SP as it was
+        CMP     AX,SP
+        MOV     AL,0
+        JNE     CPUIDX
+        INC     AL
+CPUIDX: MOV     BYTE PTR CPUTYP,AL
+        RET
+;
+; PCPU -- print the CPU's name
+;
+PCPU:   MOV     AL,BYTE PTR CPUTYP
+        MOV     DX,OFFSET N8086
+        OR      AL,AL
+        JZ      PCPU1
+        MOV     DX,OFFSET N80186
+PCPU1:  JMP     PSTR
+;
+; PKHZ -- print the CPU clock as MHz, e.g. 2.000
+;
+PKHZ:
+        MOV     BX,WORD PTR CPUKHZ
+        XCHG    BX,DX
+        MOV     BX,OFFSET ACC32
+        CALL    SET32
+        JMP     PFIX3
+;
+; ======== stage CLOCK ========
+;
+SCLK:
+        CALL    PMSG
+        DB      '-- clocks and display time base',CR,LF,'$'
+        CALL    ENSURE
+        CALL    PINFO
+        DB      'ACRTC accesses complete: 2CLK runs, and so Y1 (PCLK = 8 x 2CLK)$'
+        CALL    TRCR
+        JE      ZZ0202  ;RCR is no use: skip the timing
+        JMP     SCLK1
+ZZ0202:
+        CALL    TFRAME
+SCLK1:
+        JMP     TSTR
+;
+; ---- RCR counts, within 0..VC-1 ----
+;
+TRCR:
+        MOV     DX,OFFSET NRCR
+        CALL    TBEGIN
+        MOV     BX,0FFFFH
+        MOV     WORD PTR RMIN,BX
+        INC     BX
+        MOV     WORD PTR RMAX,BX
+        MOV     WORD PTR RCHG,BX
+        MOV     WORD PTR RBAD,BX
+        MOV     WORD PTR RHIGH,BX
+        CALL    RCRRD
+        MOV     WORD PTR RPREV,BX
+        MOV     CX,NSAMP
+TRCRL:
+        CALL    RCRRD
+        JB      ZZ0203
+        JMP     TRCR1
+ZZ0203:
+        MOV     BX,WORD PTR RBAD  ;two reads disagreed: drop it
+        INC     BX
+        MOV     WORD PTR RBAD,BX
+        JMP     TRCRN
+TRCR1:
+        MOV     AL,BH  ;bits 15-12 are always 0
+        AND     AL,0F0H
+        JNE     ZZ0204
+        JMP     TRCR2
+ZZ0204:
+        PUSH    BX
+        MOV     BX,WORD PTR RHIGH
+        INC     BX
+        MOV     WORD PTR RHIGH,BX
+        POP     BX
+TRCR2:
+        XCHG    BX,DX  ;DE = the count
+        MOV     BX,WORD PTR RMIN  ;the smallest
+        CALL    CMPHD
+        JAE     ZZ0205
+        JMP     TRCR3
+ZZ0205:
+        XCHG    BX,DX
+        MOV     WORD PTR RMIN,BX
+        XCHG    BX,DX
+TRCR3:
+        MOV     BX,WORD PTR RMAX  ;the largest
+        CALL    CMPHD
+        JB      ZZ0206
+        JMP     TRCR4
+ZZ0206:
+        XCHG    BX,DX
+        MOV     WORD PTR RMAX,BX
+        XCHG    BX,DX
+TRCR4:
+        MOV     BX,WORD PTR RPREV  ;changes
+        MOV     AL,BL
+        CMP     AL,DL
+        JE      ZZ0207
+        JMP     TRCR5
+ZZ0207:
+        MOV     AL,BH
+        CMP     AL,DH
+        JNE     ZZ0208
+        JMP     TRCR6
+ZZ0208:
+TRCR5:
+        MOV     BX,WORD PTR RCHG
+        INC     BX
+        MOV     WORD PTR RCHG,BX
+TRCR6:
+        XCHG    BX,DX
+        MOV     WORD PTR RPREV,BX
+TRCRN:
+        MOV     AL,32  ;spread the reads over a few frames
+TRCRD:
+        DEC     AL
+        JE      ZZ0209
+        JMP     TRCRD
+ZZ0209:
+        DEC     CX
+        MOV     AL,CH
+        OR      AL,CL
+        JE      ZZ0210
+        JMP     TRCRL
+ZZ0210:
+        CALL    PMSG  ;what was seen
+        DB      'INFO RCR read $'
+        MOV     BX,WORD PTR RMIN
+        CALL    PHEX4
+        CALL    PMSG
+        DB      '..$'
+        MOV     BX,WORD PTR RMAX
+        CALL    PHEX4
+        CALL    PMSG
+        DB      ' (hex), $'
+        MOV     BX,WORD PTR RCHG
+        CALL    PDEC
+        CALL    PMSG
+        DB      ' changes in 512 reads, $'
+        MOV     BX,WORD PTR RBAD
+        CALL    PDEC
+        CALL    PMSG
+        DB      ' dropped as torn',CR,LF,'$'
+        MOV     BX,WORD PTR RCHG
+        MOV     AL,BH
+        OR      AL,BL
+        JE      ZZ0211
+        JMP     TRCR7
+ZZ0211:
+        MOV     DX,OFFSET MSTAT
+        CALL    TMSG
+        MOV     BX,WORD PTR RMIN
+        MOV     AL,BH
+        OR      AL,BL
+        JE      ZZ0212
+        JMP     TEND
+ZZ0212:
+        CALL    PINFO
+        DB      '(altairsim doesn''t model RCR: there it always reads 0)$'
+        JMP     TEND
+TRCR7:
+        MOV     BX,WORD PTR RHIGH
+        MOV     AL,BH
+        OR      AL,BL
+        MOV     DX,OFFSET MHIGH
+        JE      ZZ0213
+        CALL    TMSG
+ZZ0213:
+        MOV     AL,MDVC  ;RMAX < VC?
+        CALL    MDWORD
+        XCHG    BX,DX
+        MOV     BX,WORD PTR RMAX
+        CALL    CMPHD
+        MOV     DX,OFFSET MOVER
+        JB      ZZ0214
+        CALL    TMSG
+ZZ0214:
+        JMP     TEND
+;
+; CMPHD -- CY if HL < DE (unsigned). Preserves BC, DE, HL.
+;
+CMPHD:
+        MOV     AL,BL
+        SUB     AL,DL
+        MOV     AL,BH
+        SBB     AL,DH
+        RET
+;
+; RCRRD -- HL = RCR, NC; or CY if it changed under the read (RCR's
+; two bytes aren't latched together, and a read during HSYNC low is
+; not reliable, manual 5.8.1). Reads high, low, then high again.
+; Preserves BC, DE.
+;
+RCRRD:  PUSH    DX
+        MOV     AL,RRCR
+        OUT     ACRSR,AL
+        MOV     DX,ACRDAT
+        IN      AX,DX           ;the whole word at once (16-bit bus)
+        MOV     BX,AX
+        MOV     AL,RRCR
+        OUT     ACRSR,AL
+        IN      AX,DX           ;again
+        PUSH    AX
+        XOR     AL,AL
+        OUT     ACRSR,AL
+        POP     AX
+        POP     DX
+        CMP     AH,BH           ;the high bytes agree? (NC if so)
+        JE      RCRRX
+        STC
+        RET
+RCRRX:  CLC
+        RET
+;
+; ---- time NFR frames by RCR's wrap ----
+;
+TFRAME:
+        MOV     DX,OFFSET NFRAME
+        CALL    TBEGIN
+        MOV     AL,MDVC  ;a wrap drops RCR by over VC/2
+        CALL    MDWORD
+        OR      AL,AL
+        MOV     AL,BH
+        RCR     AL,1
+        MOV     BH,AL
+        MOV     AL,BL
+        RCR     AL,1
+        MOV     BL,AL
+        MOV     WORD PTR VCH,BX
+        XOR     AL,AL
+        MOV     BYTE PTR FRCNT,AL
+TFRST:  CALL    RCRRD           ;a good first value
+        JC      TFRST
+        MOV     SI,BX           ;SI = the last RCR
+        MOV     CX,1            ;CX = passes (0 again: a timeout)
+        MOV     DX,ACRDAT
+;
+; The loop. Its cycles per pass are CYC86, the same every pass that
+; doesn't see a wrap.
+;
+FRLOOP: MOV     AL,RRCR         ;4
+        OUT     ACRSR,AL        ;10
+        IN      AX,DX           ;8      the word
+        MOV     BX,AX           ;2
+        INC     CX              ;2
+        JE      FRTO            ;4      (not taken)
+        MOV     BP,PAD          ;4
+FRDLY:  DEC     BP              ;2      PAD times
+        JNE     FRDLY           ;16     (the last: 4)
+        CMP     BX,SI           ;3
+        XCHG    BX,SI           ;4      SI = this RCR, BX = the last
+        JAE     FRLOOP          ;16
+;
+; RCR went down: a wrap, if it fell by more than VC/2 to below VC/4,
+; else a misread (then the last value is kept)
+;
+        MOV     AX,BX
+        SUB     AX,SI           ;AX = the drop
+        CMP     AX,WORD PTR VCH ;CY: the drop < VC/2
+        JB      FRMISS
+        MOV     AX,WORD PTR VCH ;and the new value < VC/4?
+        SHR     AX,1
+        CMP     AX,SI           ;CY: VC/4 < this
+        JB      FRMISS
+        MOV     AL,BYTE PTR FRCNT       ;a wrap
+        INC     AL
+        MOV     BYTE PTR FRCNT,AL
+        CMP     AL,1
+        JNE     FRW2
+        MOV     CX,1            ;the first: start counting
+        JMP     FRLOOP
+FRW2:   MOV     BL,AL           ;the next ones: note the count at
+        XOR     BH,BH           ;FRT + 2 * (FRCNT - 2)
+        SHL     BX,1
+        MOV     WORD PTR FRT-4[BX],CX
+        CMP     AL,NFR+1
+        JE      FRDONJ
+        JMP     FRLOOP
+FRDONJ: JMP     FRDONE
+FRMISS: XCHG    BX,SI           ;SI = the last value again
+        JMP     FRLOOP
+;
+FRTO:
+        XOR     AL,AL  ;(AR stepped on to r82)
+        OUT     ACRSR,AL
+        MOV     DX,OFFSET MFRTO
+        CALL    TMSG
+        JMP     TEND
+;
+; NFR frames timed: FRT holds the passes at each wrap after the first
+;
+FRDONE:
+        XOR     AL,AL  ;(no ACRTC access after FRLOOP's)
+        OUT     ACRSR,AL
+        CALL    PMSG
+        DB      'INFO timing loop passes per frame:$'
+        MOV     BX,OFFSET FRT
+        MOV     DX,1  ;(the first count is from pass 1)
+        MOV     CH,NFR
+        MOV     CL,0  ;C = 1: they disagree by over 1/32
+FRDL:
+        PUSH    CX
+        MOV     AL,BYTE PTR [BX]
+        INC     BX
+        PUSH    BX
+        MOV     BH,BYTE PTR [BX]
+        MOV     BL,AL
+        PUSH    BX
+        MOV     AL,BL  ;this frame's: count - the last count
+        SUB     AL,DL
+        MOV     BL,AL
+        MOV     AL,BH
+        SBB     AL,DH
+        MOV     BH,AL
+        CALL    PMSG
+        DB      ' $'
+        CALL    PDEC
+        XCHG    BX,DX  ;DE = this frame's
+        MOV     BX,WORD PTR FRT1  ;vs the first frame's
+        MOV     AL,BH
+        OR      AL,BL
+        JE      ZZ0224
+        JMP     FRDC
+ZZ0224:
+        XCHG    BX,DX
+        MOV     WORD PTR FRT1,BX
+        XCHG    BX,DX
+FRDC:
+        CALL    FRDIFF
+        POP     DX  ;DE = this wrap's count
+        POP     BX
+        INC     BX
+        POP     CX
+        OR      AL,AL
+        JNE     ZZ0225
+        JMP     FRDN
+ZZ0225:
+        MOV     CL,1
+FRDN:
+        DEC     CH
+        JE      ZZ0226
+        JMP     FRDL
+ZZ0226:
+        CALL    CRLF
+        MOV     AL,CL
+        OR      AL,AL
+        MOV     DX,OFFSET MUNST
+        JE      ZZ0227
+        CALL    TMSG
+ZZ0227:
+        MOV     BX,WORD PTR FRT+2*(NFR-1)  ;the passes in NFR frames
+        DEC     BX
+        XCHG    BX,DX
+        MOV     BX,OFFSET ACC32
+        CALL    SET32
+        MOV     DX,CYC86        ;x cycles per pass = CPU cycles
+FRCY:
+        CALL    MUL16
+        MOV     BX,OFFSET OP32  ;the divisor
+        MOV     DX,OFFSET ACC32
+        CALL    CPY32L
+        MOV     BX,WORD PTR CPUKHZ  ;fps x 100 = kHz * 1000 * NFR * 100 / cycles
+        XCHG    BX,DX
+        MOV     BX,OFFSET ACC32
+        CALL    SET32
+        MOV     DX,NFR*1000
+        CALL    MUL16
+        MOV     DX,100
+        CALL    MUL16
+        CALL    DIV32
+        MOV     BX,OFFSET FPS
+        MOV     DX,OFFSET ACC32
+        CALL    CPY32L
+        CALL    PMSG
+        DB      'INFO with the CPU at $'
+        CALL    PKHZ
+        CALL    PMSG
+        DB      ' MHz: frame $'
+        MOV     BX,OFFSET ACC32
+        MOV     DX,OFFSET FPS
+        CALL    CPY32L
+        MOV     DX,10  ;(x 10: PFIX3 prints 3 decimals)
+        CALL    MUL16
+        CALL    PFIX3
+        CALL    PMSG
+        DB      ' Hz, raster $'
+        MOV     BX,OFFSET ACC32  ;raster Hz = fps x 100 x VC / 100
+        MOV     DX,OFFSET FPS
+        CALL    CPY32L
+        MOV     AL,MDVC
+        CALL    MDWORD
+        XCHG    BX,DX
+        CALL    MUL16
+        MOV     DX,100
+        CALL    LDOP
+        CALL    DIV32
+        CALL    PFIX3  ;(Hz / 1000: kHz)
+        CALL    PMSG
+        DB      ' kHz',CR,LF,'INFO 2CLK $'
+        MOV     BX,OFFSET ACC32  ;2CLK kHz = fps x 100 x VC x (HC+1) x 2
+        MOV     DX,OFFSET FPS  ;   / 100000: a memory cycle is two 2CLKs
+        CALL    CPY32L
+        MOV     AL,MDVC
+        CALL    MDWORD
+        XCHG    BX,DX
+        CALL    MUL16
+        MOV     AL,MDHCYC
+        CALL    MDWORD
+        XCHG    BX,DX
+        CALL    MUL16
+        MOV     DX,50000
+        CALL    LDOP
+        CALL    DIV32
+        MOV     BX,WORD PTR ACC32  ;(kHz: 16 bits)
+        MOV     WORD PTR CLK2,BX
+        XCHG    BX,DX
+        MOV     BX,OFFSET ACC32
+        CALL    SET32
+        CALL    PFIX3
+        CALL    PMSG
+        DB      ' MHz, pixel clock $'
+        MOV     BX,WORD PTR CLK2  ;PCLK = 8 x 2CLK
+        XCHG    BX,DX
+        MOV     BX,OFFSET ACC32
+        CALL    SET32
+        MOV     DX,8
+        CALL    MUL16
+        MOV     BX,WORD PTR ACC32+2  ;PCLK, kHz: 0FFFFH if over 16 bits
+        MOV     AL,BH
+        OR      AL,BL
+        MOV     BX,WORD PTR ACC32
+        JNE     ZZ0230
+        JMP     FRPK
+ZZ0230:
+        MOV     BX,0FFFFH
+FRPK:
+        MOV     WORD PTR PCLK,BX
+        CALL    PFIX3
+        CALL    PMSG
+        DB      ' MHz',CR,LF,'$'
+        CALL    NEARST
+        MOV     AL,MDPCLK  ;is it this mode's?
+        CALL    MDWORD
+        XCHG    BX,DX
+        CALL    NEAR3  ;Z: within 3%
+        JNE     ZZ0231
+        JMP     TEND
+ZZ0231:
+        MOV     AL,BYTE PTR MHZSET
+        OR      AL,AL
+        JNE     ZZ0232
+        JMP     FRGUES
+ZZ0232:
+        MOV     DX,OFFSET MWRONG
+        CALL    TMSG
+        JMP     TEND
+FRGUES:
+        CALL    PINFO
+        DB      'not this mode''s -- but the CPU clock was assumed: give MHZ=$'
+        JMP     TEND
+;
+; FRDIFF -- A <> 0 if DE and FRT1 differ by more than FRT1 / 32
+;
+FRDIFF:
+        PUSH    CX
+        PUSH    DX
+        PUSH    BX
+        MOV     BX,WORD PTR FRT1
+        MOV     AL,BL  ;HL = |FRT1 - DE|
+        SUB     AL,DL
+        MOV     BL,AL
+        MOV     AL,BH
+        SBB     AL,DH
+        MOV     BH,AL
+        JB      ZZ0233
+        JMP     FRDF1
+ZZ0233:
+        MOV     AL,BL
+        NOT     AL
+        MOV     BL,AL
+        MOV     AL,BH
+        NOT     AL
+        MOV     BH,AL
+        INC     BX
+FRDF1:
+        XCHG    BX,DX  ;DE = the difference
+        MOV     BX,WORD PTR FRT1  ;HL = FRT1 / 32
+        MOV     CH,5
+FRDF2:
+        OR      AL,AL
+        MOV     AL,BH
+        RCR     AL,1
+        MOV     BH,AL
+        MOV     AL,BL
+        RCR     AL,1
+        MOV     BL,AL
+        DEC     CH
+        JE      ZZ0234
+        JMP     FRDF2
+ZZ0234:
+        CALL    CMPHD  ;CY: HL < DE, too far apart
+        SBB     AL,AL
+        POP     BX
+        POP     DX
+        POP     CX
+        RET
+;
+; NEAR3 -- Z if PCLK is within 3% (1/32) of DE kHz
+;
+NEAR3:
+        MOV     BX,WORD PTR PCLK  ;over 65.535 MHz (clamped to 0FFFFH):
+        MOV     AL,BH  ;  near nothing
+        AND     AL,BL
+        INC     AL
+        JE      ZZ0235
+        JMP     NEAR3C
+ZZ0235:
+        OR      AL,1  ;NZ
+        RET
+NEAR3C:
+        MOV     AL,BL
+        SUB     AL,DL
+        MOV     BL,AL
+        MOV     AL,BH
+        SBB     AL,DH
+        MOV     BH,AL
+        JB      ZZ0236
+        JMP     NEAR3A
+ZZ0236:
+        MOV     AL,BL
+        NOT     AL
+        MOV     BL,AL
+        MOV     AL,BH
+        NOT     AL
+        MOV     BH,AL
+        INC     BX
+NEAR3A:
+        PUSH    BX  ;the difference
+        XCHG    BX,DX
+        MOV     CH,5  ;DE / 32
+NEAR3B:
+        OR      AL,AL
+        MOV     AL,BH
+        RCR     AL,1
+        MOV     BH,AL
+        MOV     AL,BL
+        RCR     AL,1
+        MOV     BL,AL
+        DEC     CH
+        JE      ZZ0237
+        JMP     NEAR3B
+ZZ0237:
+        POP     DX
+        CALL    CMPHD  ;CY: the limit < the difference
+        SBB     AL,AL  ;0 (Z) within, FF beyond
+        RET
+;
+; NEARST -- say which oscillator, if any, the pixel clock is
+;
+NEARST:
+        MOV     BX,OFFSET OSCTAB
+NEARL:
+        MOV     DL,BYTE PTR [BX]
+        INC     BX
+        MOV     DH,BYTE PTR [BX]
+        INC     BX
+        MOV     AL,DH
+        OR      AL,DL
+        JNE     ZZ0238
+        JMP     NEARN
+ZZ0238:
+        PUSH    BX
+        PUSH    DX
+        CALL    NEAR3
+        POP     DX
+        POP     BX
+        JE      ZZ0239
+        JMP     NEARL
+ZZ0239:
+        CALL    PMSG
+        DB      'INFO that is a $'
+        XCHG    BX,DX
+        MOV     WORD PTR ACC32,BX  ;(the kHz, 16 bits)
+        MOV     BX,0
+        MOV     WORD PTR ACC32+2,BX
+        CALL    PFIX3
+        CALL    PMSG
+        DB      ' MHz oscillator$'
+        MOV     AL,MDPCLK
+        CALL    MDWORD
+        XCHG    BX,DX
+        CALL    NEAR3
+        JE      ZZ0240
+        JMP     NEARX
+ZZ0240:
+        CALL    PMSG
+        DB      ', the one this mode needs$'
+NEARX:
+        JMP     CRLF
+NEARN:
+        CALL    PINFO
+        DB      'that matches none of 25.175, 40 or 64 MHz$'
+        RET
+;
+CPY32L:
+        PUSH    CX  ;(HL) = (DE), 4 bytes
+        MOV     CH,4
+CPYL:
+        XCHG    BX,DX
+        MOV     AL,[BX]
+        XCHG    BX,DX
+        MOV     BYTE PTR [BX],AL
+        INC     DX
+        INC     BX
+        DEC     CH
+        JE      ZZ0241
+        JMP     CPYL
+ZZ0241:
+        POP     CX
+        RET
+;
+; ---- STR starts and stops drawing ----
+;
+; The manual (5.6, OMR) says STR=0 holds drawing, so a CLR wouldn't end;
+; the real chip runs it anyway (found on real boards, 10/26/26), so which
+; one happened is only reported. STR=1 must let it run: that is the test.
+; Done on one word past the picture, at 0F0000H.
+;
+TSTR:
+        MOV     DX,OFFSET NSTR
+        CALL    TBEGIN
+        CALL    ABORT
+        MOV     AL,DNBASE
+        MOV     CL,0FH
+        MOV     BX,0000H
+        CALL    SETRWP
+        CALL    WCEDS
+        MOV     CH,ROMR  ;stop
+        MOV     BX,OMRSTP
+        CALL    WREG
+        MOV     BX,OPCLR
+        CALL    PUTW
+        MOV     BX,0
+        CALL    PUTW
+        CALL    PUTW
+        CALL    PUTW
+        MOV     DX,4096  ;CED must stay clear a while
+TSTRW:
+        IN      AL,ACRSR
+        AND     AL,SRCED
+        JE      ZZ0242
+        JMP     TSTRR
+ZZ0242:
+        DEC     DX
+        MOV     AL,DH
+        OR      AL,DL
+        JE      ZZ0243
+        JMP     TSTRW
+ZZ0243:
+        CALL    PINFO
+        DB      'STR=0 held the CLR, as the manual says$'
+        JMP     TSTRS
+TSTRR:
+        CALL    PINFO
+        DB      'the CLR ran with STR=0, as the real chip does (the manual says it halts)$'
+TSTRS:
+        MOV     CH,ROMR  ;start: it must end now
+        MOV     BX,OMRRUN
+        CALL    WREG
+        CALL    WCEDS
+        JMP     TEND
+;
+; ---- data ----
+;
+;
+;
+
+        DSEG
+CPUTYP  DB      0  ;0 8086/8088, 1 80186 and later
+CPUKHZ  DW      8000  ;the CPU clock, kHz (8 MHz assumed)
+MHZSET  DB      0  ;CPUKHZ was given, not assumed
+RMIN    DW      0
+RMAX    DW      0
+RCHG    DW      0
+RBAD    DW      0
+RHIGH   DW      0
+RPREV   DW      0
+VCH     DW      0  ;VC / 2
+FRCNT   DB      0  ;wraps seen
+FRT     RB      2*NFR  ;the passes at each wrap after the first
+FRT1    DW      0  ;the first frame's passes
+FPS     DB      0,0,0,0  ;frames per second x 100
+CLK2    DW      0  ;2CLK, kHz
+PCLK    DW      0  ;PCLK, kHz
+OSCTAB  DW      25175,40000,64000,0
+N8086   DB      '8086$'
+N80186  DB      '80186+$'
+NRCR    DB      'CLOCK raster counter RCR runs$'
+NFRAME  DB      'CLOCK frame timing matches the mode$'
+NSTR    DB      'CLOCK STR=1 runs drawing$'
+MSTAT   DB      'RCR never changed: the display time base isn''t running$'
+MHIGH   DB      'RCR bits 15-12 not 0$'
+MOVER   DB      'RCR went past VC-1$'
+MFRTO   DB      'no frame wrap seen in 65535 passes$'
+MUNST   DB      'frames disagree by over 3 MOD -- RCR misreads?$'
+MWRONG  DB      'pixel clock is not this mode''s$'
+
+        END

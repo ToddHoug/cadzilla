@@ -1,0 +1,1163 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; CZDIAG86.A86 -- CADzilla board diagnostics for CP/M-86 (8086, RASM86)
+;
+; Tests the board from the bottom up, each layer only with what the
+; layers under it have shown to work:
+;
+;   DAC    the Bt453: address register, palette RAM, overlay colors
+;   MODE   the MODE register (write only: written, and explained)
+;   ACRTC  the HD63484's control registers, through AR and the data port
+;   FIFO   its FIFOs and command interface: WPR/RPR, WPTN/RPTN, flags
+;   CLOCK  2CLK and the display time base (RCR), and their rates
+;   FRAME  the frame buffer, U11-U18, through RWP + WT/RD and DWT/DRD
+;   OVL    the overlay, U19, through the CHR screen, both OLSEL halves
+;
+; Run with no arguments for a menu. On the command line:
+;
+;   CZDIAG ALL [FULL] [GO] [MHZ=n] [RES=640|800|1024]
+;   CZDIAG DAC MODE ACRTC FIFO CLOCK FRAME OVL   (any of them, in order)
+;
+; FULL marches over all of video memory (minutes, not seconds). If the
+; ACRTC or FIFO stage fails, the stages after it are skipped unless GO
+; is given. MHZ is the CPU clock, for the clock measurement (8 MHz is
+; assumed). RES picks the display mode (default 1024x768); it must be
+; the monitor's, i.e. machine.toml's cad0 mode in pascal100.
+;
+; Each check prints one PASS or FAIL line; the run ends with a totals
+; line. Built by the x86 toolchain (RASM86 + LINK86, CZDIAG86.SUB) from
+; these modules; the port of z88dk/czdiag, 16-bit bus. Standalone: it
+; links no graphics library (cz86gfx, czgfx, cz88gfx), so a library bug
+; can't hide a hardware fault, or invent one.
+;
+;
+        INCLUDE CZDIAG.INC
+        EXTRN   ABORT:NEAR,ACRGO:NEAR,CLS:NEAR,CPUID:NEAR,CRLF:NEAR,ENSURE:NEAR,GETKEY:NEAR,GETLN:NEAR,GETW:NEAR,LDMODE:NEAR,MDWORD:NEAR,PARHEX:NEAR,PARKHZ:NEAR,PCHR:NEAR,PCPU:NEAR,PDEC:NEAR,PHEX2:NEAR,PHEX4:NEAR,PINFO:NEAR,PKHZ:NEAR,PMSG:NEAR,PSPC:NEAR,PSTR:NEAR,PUTW:NEAR,RREG:NEAR,SACR:NEAR,SCLK:NEAR,SDAC:NEAR,SENDW:NEAR,SETMODE:NEAR,SFIFO:NEAR,SFRAME:NEAR,SKIPSP:NEAR,SMODE:NEAR,SOVL:NEAR,TSUMRY:NEAR,UCASE:NEAR,WCED:NEAR,WREG:NEAR
+        DSEG
+        EXTRN   CCRSH:BYTE
+        EXTRN   CPUKHZ:BYTE
+        EXTRN   CURMD:BYTE
+        EXTRN   LONGT:BYTE
+        EXTRN   MHZSET:BYTE
+        EXTRN   MODELD:BYTE
+        EXTRN   MODES:BYTE
+        EXTRN   MODESH:BYTE
+        EXTRN   NFAIL:BYTE
+        EXTRN   NPASS:BYTE
+        EXTRN   SFAIL:BYTE
+        CSEG
+;
+;
+VERS    EQU     10H  ;1.0
+;
+START:  MOV     AX,DS           ;run on our own stack, in the data group
+        CLD
+        CLI
+        MOV     SS,AX
+        MOV     SP,OFFSET STACK
+        STI
+        CALL    CPUID
+        CALL    ARGS
+        JAE     ZZ0001
+        JMP     EXIT
+ZZ0001:
+        CALL    BANNER
+        MOV     AL,BYTE PTR RUNSET
+        OR      AL,AL
+        JNE     ZZ0002
+        JMP     MENU
+ZZ0002:
+        CALL    RUN
+EXIT:   MOV     CL,0            ;function 0, system reset
+        MOV     DL,0
+        INT     224
+;
+; ---- the command line ----
+;
+; ARGS -- read the tail at 80H into RUNSET (stage bits) and the
+; options. CY (after a message) if something isn't understood.
+;
+ARGS:
+        MOV     BX,CTAIL  ;make the tail a 0-ended string
+        MOV     DL,BYTE PTR [BX]
+        MOV     DH,0
+        INC     BX
+        PUSH    BX
+        ADD     BX,DX
+        MOV     BYTE PTR [BX],0
+        POP     BX
+ARGSL:
+        CALL    SKIPSP
+        OR      AL,AL
+        JNE     ZZ0003  ;(NC)
+        RET
+ZZ0003:
+        MOV     DX,OFFSET KWTAB  ;a stage?
+ARGSK:
+        XCHG    BX,DX
+        MOV     AL,[BX]
+        XCHG    BX,DX
+        OR      AL,AL
+        JNE     ZZ0004
+        JMP     ARGSO
+ZZ0004:
+        CALL    MATCH
+        JNE     ZZ0005
+        JMP     ARGSS
+ZZ0005:
+ARGSKN:
+        XCHG    BX,DX  ;the next keyword
+        MOV     AL,[BX]
+        XCHG    BX,DX
+        INC     DX
+        OR      AL,AL
+        JE      ZZ0006
+        JMP     ARGSKN
+ZZ0006:
+        INC     DX  ;(and its bits)
+        JMP     ARGSK
+ARGSS:
+        INC     DX  ;past the 0: the bits
+        XCHG    BX,DX
+        MOV     AL,[BX]
+        XCHG    BX,DX
+        MOV     CH,AL
+        MOV     AL,BYTE PTR RUNSET
+        OR      AL,CH
+        MOV     BYTE PTR RUNSET,AL
+        JMP     ARGSL
+ARGSO:
+        MOV     DX,OFFSET KFULL  ;an option?
+        CALL    MATCH
+        JE      ZZ0007
+        JMP     ARGS2
+ZZ0007:
+        MOV     AL,1
+        MOV     BYTE PTR LONGT,AL
+        JMP     ARGSL
+ARGS2:
+        MOV     DX,OFFSET KGO
+        CALL    MATCH
+        JE      ZZ0008
+        JMP     ARGS3
+ZZ0008:
+        MOV     AL,1
+        MOV     BYTE PTR GOFLG,AL
+        JMP     ARGSL
+ARGS3:
+        MOV     DX,OFFSET KMHZ
+        CALL    MATCH
+        JE      ZZ0009
+        JMP     ARGS4
+ZZ0009:
+        CALL    SETKHZ
+        JAE     ZZ0010
+        RET
+ZZ0010:
+        JMP     ARGSL
+ARGS4:
+        MOV     DX,OFFSET KRES
+        CALL    MATCH
+        JE      ZZ0011
+        JMP     ARGS5
+ZZ0011:
+        CALL    PARDE  ;RES=640, 800 or 1024
+        JAE     ZZ0012
+        JMP     ARGS5
+ZZ0012:
+        PUSH    BX
+        CALL    SETRES
+        POP     BX
+        JAE     ZZ0013
+        RET
+ZZ0013:
+        JMP     ARGSL
+ARGS5:
+        CALL    PMSG
+        DB      'czdiag: not understood: $'
+ARGSE:
+        MOV     AL,BYTE PTR [BX]
+        OR      AL,AL
+        JNE     ZZ0014
+        JMP     USAGE
+ZZ0014:
+        CMP     AL,' '
+        JNE     ZZ0015
+        JMP     USAGE
+ZZ0015:
+        CALL    PCHR
+        INC     BX
+        JMP     ARGSE
+;
+USAGE:
+        CALL    PMSG
+        DB      CR,LF
+        DB      'usage: CZDIAG [ALL] [DAC MODE ACRTC FIFO CLOCK FRAME OVL]',CR,LF
+        DB      '              [FULL] [GO] [MHZ=n.nnn] [RES=640 OR 800 OR 1024]',CR,LF
+        DB      '(no stage: the menu)',CR,LF,'$'
+        STC
+        RET
+;
+; MATCH -- Z if the keyword at DE (0-ended) is at HL, followed by a
+; blank, a comma, '=' or the end: then HL is past it (and an '='), DE
+; on its 0. NZ otherwise, HL unchanged.
+;
+MATCH:
+        PUSH    BX
+MATCHL:
+        XCHG    BX,DX
+        MOV     AL,[BX]
+        XCHG    BX,DX
+        OR      AL,AL
+        JNE     ZZ0016
+        JMP     MATCHE
+ZZ0016:
+        CMP     AL,BYTE PTR [BX]
+        JE      ZZ0017
+        JMP     MATCHN
+ZZ0017:
+        INC     DX
+        INC     BX
+        JMP     MATCHL
+MATCHE:
+        MOV     AL,BYTE PTR [BX]
+        CMP     AL,'='
+        JNE     ZZ0018
+        JMP     MATCHQ
+ZZ0018:
+        OR      AL,AL
+        JNE     ZZ0019
+        JMP     MATCHY
+ZZ0019:
+        CMP     AL,' '
+        JNE     ZZ0020
+        JMP     MATCHY
+ZZ0020:
+        CMP     AL,','
+        JE      ZZ0021
+        JMP     MATCHN
+ZZ0021:
+MATCHY:
+        INC     SP  ;(drop the saved HL)
+        INC     SP
+        XOR     AL,AL  ;Z
+        RET
+MATCHQ:
+        INC     BX
+        JMP     MATCHY
+MATCHN:
+        POP     BX
+        OR      AL,1  ;NZ (A is never 0 here)
+        RET
+;
+; SETKHZ -- CPUKHZ from the MHz at HL. CY (after a message) if it
+; isn't a clock from 0.001 to 10 MHz.
+;
+SETKHZ:
+        CALL    PARKHZ
+        JAE     ZZ0022
+        JMP     SETKB
+ZZ0022:
+        MOV     AL,DH
+        OR      AL,DL
+        JNE     ZZ0023
+        JMP     SETKB
+ZZ0023:
+        PUSH    BX
+        MOV     BX,10000  ;at most 10 MHz (the 32-bit arithmetic)
+        MOV     AL,BL
+        SUB     AL,DL
+        MOV     AL,BH
+        SBB     AL,DH
+        POP     BX
+        JAE     ZZ0024
+        JMP     SETKB
+ZZ0024:
+        XCHG    BX,DX
+        MOV     WORD PTR CPUKHZ,BX
+        XCHG    BX,DX
+        MOV     AL,1
+        MOV     BYTE PTR MHZSET,AL
+        OR      AL,AL
+        RET
+SETKB:
+        CALL    PMSG
+        DB      'czdiag: MHZ must be 0.001 to 10.000',CR,LF,'$'
+        STC
+        RET
+;
+; PARDE -- DE = the decimal number at HL. CY if there isn't one.
+;
+PARDE:
+        CALL    SKIPSP
+        MOV     DX,0
+        MOV     AL,BYTE PTR [BX]
+        SUB     AL,'0'
+        JAE     ZZ0025
+        RET
+ZZ0025:
+        CMP     AL,10
+        CMC
+        JAE     ZZ0026
+        RET
+ZZ0026:
+PARDL:
+        MOV     AL,BYTE PTR [BX]
+        SUB     AL,'0'
+        JAE     ZZ0027
+        JMP     PARDX
+ZZ0027:
+        CMP     AL,10
+        JB      ZZ0028
+        JMP     PARDX
+ZZ0028:
+        PUSH    BX
+        MOV     BH,DH
+        MOV     BL,DL
+        ADD     BX,BX
+        ADD     BX,BX
+        ADD     BX,DX
+        ADD     BX,BX
+        MOV     DL,AL
+        MOV     DH,0
+        ADD     BX,DX
+        XCHG    BX,DX
+        POP     BX
+        INC     BX
+        JMP     PARDL
+PARDX:
+        OR      AL,AL
+        RET
+;
+; SETRES -- the mode whose width is DE (640, 800 or 1024). CY if none.
+;
+SETRES:
+        MOV     BX,OFFSET MODES
+        MOV     CH,3
+SETRL:
+        PUSH    BX
+        MOV     AL,BYTE PTR [BX]
+        INC     BX
+        MOV     BH,BYTE PTR [BX]
+        MOV     BL,AL  ;HL = a descriptor
+        PUSH    BX
+        INC     BX  ;its X max + 1
+        INC     BX
+        INC     BX
+        INC     BX
+        INC     BX
+        MOV     AL,BYTE PTR [BX]
+        INC     BX
+        MOV     BH,BYTE PTR [BX]
+        MOV     BL,AL
+        INC     BX
+        MOV     AL,BL
+        CMP     AL,DL
+        JE      ZZ0029
+        JMP     SETRN
+ZZ0029:
+        MOV     AL,BH
+        CMP     AL,DH
+        JE      ZZ0030
+        JMP     SETRN
+ZZ0030:
+        POP     BX
+        MOV     WORD PTR CURMD,BX
+        POP     BX
+        XOR     AL,AL
+        MOV     BYTE PTR MODELD,AL
+        RET  ;(NC)
+SETRN:
+        POP     BX
+        POP     BX
+        INC     BX
+        INC     BX
+        DEC     CH
+        JE      ZZ0031
+        JMP     SETRL
+ZZ0031:
+        CALL    PMSG
+        DB      'czdiag: RES must be 640, 800 or 1024',CR,LF,'$'
+        STC
+        RET
+;
+; ---- running stages ----
+;
+; RUN -- the stages in RUNSET, in order; then the totals
+;
+RUN:
+        MOV     BX,0
+        MOV     WORD PTR NPASS,BX
+        MOV     WORD PTR NFAIL,BX
+        MOV     BX,OFFSET STAGES
+        MOV     CH,01H  ;B = this stage's bit
+RUNL:
+        MOV     AL,BYTE PTR RUNSET
+        AND     AL,CH
+        JNE     ZZ0032
+        JMP     RUNN
+ZZ0032:
+        PUSH    CX
+        PUSH    BX
+        MOV     DX,0
+        XCHG    BX,DX
+        MOV     WORD PTR SFAIL,BX
+        XCHG    BX,DX
+        MOV     DL,BYTE PTR [BX]  ;call the stage
+        INC     BX
+        MOV     DH,BYTE PTR [BX]
+        MOV     BX,OFFSET RUNR
+        PUSH    BX
+        XCHG    BX,DX
+        JMP     BX
+RUNR:
+        POP     BX
+        POP     CX
+        MOV     AL,CH  ;ACRTC or FIFO failed: stop here?
+        AND     AL,04H+08H
+        JNE     ZZ0033
+        JMP     RUNN
+ZZ0033:
+        MOV     AL,BYTE PTR SFAIL  ;(HL is the stage table pointer)
+        MOV     CL,AL
+        MOV     AL,BYTE PTR SFAIL+1
+        OR      AL,CL
+        JNE     ZZ0034
+        JMP     RUNN
+ZZ0034:
+        MOV     AL,BYTE PTR GOFLG
+        OR      AL,AL
+        JE      ZZ0035
+        JMP     RUNN
+ZZ0035:
+        MOV     AL,CH  ;any stage after this one asked for?
+        DEC     AL
+        NOT     AL
+        ADD     AL,AL  ;(the bits above B)
+        MOV     CL,AL
+        MOV     AL,BYTE PTR RUNSET
+        AND     AL,CL
+        JNE     ZZ0036
+        JMP     RUNN
+ZZ0036:
+        CALL    PINFO
+        DB      'the stages after this need it: skipped (GO runs them anyway)$'
+        JMP     RUNX
+RUNN:
+        INC     BX
+        INC     BX
+        MOV     AL,CH
+        ADD     AL,AL
+        MOV     CH,AL
+        CMP     AL,80H
+        JE      ZZ0037
+        JMP     RUNL
+ZZ0037:
+RUNX:
+        JMP     TSUMRY
+;
+;
+; ---- the banner ----
+;
+BANNER:
+        CALL    PMSG
+        DB      'CZDIAG $'
+        MOV     AL,VERS/16
+        ADD     AL,'0'
+        CALL    PCHR
+        MOV     AL,'.'
+        CALL    PCHR
+        MOV     AL,VERS AND 0FH
+        ADD     AL,'0'
+        CALL    PCHR
+        CALL    PMSG
+        DB      ' -- CADzilla board diagnostics',CR,LF,'$'
+SETUP:
+        CALL    PMSG
+        DB      'board at $'
+        MOV     AL,CZBASE
+        CALL    PHEX2
+        CALL    PMSG
+        DB      'H, mode $'
+        MOV     AL,MDNAME
+        CALL    MDWORD
+        XCHG    BX,DX
+        CALL    PSTR
+        CALL    PMSG
+        DB      ', CPU $'
+        CALL    PCPU
+        CALL    PMSG
+        DB      ' at $'
+        CALL    PKHZ
+        CALL    PMSG
+        DB      ' MHz$'
+        MOV     AL,BYTE PTR MHZSET
+        OR      AL,AL
+        JE      ZZ0038
+        JMP     SETUP1
+ZZ0038:
+        CALL    PMSG
+        DB      ' (assumed)$'
+SETUP1:
+        MOV     AL,BYTE PTR LONGT
+        OR      AL,AL
+        JNE     ZZ0039
+        JMP     SETUP2
+ZZ0039:
+        CALL    PMSG
+        DB      ', FULL memory tests$'
+SETUP2:
+        JMP     CRLF
+;
+; ---- the menu ----
+;
+MENU:
+        CALL    PMSG
+        DB      CR,LF
+        DB      ' 1 Bt453 DAC           5 clocks, time base     A all of 1-7',CR,LF
+        DB      ' 2 MODE register       6 frame buffer memory   V visual check',CR,LF
+        DB      ' 3 ACRTC registers     7 overlay memory        P peek/poke',CR,LF
+        DB      ' 4 ACRTC FIFOs         L full memory tests on/off',CR,LF
+        DB      ' C CPU clock  R display mode  X exit',CR,LF,'$'
+        CALL    SETUP
+        CALL    PMSG
+        DB      '> $'
+        CALL    GETKEY
+        CALL    CRLF
+        CMP     AL,'1'
+        JAE     ZZ0040
+        JMP     MENU2
+ZZ0040:
+        CMP     AL,'8'
+        JB      ZZ0041
+        JMP     MENU2
+ZZ0041:
+        SUB     AL,'1'  ;a stage: its bit
+        MOV     CH,AL
+        MOV     AL,1
+MENU1:
+        DEC     CH
+        JNS     ZZ0042
+        JMP     MENU1X
+ZZ0042:
+        ADD     AL,AL
+        JMP     MENU1
+MENU1X:
+        MOV     BYTE PTR RUNSET,AL
+        CALL    RUN
+        JMP     MENU
+MENU2:
+        CMP     AL,'A'
+        JE      ZZ0043
+        JMP     MENU3
+ZZ0043:
+        MOV     AL,7FH
+        MOV     BYTE PTR RUNSET,AL
+        CALL    RUN
+        JMP     MENU
+MENU3:
+        CMP     AL,'L'
+        JE      ZZ0044
+        JMP     MENU4
+ZZ0044:
+        MOV     AL,BYTE PTR LONGT
+        XOR     AL,1
+        MOV     BYTE PTR LONGT,AL
+        JMP     MENU
+MENU4:
+        CMP     AL,'C'
+        JE      ZZ0045
+        JMP     MENU5
+ZZ0045:
+        CALL    PMSG
+        DB      'CPU clock, MHz (e.g. 2 or 3.58): $'
+        CALL    GETLN
+        CALL    SETKHZ
+        JMP     MENU
+MENU5:
+        CMP     AL,'R'
+        JE      ZZ0046
+        JMP     MENU6
+ZZ0046:
+        CALL    PMSG
+        DB      'width (640, 800, 1024; the monitor''s): $'
+        CALL    GETLN
+        CALL    PARDE
+        JAE     ZZ0047
+        JMP     MENU
+ZZ0047:
+        CALL    SETRES
+        JMP     MENU
+MENU6:
+        CMP     AL,'V'
+        JE      ZZ0048
+        JMP     MENU7
+ZZ0048:
+        CALL    VISUAL
+        JMP     MENU
+MENU7:
+        CMP     AL,'P'
+        JE      ZZ0049
+        JMP     MENU8
+ZZ0049:
+        CALL    PEEK
+        JMP     MENU
+MENU8:
+        CMP     AL,'X'
+        JNE     ZZ0050
+        JMP     EXIT
+ZZ0050:
+        CMP     AL,KESC
+        JNE     ZZ0051
+        JMP     EXIT
+ZZ0051:
+        CMP     AL,CTLC
+        JNE     ZZ0052
+        JMP     EXIT
+ZZ0052:
+        JMP     MENU
+;
+; ======== V: a picture for the eye ========
+;
+; What the host can't check: the pixel clock through the shift
+; registers and the Bt453, the syncs (MODE HSPOL/VSPOL), and OLEN.
+; testpat (software/m80/testpat) has the thorough picture tests.
+;
+VISUAL:
+        CALL    ACRGO
+        CALL    LDMODE
+        CALL    CLS
+        MOV     AL,MDXMAX  ;BARW = width / 8, STEPW = width / 32
+        CALL    MDWORD
+        INC     BX
+        MOV     CH,3
+        CALL    SHRHL
+        MOV     WORD PTR BARW,BX
+        MOV     CH,2
+        CALL    SHRHL
+        MOV     WORD PTR STEPW,BX
+        MOV     AL,MDYMAX  ;the bars' rows: Y max/2 + 8 .. Y max - 8
+        CALL    MDWORD
+        PUSH    BX
+        MOV     CH,1
+        CALL    SHRHL
+        MOV     WORD PTR YMID,BX
+        POP     BX
+        MOV     DX,-8
+        ADD     BX,DX
+        MOV     WORD PTR YTOP,BX
+        MOV     CL,0  ;eight hues, brightest: index hue*32+31
+        MOV     BX,0
+        MOV     WORD PTR XPOS,BX
+VBAR:
+        MOV     AL,CL
+        ROR     AL,1
+        ROR     AL,1
+        ROR     AL,1
+        OR      AL,1FH
+        CALL    SETCLA
+        MOV     BX,WORD PTR BARW
+        CALL    VRECT
+        INC     CL
+        MOV     AL,CL
+        CMP     AL,8
+        JE      ZZ0053
+        JMP     VBAR
+ZZ0053:
+        MOV     BX,WORD PTR YMID  ;the gray ramp: Y 8 .. Y max/2 - 8
+        MOV     DX,-8
+        ADD     BX,DX
+        MOV     WORD PTR YTOP,BX
+        MOV     BX,8-8
+        MOV     WORD PTR YMID,BX
+        MOV     CL,0
+        MOV     BX,0
+        MOV     WORD PTR XPOS,BX
+VRAMP:
+        MOV     AL,CL
+        OR      AL,0E0H  ;white, level C
+        CALL    SETCLA
+        MOV     BX,WORD PTR STEPW
+        CALL    VRECT
+        INC     CL
+        MOV     AL,CL
+        CMP     AL,32
+        JE      ZZ0054
+        JMP     VRAMP
+ZZ0054:
+        MOV     BX,0FFFFH  ;a white frame round the screen, last
+        CALL    SETCL1
+        MOV     BX,0
+        MOV     DX,0
+        CALL    AMOVE
+        MOV     AL,MDXMAX
+        CALL    MDWORD
+        PUSH    BX
+        MOV     AL,MDYMAX
+        CALL    MDWORD
+        XCHG    BX,DX
+        POP     BX
+        MOV     CX,OPARCT
+        CALL    CMDXY
+        CALL    WCED
+        CALL    VGRID  ;the overlay: a grid every 64 pixels
+        MOV     AL,BYTE PTR MODESH  ;shown
+        OR      AL,MDOLEN
+        CALL    SETMODE
+        CALL    PMSG
+        DB      'Expect a white frame at the screen''s edge; eight bars, orange blue',CR,LF
+        DB      'green cyan red magenta yellow white; a gray ramp of 32 steps; and a',CR,LF
+        DB      'white grid every 64 pixels (the overlay). A picture shifted or',CR,LF
+        DB      'rolling means the syncs (MODE polarity, U60) or the mode; a missing',CR,LF
+        DB      'color, a DAC channel. O turns the overlay off and on (OLEN), any',CR,LF
+        DB      'other key ends.',CR,LF,'$'
+VKEY:
+        CALL    GETKEY
+        CALL    UCASE
+        CMP     AL,'O'
+        JE      ZZ0055
+        JMP     VEND
+ZZ0055:
+        CALL    CRLF
+        MOV     AL,BYTE PTR MODESH
+        XOR     AL,MDOLEN
+        CALL    SETMODE
+        JMP     VKEY
+VEND:
+        CALL    CRLF
+        MOV     AL,BYTE PTR MODESH  ;overlay hidden; the picture stays
+        AND     AL,0FFH-MDOLEN
+        JMP     SETMODE
+;
+; VRECT -- a filled rectangle HL wide at XPOS, rows YMID+8..YTOP; XPOS
+; moves on by HL. Preserves BC.
+;
+VRECT:
+        PUSH    CX
+        PUSH    BX
+        MOV     BX,WORD PTR YMID
+        MOV     DX,8
+        ADD     BX,DX
+        XCHG    BX,DX
+        MOV     BX,WORD PTR XPOS
+        CALL    AMOVE
+        POP     DX  ;X end = XPOS + width - 1
+        MOV     BX,WORD PTR XPOS
+        ADD     BX,DX
+        MOV     WORD PTR XPOS,BX
+        DEC     BX
+        PUSH    BX
+        MOV     BX,WORD PTR YTOP
+        XCHG    BX,DX
+        POP     BX
+        MOV     CX,OPAFRC
+        CALL    CMDXY
+        POP     CX
+        RET
+;
+; VGRID -- grid lines every 64 pixels in the overlay: drawing switched
+; to it (CCR 1 bpp, the CHR screen's ORG) and back
+;
+VGRID:
+        CALL    WCED
+        MOV     CH,RCCR  ;1 bpp
+        MOV     BX,0000H
+        CALL    WREG
+        XOR     AL,AL
+        MOV     BYTE PTR CCRSH,AL
+        MOV     AL,MDDTAB  ;the overlay's ORG
+        CALL    MDWORD
+        MOV     DX,14
+        ADD     BX,DX
+        MOV     CX,3
+        CALL    SENDW
+        MOV     BX,0FFFFH
+        CALL    SETCL1
+        MOV     BX,0  ;verticals: X = 0, 64, ...
+VGV:
+        PUSH    BX
+        MOV     DX,0
+        CALL    AMOVE
+        PUSH    BX
+        MOV     AL,MDYMAX
+        CALL    MDWORD
+        XCHG    BX,DX
+        POP     BX
+        MOV     CX,OPALIN
+        CALL    CMDXY
+        POP     BX
+        MOV     DX,64
+        ADD     BX,DX
+        XCHG    BX,DX
+        MOV     AL,MDXMAX
+        CALL    MDWORD
+        CALL    CMPDH  ;past X max?
+        XCHG    BX,DX
+        JB      ZZ0056
+        JMP     VGV
+ZZ0056:
+        MOV     BX,0  ;horizontals: Y = 0, 64, ...
+VGH:
+        PUSH    BX
+        XCHG    BX,DX
+        MOV     BX,0
+        CALL    AMOVE
+        PUSH    DX
+        MOV     AL,MDXMAX
+        CALL    MDWORD
+        POP     DX
+        MOV     CX,OPALIN
+        CALL    CMDXY
+        POP     BX
+        MOV     DX,64
+        ADD     BX,DX
+        XCHG    BX,DX
+        MOV     AL,MDYMAX
+        CALL    MDWORD
+        CALL    CMPDH
+        XCHG    BX,DX
+        JB      ZZ0057
+        JMP     VGH
+ZZ0057:
+        CALL    WCED  ;back to the frame: 8 bpp, its ORG
+        MOV     CH,RCCR
+        MOV     BX,CCR8BP
+        CALL    WREG
+        MOV     AL,3
+        MOV     BYTE PTR CCRSH,AL
+        MOV     AL,MDDTAB
+        CALL    MDWORD
+        MOV     DX,8
+        ADD     BX,DX
+        MOV     CX,3
+        CALL    SENDW
+        JMP     WCED
+;
+; CMPDH -- NC if DE <= HL (unsigned), CY if DE > HL
+;
+CMPDH:
+        MOV     AL,BL
+        SUB     AL,DL
+        MOV     AL,BH
+        SBB     AL,DH
+        RET
+;
+; SHRHL -- HL >>= B
+;
+SHRHL:
+        OR      AL,AL
+        MOV     AL,BH
+        RCR     AL,1
+        MOV     BH,AL
+        MOV     AL,BL
+        RCR     AL,1
+        MOV     BL,AL
+        DEC     CH
+        JE      ZZ0058
+        JMP     SHRHL
+ZZ0058:
+        RET
+;
+; AMOVE -- CP = HL, DE. CMDXY -- command BC with X = HL, Y = DE.
+; SETCL1 -- CL1 = HL. SETCLA -- CL1 = color A in both pixels.
+; All preserve BC, DE, HL.
+;
+AMOVE:
+        PUSH    CX
+        MOV     CX,OPAMOV
+        CALL    CMDXY
+        POP     CX
+        RET
+CMDXY:
+        PUSH    BX
+        MOV     BH,CH
+        MOV     BL,CL
+        CALL    PUTW
+        POP     BX
+        CALL    PUTW
+        XCHG    BX,DX
+        CALL    PUTW
+        XCHG    BX,DX
+        RET
+SETCLA:
+        PUSH    BX
+        MOV     BH,AL
+        MOV     BL,AL
+        CALL    SETCL1
+        POP     BX
+        RET
+SETCL1:
+        PUSH    BX
+        MOV     BX,OPWPR+1  ;WPR CL1
+        CALL    PUTW
+        POP     BX
+        JMP     PUTW
+;
+; ======== P: peek and poke ========
+;
+PEEK:
+        CALL    ACRGO
+        CALL    PMSG
+        DB      'R rr  read register     W rr vvvv  write it    S  status',CR,LF
+        DB      'F vvvv ..  write FIFO   G [n]  read FIFO words A  abort',CR,LF
+        DB      'M vv  write MODE        D aa  palette entry    O  overlay colors',CR,LF
+        DB      'Q  back (all numbers hex)',CR,LF,'$'
+PEEKL:
+        CALL    PMSG
+        DB      'peek> $'
+        CALL    GETLN
+        CALL    SKIPSP
+        OR      AL,AL
+        JNE     ZZ0059
+        RET
+ZZ0059:
+        INC     BX
+        CMP     AL,'Q'
+        JNE     ZZ0060
+        RET
+ZZ0060:
+        CMP     AL,'R'
+        JNE     ZZ0061
+        JMP     PKR
+ZZ0061:
+        CMP     AL,'W'
+        JNE     ZZ0062
+        JMP     PKW
+ZZ0062:
+        CMP     AL,'S'
+        JNE     ZZ0063
+        JMP     PKS
+ZZ0063:
+        CMP     AL,'F'
+        JNE     ZZ0064
+        JMP     PKF
+ZZ0064:
+        CMP     AL,'G'
+        JNE     ZZ0065
+        JMP     PKG
+ZZ0065:
+        CMP     AL,'A'
+        JNE     ZZ0066
+        JMP     PKA
+ZZ0066:
+        CMP     AL,'M'
+        JNE     ZZ0067
+        JMP     PKM
+ZZ0067:
+        CMP     AL,'D'
+        JNE     ZZ0068
+        JMP     PKD
+ZZ0068:
+        CMP     AL,'O'
+        JNE     ZZ0069
+        JMP     PKO
+ZZ0069:
+PKBAD:
+        CALL    PMSG
+        DB      '?',CR,LF,'$'
+        JMP     PEEKL
+;
+PKR:
+        CALL    PARHEX  ;R rr
+        JAE     ZZ0070
+        JMP     PKBAD
+ZZ0070:
+        MOV     CH,DL
+        CALL    RREG
+        MOV     AL,'r'
+        CALL    PCHR
+        MOV     AL,CH
+        CALL    PHEX2
+        CALL    PMSG
+        DB      ' = $'
+        CALL    PHEX4
+        CALL    CRLF
+        JMP     PEEKL
+PKW:
+        CALL    PARHEX  ;W rr vvvv
+        JAE     ZZ0071
+        JMP     PKBAD
+ZZ0071:
+        MOV     CH,DL
+        CALL    PARHEX
+        JAE     ZZ0072
+        JMP     PKBAD
+ZZ0072:
+        XCHG    BX,DX
+        CALL    WREG
+        JMP     PEEKL
+PKS:
+        IN      AL,ACRSR  ;S
+        LAHF
+        PUSH    AX
+        CALL    PMSG
+        DB      'SR = $'
+        POP     AX
+        SAHF
+        CALL    PHEX2
+        MOV     BX,OFFSET SRNAME
+        MOV     CH,8
+PKSL:
+        ROL     AL,1  ;bit 7 first
+        JB      ZZ0073
+        JMP     PKSN
+ZZ0073:
+        LAHF
+        PUSH    AX
+        CALL    PSPC
+        PUSH    BX
+        MOV     DL,BYTE PTR [BX]
+        INC     BX
+        MOV     DH,BYTE PTR [BX]
+        CALL    PSTR
+        POP     BX
+        POP     AX
+        SAHF
+PKSN:
+        INC     BX
+        INC     BX
+        DEC     CH
+        JE      ZZ0074
+        JMP     PKSL
+ZZ0074:
+        CALL    CRLF
+        JMP     PEEKL
+PKF:
+        CALL    PARHEX  ;F vvvv ...
+        JAE     ZZ0075
+        JMP     PEEKL
+ZZ0075:
+        PUSH    BX
+        XCHG    BX,DX
+        CALL    PUTW
+        POP     BX
+        JMP     PKF
+PKG:
+        CALL    PARHEX  ;G [n]
+        JB      ZZ0076
+        JMP     PKG1
+ZZ0076:
+        MOV     DX,1
+PKG1:
+        MOV     AL,DH
+        OR      AL,DL
+        JNE     ZZ0077
+        JMP     PKGX
+ZZ0077:
+        IN      AL,ACRSR
+        AND     AL,SRRFR
+        JNE     ZZ0078
+        JMP     PKGE
+ZZ0078:
+        CALL    GETW
+        CALL    PHEX4
+        CALL    PSPC
+        DEC     DX
+        JMP     PKG1
+PKGE:
+        CALL    PMSG
+        DB      '(read FIFO empty)$'
+PKGX:
+        CALL    CRLF
+        JMP     PEEKL
+PKA:
+        CALL    ABORT  ;A
+        JMP     PEEKL
+PKM:
+        CALL    PARHEX  ;M vv
+        JAE     ZZ0079
+        JMP     PKBAD
+ZZ0079:
+        MOV     AL,DL
+        CALL    SETMODE
+        CALL    PMSG
+        DB      'MODE = $'
+        MOV     AL,BYTE PTR MODESH
+        CALL    PHEX2
+        CALL    PMSG
+        DB      ' (AMODE is never set)',CR,LF,'$'
+        JMP     PEEKL
+PKD:
+        CALL    PARHEX  ;D aa
+        JAE     ZZ0080
+        JMP     PKBAD
+ZZ0080:
+        MOV     AL,DL
+        OUT     DACADR,AL
+        CALL    PMSG
+        DB      'RGB $'
+        IN      AL,DACPAL
+        CALL    PHEX2
+        CALL    PSPC
+        IN      AL,DACPAL
+        CALL    PHEX2
+        CALL    PSPC
+        IN      AL,DACPAL
+        CALL    PHEX2
+        CALL    CRLF
+        JMP     PEEKL
+PKO:
+        MOV     AL,1  ;O
+        OUT     DACADR,AL
+        MOV     CH,3
+PKOL:
+        CALL    PMSG
+        DB      'RGB $'
+        IN      AL,DACOVL
+        CALL    PHEX2
+        CALL    PSPC
+        IN      AL,DACOVL
+        CALL    PHEX2
+        CALL    PSPC
+        IN      AL,DACOVL
+        CALL    PHEX2
+        CALL    CRLF
+        DEC     CH
+        JE      ZZ0081
+        JMP     PKOL
+ZZ0081:
+        JMP     PEEKL
+;
+;
+; ---- data ----
+;
+;
+
+        DSEG
+STAGES  DW      SDAC,SMODE,SACR,SFIFO,SCLK,SFRAME,SOVL
+SRNAME  DW      SCER,SARD,SCED,SLPD,SRFF,SRFR,SWFR,SWFE
+SCER    DB      'CER$'
+SARD    DB      'ARD$'
+SCED    DB      'CED$'
+SLPD    DB      'LPD$'
+SRFF    DB      'RFF$'
+SRFR    DB      'RFR$'
+SWFR    DB      'WFR$'
+SWFE    DB      'WFE$'
+KWTAB   DB      'ALL',0,7FH
+        DB      'DAC',0,01H
+        DB      'MODE',0,02H
+        DB      'ACRTC',0,04H
+        DB      'FIFO',0,08H
+        DB      'CLOCK',0,10H
+        DB      'FRAME',0,20H
+        DB      'OVL',0,40H
+        DB      0
+KFULL   DB      'FULL',0
+KGO     DB      'GO',0
+KMHZ    DB      'MHZ',0
+KRES    DB      'RES',0
+RUNSET  DB      0  ;the stages asked for
+GOFLG   DB      0  ;GO: run on past a failed ACRTC/FIFO
+OLDSP   DW      0
+BARW    DW      0
+STEPW   DW      0
+YMID    DW      0
+YTOP    DW      0
+XPOS    DW      0
+        RB      128
+
+STK     RB      256
+STACK   RB      0
+        END

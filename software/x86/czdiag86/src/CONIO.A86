@@ -1,0 +1,530 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; CONIO.A86 -- czdiag: console output and input through the BDOS
+;
+; Every routine here preserves BC, DE and HL unless it says otherwise
+; (the BDOS itself clobbers them all).
+;
+        INCLUDE CZDIAG.INC
+        PUBLIC  BDOS86,CHKBRK,CRLF,GETKEY,GETLN,PARHEX,PARKHZ,PCHR,PDEC,PHEX1,PHEX2,PHEX4,PMSG,PSPC,PSTR,SKIPSP,UCASE
+        DSEG
+        CSEG
+;
+;
+; PCHR -- print the character in A (A preserved)
+;
+; BDOS86 -- the BDOS (INT 224), which returns with its own ES and may
+; clobber SI, DI and BP; the 8080 code's registers it clobbers all anyway.
+;
+BDOS86: PUSH    ES
+        PUSH    SI
+        PUSH    DI
+        PUSH    BP
+        INT     224
+        POP     BP
+        POP     DI
+        POP     SI
+        POP     ES
+        RET
+;
+PCHR:
+        LAHF
+        PUSH    AX
+        PUSH    CX
+        PUSH    DX
+        PUSH    BX
+        MOV     DL,AL
+        MOV     CL,2
+        CALL    BDOS86
+        POP     BX
+        POP     DX
+        POP     CX
+        POP     AX
+        SAHF
+        RET
+;
+; PSTR -- print the $-terminated string at DE
+;
+PSTR:
+        PUSH    DX
+PSTRL:
+        XCHG    BX,DX
+        MOV     AL,[BX]
+        XCHG    BX,DX
+        CMP     AL,'$'
+        JNE     ZZ0082
+        JMP     PSTRX
+ZZ0082:
+        CALL    PCHR
+        INC     DX
+        JMP     PSTRL
+PSTRX:
+        POP     DX
+        RET
+;
+; PMSG -- print the $-terminated string that follows the CALL, and
+; return past it:   CALL PMSG / DB "text$"
+;
+PMSG:
+        MOV     BP,SP  ;HL = the string, the caller's HL saved
+        XCHG    BX,[BP]
+        LAHF
+        PUSH    AX
+PMSGL:
+        MOV     AL,CS:[BX]    ;the string is in the code segment
+        INC     BX
+        CMP     AL,'$'
+        JNE     ZZ0083
+        JMP     PMSGX
+ZZ0083:
+        CALL    PCHR
+        JMP     PMSGL
+PMSGX:
+        POP     AX
+        SAHF
+        MOV     BP,SP  ;return address past the string
+        XCHG    BX,[BP]
+        RET
+;
+CRLF:
+        LAHF
+        PUSH    AX
+        MOV     AL,CR
+        CALL    PCHR
+        MOV     AL,LF
+        CALL    PCHR
+        POP     AX
+        SAHF
+        RET
+;
+PSPC:
+        LAHF
+        PUSH    AX
+        MOV     AL,' '
+        CALL    PCHR
+        POP     AX
+        SAHF
+        RET
+;
+; PHEX1 -- the low nibble of A as a hex digit
+; PHEX2 -- A as two hex digits
+; PHEX4 -- HL as four hex digits
+;
+PHEX4:
+        LAHF
+        PUSH    AX
+        MOV     AL,BH
+        CALL    PHEX2
+        MOV     AL,BL
+        CALL    PHEX2
+        POP     AX
+        SAHF
+        RET
+PHEX2:
+        LAHF
+        PUSH    AX
+        ROR     AL,1
+        ROR     AL,1
+        ROR     AL,1
+        ROR     AL,1
+        CALL    PHEX1
+        POP     AX
+        SAHF
+PHEX1:
+        LAHF
+        PUSH    AX
+        AND     AL,0FH
+        ADD     AL,'0'
+        CMP     AL,'9'+1
+        JAE     ZZ0084
+        JMP     PHEX1X
+ZZ0084:
+        ADD     AL,'A'-'9'-1
+PHEX1X:
+        CALL    PCHR
+        POP     AX
+        SAHF
+        RET
+;
+; PDEC -- HL as an unsigned decimal number, no leading zeros
+;
+PDEC:
+        LAHF
+        PUSH    AX
+        PUSH    CX
+        PUSH    DX
+        PUSH    BX
+        MOV     CH,0  ;digits pushed
+PDECL:
+        CALL    DIV10  ;HL = HL / 10, A = remainder
+        LAHF
+        PUSH    AX
+        INC     CH
+        MOV     AL,BH
+        OR      AL,BL
+        JE      ZZ0085
+        JMP     PDECL
+ZZ0085:
+PDECO:
+        POP     AX
+        SAHF
+        ADD     AL,'0'
+        CALL    PCHR
+        DEC     CH
+        JE      ZZ0086
+        JMP     PDECO
+ZZ0086:
+        POP     BX
+        POP     DX
+        POP     CX
+        POP     AX
+        SAHF
+        RET
+;
+; DIV10 -- HL = HL / 10, A = HL mod 10. Clobbers C, DE.
+;
+DIV10:
+        XCHG    BX,DX  ;DE = dividend
+        MOV     BX,0  ;HL = remainder
+        MOV     CL,16
+DIV10L:
+        XCHG    BX,DX  ;shift DE left into HL
+        ADD     BX,BX
+        XCHG    BX,DX
+        MOV     AL,BL
+        RCL     AL,1
+        MOV     BL,AL
+        MOV     AL,BH
+        RCL     AL,1
+        MOV     BH,AL
+        MOV     AL,BL  ;remainder >= 10?
+        SUB     AL,10
+        MOV     AL,BH
+        SBB     AL,0
+        JAE     ZZ0087
+        JMP     DIV10N
+ZZ0087:
+        MOV     BH,AL
+        MOV     AL,BL
+        SUB     AL,10
+        MOV     BL,AL
+        INC     DX  ;quotient bit
+DIV10N:
+        DEC     CL
+        JE      ZZ0088
+        JMP     DIV10L
+ZZ0088:
+        MOV     AL,BL
+        XCHG    BX,DX
+        RET
+;
+; GETKEY -- wait for a key (BDOS 1, which echoes it): A = the key,
+; uppercased. Function 1 rather than 6, so a key typed ahead in the
+; console buffer is seen too.
+;
+GETKEY:
+        PUSH    CX
+        PUSH    DX
+        PUSH    BX
+        MOV     CL,1
+        CALL    BDOS86
+        POP     BX
+        POP     DX
+        POP     CX
+UCASE:
+        CMP     AL,'a'
+        JAE     ZZ0089
+        RET
+ZZ0089:
+        CMP     AL,'z'+1
+        JB      ZZ0090
+        RET
+ZZ0090:
+        SUB     AL,20H
+        RET
+;
+; CHKBRK -- has the operator asked to stop a long test? CY if KESC or
+; ^C has been typed, NC otherwise (any other key is thrown away).
+;
+CHKBRK:
+        PUSH    CX
+        PUSH    DX
+        PUSH    BX
+        MOV     CL,11  ;console status
+        CALL    BDOS86
+        OR      AL,AL
+        JNE     ZZ0091
+        JMP     CHKBN
+ZZ0091:
+        MOV     CL,1
+        CALL    BDOS86
+        CMP     AL,KESC
+        JNE     ZZ0092
+        JMP     CHKBY
+ZZ0092:
+        CMP     AL,CTLC
+        JNE     ZZ0093
+        JMP     CHKBY
+ZZ0093:
+CHKBN:
+        OR      AL,AL  ;NC
+        JMP     CHKBX
+CHKBY:
+        STC
+CHKBX:
+        POP     BX
+        POP     DX
+        POP     CX
+        RET
+;
+; GETLN -- read a line (BDOS 10): HL = the text, uppercased and ended
+; with a 0. Clobbers A, BC, DE.
+;
+GETLN:
+        MOV     DX,OFFSET LNBUF
+        MOV     CL,10
+        CALL    BDOS86
+        CALL    CRLF
+        MOV     BX,OFFSET LNBUF+1
+        MOV     CL,BYTE PTR [BX]  ;the length
+        INC     BX
+        PUSH    BX
+GETLNL:
+        MOV     AL,CL
+        OR      AL,AL
+        JNE     ZZ0094
+        JMP     GETLNX
+ZZ0094:
+        MOV     AL,BYTE PTR [BX]
+        CALL    UCASE
+        MOV     BYTE PTR [BX],AL
+        INC     BX
+        DEC     CL
+        JMP     GETLNL
+GETLNX:
+        MOV     BYTE PTR [BX],0
+        POP     BX
+        RET
+;
+; SKIPSP -- step HL over blanks and commas: A = the next character
+;
+SKIPSP:
+        MOV     AL,BYTE PTR [BX]
+        CMP     AL,' '
+        JNE     ZZ0095
+        JMP     SKIPS1
+ZZ0095:
+        CMP     AL,','
+        JNE     ZZ0096
+        JMP     SKIPS1
+ZZ0096:
+        CMP     AL,09H
+        JE      ZZ0097
+        RET
+ZZ0097:
+SKIPS1:
+        INC     BX
+        JMP     SKIPSP
+;
+; PARHEX -- parse a hex number at HL (after blanks): DE = its value,
+; HL past it, NC; CY if there is no hex digit there. Clobbers A.
+;
+PARHEX:
+        CALL    SKIPSP
+        MOV     DX,0
+        CALL    HEXDIG
+        JAE     ZZ0098
+        RET
+ZZ0098:
+PARHL:
+        PUSH    BX  ;DE = DE * 16 + A
+        XCHG    BX,DX
+        ADD     BX,BX
+        ADD     BX,BX
+        ADD     BX,BX
+        ADD     BX,BX
+        ADD     AL,BL
+        MOV     BL,AL
+        XCHG    BX,DX
+        POP     BX
+        INC     BX
+        CALL    HEXDIG
+        JB      ZZ0099
+        JMP     PARHL
+ZZ0099:
+        OR      AL,AL
+        RET
+;
+; HEXDIG -- (HL) as a hex digit: A = its value, NC; or CY
+;
+HEXDIG:
+        MOV     AL,BYTE PTR [BX]
+        SUB     AL,'0'
+        JAE     ZZ0100
+        RET
+ZZ0100:
+        CMP     AL,10
+        CMC
+        JB      ZZ0101
+        RET
+ZZ0101:
+        SUB     AL,'A'-'0'
+        JAE     ZZ0102
+        RET
+ZZ0102:
+        CMP     AL,6
+        CMC
+        JAE     ZZ0103
+        RET
+ZZ0103:
+        ADD     AL,10
+        RET
+;
+; PARKHZ -- parse a clock in MHz at HL, as n or n.ddd (at most three
+; decimals): DE = the clock in kHz, HL past it, NC; CY if there is no
+; number there or it is over 65.535 MHz. Clobbers A, BC.
+;
+PARKHZ:
+        CALL    SKIPSP
+        MOV     DX,0  ;DE = the whole MHz
+        MOV     AL,BYTE PTR [BX]
+        SUB     AL,'0'
+        JAE     ZZ0104
+        RET
+ZZ0104:
+        CMP     AL,10
+        CMC
+        JAE     ZZ0105
+        RET
+ZZ0105:
+PARKL:
+        MOV     AL,BYTE PTR [BX]  ;whole part
+        SUB     AL,'0'
+        JAE     ZZ0106
+        JMP     PARKF
+ZZ0106:
+        CMP     AL,10
+        JB      ZZ0107
+        JMP     PARKF
+ZZ0107:
+        PUSH    BX
+        MOV     BH,DH  ;DE = DE * 10 + A
+        MOV     BL,DL
+        ADD     BX,BX
+        ADD     BX,BX
+        ADD     BX,DX
+        ADD     BX,BX
+        MOV     DL,AL
+        MOV     DH,0
+        ADD     BX,DX
+        XCHG    BX,DX
+        POP     BX
+        MOV     AL,DH  ;keep it below 66 MHz
+        OR      AL,AL
+        STC
+        JE      ZZ0108
+        RET
+ZZ0108:
+        MOV     AL,DL
+        CMP     AL,66
+        CMC
+        JAE     ZZ0109
+        RET
+ZZ0109:
+        INC     BX
+        JMP     PARKL
+PARKF:
+        PUSH    BX  ;DE = MHz * 1000
+        MOV     BH,DH
+        MOV     BL,DL
+        ADD     BX,BX  ;*2
+        ADD     BX,BX  ;*4
+        ADD     BX,DX  ;*5
+        MOV     CH,BH
+        MOV     CL,BL
+        ADD     BX,BX  ;*10
+        ADD     BX,BX  ;*20
+        ADD     BX,CX  ;*25
+        ADD     BX,BX  ;*50
+        ADD     BX,BX  ;*100
+        MOV     CH,BH
+        MOV     CL,BL
+        ADD     BX,BX  ;*200
+        ADD     BX,BX  ;*400
+        ADD     BX,CX  ;*500
+        ADD     BX,BX  ;*1000
+        XCHG    BX,DX
+        POP     BX
+        MOV     AL,BYTE PTR [BX]
+        CMP     AL,'.'
+        JE      ZZ0110
+        JMP     PARKOK
+ZZ0110:
+        INC     BX
+        MOV     CX,100  ;the decimals: 100, 10, 1 kHz
+PARKD:
+        MOV     AL,BYTE PTR [BX]
+        SUB     AL,'0'
+        JAE     ZZ0111
+        JMP     PARKOK
+ZZ0111:
+        CMP     AL,10
+        JB      ZZ0112
+        JMP     PARKOK
+ZZ0112:
+        INC     BX
+        PUSH    BX  ;DE += A * BC
+        MOV     BH,DH
+        MOV     BL,DL
+PARKM:
+        OR      AL,AL
+        JNE     ZZ0113
+        JMP     PARKM2
+ZZ0113:
+        ADD     BX,CX
+        JAE     ZZ0114
+        JMP     PARKOV
+ZZ0114:
+        DEC     AL
+        JMP     PARKM
+PARKM2:
+        XCHG    BX,DX
+        POP     BX
+        MOV     AL,CL  ;next place down
+        CMP     AL,100
+        MOV     CL,10
+        JNE     ZZ0115
+        JMP     PARKD
+ZZ0115:
+        CMP     AL,10
+        MOV     CL,1
+        JNE     ZZ0116
+        JMP     PARKD
+ZZ0116:
+PARKSK:
+        MOV     AL,BYTE PTR [BX]  ;more than three decimals: skip them
+        SUB     AL,'0'
+        JAE     ZZ0117
+        JMP     PARKOK
+ZZ0117:
+        CMP     AL,10
+        JB      ZZ0118
+        JMP     PARKOK
+ZZ0118:
+        INC     BX
+        JMP     PARKSK
+PARKOV:
+        POP     BX
+        STC
+        RET
+PARKOK:
+        OR      AL,AL
+        RET
+;
+
+        DSEG
+LNBUF   DB      40,0
+        RB      41
+
+        END

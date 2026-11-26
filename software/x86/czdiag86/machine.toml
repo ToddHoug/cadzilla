@@ -1,0 +1,12 @@
+# software/x86/czdiag86's own straps on top of tools/pascal100/pristine/cadzilla86.toml.
+# tools/pascal100/scripts/sync_pristine.sh puts this into work/cadzilla86.toml, whose
+# base is a copy of pristine's machine (a [[board]] block for the same id changes
+# pristine's). Only [[board]] tables may appear here.
+#
+# The monitor resolution: 640x480, 800x600 or 1024x768 --
+# if the program programs the ACRTC, its timing must agree with it.
+# pristine has host_bus = "16" (word OUT DX,AX to the ACRTC at 72H); set
+# host_bus = "8" here for byte transfers.
+[[board]]
+id   = "cad0"
+mode = "1024x768"

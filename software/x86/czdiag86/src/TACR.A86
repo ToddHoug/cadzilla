@@ -1,0 +1,848 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; TACR.A86 -- czdiag stages ACRTC and FIFO: the HD63484's host interface
+;
+; ACRTC: AR and the control registers, read back directly. With the
+; display stopped (STR=0), every bit of the timing and display-control
+; RAM is walked, which also walks D0-D7 of the 8-bit host bus through
+; both halves of each register. Then the real mode is loaded and read
+; back.
+;
+; FIFO: the drawing parameter registers and pattern RAM, written and
+; read through the FIFOs with WPR/RPR and WPTN/RPTN; command end; the
+; FIFO status flags, by filling both FIFOs; and a command error.
+;
+        INCLUDE CZDIAG.INC
+        PUBLIC  ACRGO,ENSURE,NPAT16,PAT16,SACR,SFIFO
+        EXTRN   ABORT:NEAR,CLS:NEAR,CRLF:NEAR,DRAIN:NEAR,GETW:NEAR,LDDPAR:NEAR,LDMODE:NEAR,MDWORD:NEAR,PDEC:NEAR,PHEX2:NEAR,PHEX4:NEAR,PINFO:NEAR,PMSG:NEAR,PSTR:NEAR,PUTW:NEAR,RPR:NEAR,RREG:NEAR,TBEGB:NEAR,TBEGIN:NEAR,TEND:NEAR,TMISM:NEAR,TMSG:NEAR,TSTAT:NEAR,WAITB:NEAR,WCED:NEAR,WCEDS:NEAR,WPR:NEAR,WREG:NEAR,WRTAB:NEAR
+        DSEG
+        EXTRN   CCRSH:BYTE
+        EXTRN   LSR:BYTE
+        EXTRN   MODELD:BYTE
+        EXTRN   RPOST:BYTE
+        EXTRN   RPRE:BYTE
+        EXTRN   TAT:BYTE
+        EXTRN   TATW:BYTE
+        EXTRN   TEXP:BYTE
+        EXTRN   TGOT:BYTE
+        EXTRN   TOFLG:BYTE
+        CSEG
+;
+;
+NPAT16  EQU     36  ;walking 1s, walking 0s, 0, FFFF, 5555, AAAA
+;
+; ACRGO -- before the first ACRTC access: the warning, then the status
+; register as found
+;
+ACRGO:
+        MOV     AL,BYTE PTR WARNED
+        OR      AL,AL
+        JE      ZZ0162
+        RET
+ZZ0162:
+        INC     AL
+        MOV     BYTE PTR WARNED,AL
+        CALL    PMSG
+        DB      'INFO first ACRTC access. If the machine hangs here, the ACRTC',CR,LF
+        DB      'INFO never answered (~DTACK holds S-100 RDY): no 2CLK -- check',CR,LF
+        DB      'INFO Y1, U48 (2CLK), U45 (CS, RDY) and SW1 (base address)',CR,LF,'$'
+        IN      AL,ACRSR
+        CMP     AL,0FFH  ;every flag at once can't be: nobody drove
+        JNE     ZZ0163  ;  the bus
+        JMP     ACRFLT
+ZZ0163:
+        LAHF
+        PUSH    AX
+        CALL    PMSG
+        DB      'INFO it answered: 2CLK is running, and so is Y1. SR = $'
+        POP     AX
+        SAHF
+        CALL    PHEX2
+        JMP     CRLF
+ACRFLT:
+        CALL    PINFO
+        DB      'SR reads FF: the bus floats -- no ACRTC at this base? (SW1)$'
+        RET
+;
+; ENSURE -- the mode loaded, for a stage run on its own
+;
+ENSURE:
+        CALL    ACRGO
+        MOV     AL,BYTE PTR MODELD
+        OR      AL,AL
+        JE      ZZ0164
+        RET
+ZZ0164:
+        CALL    LDMODE
+        JMP     CLS
+;
+; ======== stage ACRTC ========
+;
+SACR:
+        CALL    PMSG
+        DB      '-- ACRTC host interface (the display is stopped for it)',CR,LF,'$'
+        CALL    ACRGO
+        CALL    TIDLE
+        MOV     BX,OFFSET RPRE  ;abort; stopped; screens off
+        CALL    WRTAB
+        XOR     AL,AL
+        MOV     BYTE PTR MODELD,AL
+        MOV     DX,OFFSET NTIM  ;timing RAM r82-r9C
+        MOV     BX,OFFSET TIMREG
+        CALL    TWALK
+        MOV     DX,OFFSET NDSP  ;display-control RAM rC0-rEA
+        MOV     BX,OFFSET DSPREG
+        CALL    TWALK
+        CALL    TUNIQ
+        CALL    TAUTO
+        CALL    TCTRL
+        JMP     TMODE
+;
+; TIDLE -- abort, then the SR must be 23H (LPD aside: the board has no
+; light pen, so it is reported apart)
+;
+TIDLE:
+        MOV     DX,OFFSET NIDLE
+        CALL    TBEGB
+        CALL    ABORT
+        CALL    DRAIN
+        IN      AL,ACRSR
+        MOV     CH,AL
+        AND     AL,SRLPD
+        JNE     ZZ0165
+        JMP     TIDLE1
+ZZ0165:
+        CALL    PINFO
+        DB      'LPD is set: is LPSTB (U1) tied inactive?$'
+TIDLE1:
+        MOV     AL,CH
+        AND     AL,0FFH-SRLPD
+        MOV     BL,AL
+        MOV     BH,0
+        MOV     WORD PTR TGOT,BX
+        MOV     BL,SRIDLE
+        MOV     WORD PTR TEXP,BX
+        MOV     BL,0
+        MOV     WORD PTR TAT,BX
+        MOV     AL,2
+        MOV     BYTE PTR TATW,AL
+        MOV     AL,CH
+        AND     AL,0FFH-SRLPD
+        CMP     AL,SRIDLE
+        JE      ZZ0166
+        CALL    TMISM
+ZZ0166:
+        JMP     TEND
+;
+; TWALK -- the test named at DE: every register in the 0FFH-ended list
+; at HL gets each of the NPAT16 patterns, written and read back
+;
+TWALK:
+        CALL    TBEGIN
+        MOV     AL,2
+        MOV     BYTE PTR TATW,AL
+TWALKR:
+        MOV     AL,BYTE PTR [BX]
+        CMP     AL,0FFH
+        JNE     ZZ0167
+        JMP     TEND
+ZZ0167:
+        MOV     CH,AL  ;B = the register
+        PUSH    BX
+        MOV     DX,OFFSET PAT16
+        MOV     CL,NPAT16
+TWALKP:
+        XCHG    BX,DX  ;HL = the pattern
+        MOV     AL,BYTE PTR [BX]
+        INC     BX
+        PUSH    BX
+        MOV     BH,BYTE PTR [BX]
+        MOV     BL,AL
+        MOV     WORD PTR TEXP,BX
+        CALL    WREG
+        CALL    RREG
+        CALL    CHKREG
+        POP     BX
+        INC     BX
+        XCHG    BX,DX
+        DEC     CL
+        JE      ZZ0168
+        JMP     TWALKP
+ZZ0168:
+        POP     BX
+        INC     BX
+        JMP     TWALKR
+;
+; CHKREG -- HL (read) against TEXP, register B. Preserves all.
+;
+CHKREG:
+        LAHF
+        PUSH    AX
+        PUSH    DX
+        PUSH    BX
+        MOV     WORD PTR TGOT,BX
+        XCHG    BX,DX
+        MOV     BX,WORD PTR TEXP
+        MOV     AL,BL
+        CMP     AL,DL
+        JE      ZZ0169
+        JMP     CHKRE
+ZZ0169:
+        MOV     AL,BH
+        CMP     AL,DH
+        JNE     ZZ0170
+        JMP     CHKRX
+ZZ0170:
+CHKRE:
+        MOV     BL,CH
+        MOV     BH,0
+        MOV     WORD PTR TAT,BX
+        CALL    TMISM
+CHKRX:
+        POP     BX
+        POP     DX
+        POP     AX
+        SAHF
+        RET
+;
+; TUNIQ -- a different value in every register first, then all read:
+; a register that answers for another (an AR decode fault) shows here
+;
+TUNIQ:
+        MOV     DX,OFFSET NUNIQ
+        CALL    TBEGIN
+        MOV     AL,2
+        MOV     BYTE PTR TATW,AL
+        MOV     BX,OFFSET TIMREG
+        CALL    UNIQW
+        MOV     BX,OFFSET DSPREG
+        CALL    UNIQW
+        MOV     BX,OFFSET TIMREG
+        CALL    UNIQR
+        MOV     BX,OFFSET DSPREG
+        CALL    UNIQR
+        JMP     TEND
+;
+UNIQW:
+        MOV     AL,BYTE PTR [BX]
+        CMP     AL,0FFH
+        JNE     ZZ0171
+        RET
+ZZ0171:
+        MOV     CH,AL
+        PUSH    BX
+        CALL    UNIQV
+        CALL    WREG
+        POP     BX
+        INC     BX
+        JMP     UNIQW
+UNIQR:
+        MOV     AL,BYTE PTR [BX]
+        CMP     AL,0FFH
+        JNE     ZZ0172
+        RET
+ZZ0172:
+        MOV     CH,AL
+        PUSH    BX
+        CALL    UNIQV
+        MOV     WORD PTR TEXP,BX
+        CALL    RREG
+        CALL    CHKREG
+        POP     BX
+        INC     BX
+        JMP     UNIQR
+;
+UNIQV:
+        MOV     BH,CH  ;HL = register B's own value: B, NOT B
+        MOV     AL,CH
+        NOT     AL
+        MOV     BL,AL
+        RET
+;
+; TAUTO -- AR steps by itself through r80-rFF, on writes and reads,
+; and stays put below r80
+;
+TAUTO:  MOV     DX,OFFSET NAUTO
+        CALL    TBEGIN
+        MOV     AL,2
+        MOV     BYTE PTR TATW,AL
+        MOV     AL,82H          ;two words from r82, one AR write
+        OUT     ACRSR,AL
+        MOV     DX,ACRDAT
+        MOV     AX,1234H
+        OUT     DX,AX
+        MOV     AX,5678H
+        OUT     DX,AX
+        MOV     CH,82H
+        MOV     BX,1234H
+        MOV     WORD PTR TEXP,BX
+        CALL    RREG
+        CALL    CHKREG
+        MOV     CH,84H
+        MOV     BX,5678H
+        MOV     WORD PTR TEXP,BX
+        CALL    RREG
+        CALL    CHKREG
+        MOV     CH,88H          ;and two read back from r88 the same way
+        MOV     BX,9ABCH
+        CALL    WREG
+        MOV     CH,8AH
+        MOV     BX,0DEF0H
+        CALL    WREG
+        MOV     AL,88H
+        OUT     ACRSR,AL
+        MOV     DX,ACRDAT
+        IN      AX,DX
+        MOV     BX,AX
+        MOV     CH,88H
+        PUSH    BX
+        MOV     BX,9ABCH
+        MOV     WORD PTR TEXP,BX
+        POP     BX
+        CALL    CHKREG
+        MOV     DX,ACRDAT
+        IN      AX,DX
+        MOV     BX,AX
+        MOV     CH,8AH
+        PUSH    BX
+        MOV     BX,0DEF0H
+        MOV     WORD PTR TEXP,BX
+        POP     BX
+        CALL    CHKREG
+        MOV     CH,RDCR         ;r06 twice: no step below r80, so r06 gets both
+        MOV     BX,0000H
+        CALL    WREG
+        MOV     AL,RDCR
+        OUT     ACRSR,AL
+        MOV     DX,ACRDAT
+        MOV     AX,0011H
+        OUT     DX,AX
+        MOV     AX,0022H
+        OUT     DX,AX
+        XOR     AL,AL
+        OUT     ACRSR,AL
+        MOV     BX,0022H
+        MOV     WORD PTR TEXP,BX
+        CALL    RREG
+        CALL    CHKREG
+        JMP     TEND
+;
+; TCTRL -- the low control registers, with only safe values: DCR's
+; ATR byte (free: the board uses no attributes) walked, its screen
+; enables off; CCR's GBM through 0-4, interrupts never enabled (SW1-8
+; may connect them to the bus); OMR's bits 13-0 walked, M/S kept 1,
+; STR kept 0.
+;
+TCTRL:
+        MOV     DX,OFFSET NCTRL
+        CALL    TBEGIN
+        MOV     AL,2
+        MOV     BYTE PTR TATW,AL
+        MOV     CH,RDCR
+        MOV     DX,OFFSET PAT16  ;the patterns' low bytes
+        MOV     CL,NPAT16
+TCTRLD:
+        XCHG    BX,DX
+        MOV     AL,[BX]
+        XCHG    BX,DX
+        MOV     BL,AL
+        MOV     BH,0
+        INC     DX
+        INC     DX
+        CALL    TRW
+        DEC     CL
+        JE      ZZ0173
+        JMP     TCTRLD
+ZZ0173:
+        MOV     BX,0000H
+        CALL    WREG
+        MOV     CH,RCCR
+        MOV     BX,0000H  ;GBM 0..4
+TCTRLC:
+        CALL    TRW
+        INC     BH
+        MOV     AL,BH
+        CMP     AL,5
+        JE      ZZ0174
+        JMP     TCTRLC
+ZZ0174:
+        MOV     BX,CCR8BP
+        CALL    WREG
+        MOV     CH,ROMR
+        MOV     DX,0001H  ;one bit at a time, 0-13
+TCTRLO:
+        MOV     AL,DH
+        OR      AL,80H  ;M/S
+        MOV     BH,AL
+        MOV     BL,DL
+        CALL    TRW
+        XCHG    BX,DX
+        ADD     BX,BX
+        XCHG    BX,DX
+        MOV     AL,DH
+        CMP     AL,40H  ;up to bit 13
+        JE      ZZ0175
+        JMP     TCTRLO
+ZZ0175:
+        MOV     BX,OMRSTP
+        CALL    TRW
+        JMP     TEND
+;
+; TRW -- write HL to register B and read it back. Preserves all.
+;
+TRW:
+        PUSH    BX
+        MOV     WORD PTR TEXP,BX
+        CALL    WREG
+        CALL    RREG
+        CALL    CHKREG
+        POP     BX
+        RET
+;
+; TMODE -- load the mode and read every register back
+;
+TMODE:
+        MOV     DX,OFFSET NMODE
+        CALL    TBEGIN
+        MOV     AL,2
+        MOV     BYTE PTR TATW,AL
+        CALL    LDMODE
+        MOV     AL,MDRTAB
+        CALL    MDWORD
+        CALL    VFTAB
+        MOV     BX,OFFSET RPOST
+        CALL    VFTAB
+        CALL    TEND
+        JMP     CLS
+;
+; VFTAB -- read back each register of the table at HL
+;
+VFTAB:
+        MOV     AL,BYTE PTR [BX]
+        INC     BX
+        CMP     AL,0FFH
+        JNE     ZZ0176
+        RET
+ZZ0176:
+        MOV     CH,AL
+        MOV     DL,BYTE PTR [BX]
+        INC     BX
+        MOV     DH,BYTE PTR [BX]
+        INC     BX
+        XCHG    BX,DX
+        MOV     WORD PTR TEXP,BX
+        CALL    RREG
+        CALL    CHKREG
+        XCHG    BX,DX
+        JMP     VFTAB
+;
+; ======== stage FIFO ========
+;
+SFIFO:
+        CALL    PMSG
+        DB      '-- ACRTC FIFOs and command interface',CR,LF,'$'
+        CALL    ENSURE
+        CALL    TIDLE
+        CALL    TPREG
+        CALL    TPRAM
+        CALL    TCMD
+        CALL    TFILL
+        CALL    TCER
+        CALL    ABORT  ;the drawing parameters as LDMODE left them
+        JMP     LDDPAR
+;
+; TPREG -- Pr00-Pr0D (colors, edge, mask, pattern control, area, RWP),
+; all patterns, WPR then RPR. Every bit reads back as written: the
+; manual's Figure 5.25 marks some of Pr06, Pr0C and Pr0D "always 0", but
+; the real chip returns them (found on real boards, 10/26/26).
+;
+TPREG:
+        MOV     DX,OFFSET NPREG
+        CALL    TBEGIN
+        MOV     AL,2
+        MOV     BYTE PTR TATW,AL
+        MOV     CH,0  ;B = the parameter register
+TPREGR:
+        MOV     DX,OFFSET PAT16
+        MOV     CL,NPAT16
+TPREGP:
+        XCHG    BX,DX
+        MOV     AL,BYTE PTR [BX]
+        INC     BX
+        PUSH    BX
+        MOV     BH,BYTE PTR [BX]
+        MOV     BL,AL
+        MOV     AL,CH
+        MOV     WORD PTR TEXP,BX
+        CALL    WPR
+        MOV     AL,CH
+        CALL    RPR
+        CALL    CHKREG
+        POP     BX
+        INC     BX
+        XCHG    BX,DX
+        MOV     AL,BYTE PTR TOFLG  ;a dead FIFO: one timeout is enough
+        OR      AL,AL
+        JE      ZZ0177
+        JMP     TEND
+ZZ0177:
+        DEC     CL
+        JE      ZZ0178
+        JMP     TPREGP
+ZZ0178:
+        INC     CH
+        MOV     AL,CH
+        CMP     AL,0EH
+        JE      ZZ0179
+        JMP     TPREGR
+ZZ0179:
+        JMP     TEND
+;
+; TPRAM -- the 16-word pattern RAM: walking 1s, walking 0s, and a
+; value per word, each written with WPTN and read with RPTN
+;
+TPRAM:
+        MOV     DX,OFFSET NPRAM
+        CALL    TBEGIN
+        MOV     AL,2
+        MOV     BYTE PTR TATW,AL
+        MOV     CH,0  ;B = the pass
+TPRAMP:
+        MOV     BX,OPWPTN
+        CALL    PUTW
+        MOV     BX,16  ;(n counts words)
+        CALL    PUTW
+        MOV     CL,0  ;C = the word
+TPRAMW:
+        CALL    PRAMV
+        CALL    PUTW
+        INC     CL
+        MOV     AL,CL
+        CMP     AL,16
+        JE      ZZ0180
+        JMP     TPRAMW
+ZZ0180:
+        CALL    WCEDS
+        MOV     BX,OPRPTN
+        CALL    PUTW
+        MOV     BX,16  ;(n counts words)
+        CALL    PUTW
+        MOV     CL,0
+TPRAMR:
+        CALL    PRAMV
+        MOV     WORD PTR TEXP,BX
+        CALL    GETW
+        PUSH    CX
+        MOV     CH,CL  ;(the word, as the "register")
+        CALL    CHKREG
+        POP     CX
+        INC     CL
+        MOV     AL,CL
+        CMP     AL,16
+        JE      ZZ0181
+        JMP     TPRAMR
+ZZ0181:
+        CALL    WCEDS
+        MOV     AL,BYTE PTR TOFLG
+        OR      AL,AL
+        JE      ZZ0182
+        JMP     TEND
+ZZ0182:
+        INC     CH
+        MOV     AL,CH
+        CMP     AL,3
+        JE      ZZ0183
+        JMP     TPRAMP
+ZZ0183:
+        JMP     TEND
+;
+; PRAMV -- HL = pass B's word C: 1 << C, NOT (1 << C), or C * 1111H
+; XOR 0A5C3H. Preserves BC, DE.
+;
+PRAMV:
+        MOV     AL,CH
+        CMP     AL,2
+        JNE     ZZ0184
+        JMP     PRAMU
+ZZ0184:
+        MOV     BX,1
+        MOV     AL,CL
+PRAML:
+        OR      AL,AL
+        JNE     ZZ0185
+        JMP     PRAMX
+ZZ0185:
+        ADD     BX,BX
+        DEC     AL
+        JMP     PRAML
+PRAMX:
+        MOV     AL,CH
+        OR      AL,AL
+        JNE     ZZ0186
+        RET
+ZZ0186:
+        MOV     AL,BH
+        NOT     AL
+        MOV     BH,AL
+        MOV     AL,BL
+        NOT     AL
+        MOV     BL,AL
+        RET
+PRAMU:
+        MOV     AL,CL
+        ROL     AL,1
+        ROL     AL,1
+        ROL     AL,1
+        ROL     AL,1
+        OR      AL,CL  ;C * 11H
+        MOV     BL,AL
+        MOV     BH,AL
+        MOV     AL,BH
+        XOR     AL,0A5H
+        MOV     BH,AL
+        MOV     AL,BL
+        XOR     AL,0C3H
+        MOV     BL,AL
+        RET
+;
+; TCMD -- a command half sent has not ended (CED clear); sent whole it
+; has; and AMOVE moves CP, read back with RPR CPX/CPY
+;
+TCMD:
+        MOV     DX,OFFSET NCMD
+        CALL    TBEGIN
+        MOV     AL,2
+        MOV     BYTE PTR TATW,AL
+        MOV     BX,OPAMOV
+        CALL    PUTW
+        IN      AL,ACRSR
+        AND     AL,SRCED
+        MOV     DX,OFFSET MCEDH
+        JE      ZZ0187
+        CALL    TMSG
+ZZ0187:
+        MOV     BX,0123H
+        CALL    PUTW
+        MOV     BX,00ABH
+        CALL    PUTW
+        CALL    WCEDS
+        MOV     BX,0123H
+        MOV     DX,00ABH
+        CALL    CHKCP
+        MOV     BX,OPAMOV  ;and a negative one
+        CALL    PUTW
+        MOV     BX,0FFFBH
+        CALL    PUTW
+        MOV     BX,0FFF9H
+        CALL    PUTW
+        CALL    WCEDS
+        MOV     BX,0FFFBH
+        MOV     DX,0FFF9H
+        CALL    CHKCP
+        MOV     BX,OPAMOV  ;CP back home
+        CALL    PUTW
+        MOV     BX,0
+        CALL    PUTW
+        CALL    PUTW
+        CALL    WCEDS
+        JMP     TEND
+;
+; CHKCP -- CP must be HL, DE (RPR Pr12, Pr13)
+;
+CHKCP:
+        PUSH    DX
+        MOV     WORD PTR TEXP,BX
+        MOV     AL,12H
+        CALL    RPR
+        MOV     CH,12H
+        CALL    CHKREG
+        POP     BX
+        MOV     WORD PTR TEXP,BX
+        MOV     AL,13H
+        CALL    RPR
+        MOV     CH,13H
+        JMP     CHKREG
+;
+; TFILL -- the FIFO flags. RPTN of 16 words fills the 8-word read
+; FIFO and stalls with the rest, so RFF and RFR must set. Words then
+; written can't be taken, so the write FIFO fills: WFE and WFR must
+; clear. Reading the 16 words lets it all run: CED and WFE set, RFR
+; clears. The fillers are DOTs, one-word commands (a pixel at CP).
+;
+TFILL:
+        MOV     DX,OFFSET NFILL
+        CALL    TBEGIN
+        MOV     AL,2
+        MOV     BYTE PTR TATW,AL
+        CALL    ABORT
+        MOV     CH,2  ;the pattern RAM: pass 2's words
+        MOV     BX,OPWPTN
+        CALL    PUTW
+        MOV     BX,16  ;(n counts words)
+        CALL    PUTW
+        MOV     CL,0
+TFILLW:
+        CALL    PRAMV
+        CALL    PUTW
+        INC     CL
+        MOV     AL,CL
+        CMP     AL,16
+        JE      ZZ0188
+        JMP     TFILLW
+ZZ0188:
+        CALL    WCEDS
+        MOV     BX,OPRPTN
+        CALL    PUTW
+        MOV     BX,16
+        CALL    PUTW
+        MOV     CH,SRRFF  ;the read FIFO fills
+        MOV     CL,1
+        CALL    WAITB
+        JB      ZZ0189
+        JMP     TFILL1
+ZZ0189:
+        XOR     AL,AL
+        MOV     BYTE PTR TOFLG,AL
+        MOV     DX,OFFSET MRFF
+        CALL    TMSG
+TFILL1:
+        IN      AL,ACRSR
+        AND     AL,SRRFR
+        MOV     DX,OFFSET MRFR
+        JNE     ZZ0190
+        CALL    TMSG
+ZZ0190:
+        MOV     CL,0  ;C = words written before WFR clears
+TFILLF:
+        IN      AL,ACRSR
+        AND     AL,SRWFR
+        JNE     ZZ0191
+        JMP     TFILLX
+ZZ0191:
+        MOV     BX,0CC00H  ;DOT
+        CALL    PUTW
+        INC     CL
+        MOV     AL,CL
+        CMP     AL,24
+        JE      ZZ0192
+        JMP     TFILLF
+ZZ0192:
+        MOV     DX,OFFSET MWFR
+        CALL    TMSG
+        JMP     TFILLR
+TFILLX:
+        IN      AL,ACRSR
+        AND     AL,SRWFE
+        MOV     DX,OFFSET MWFE
+        JE      ZZ0193
+        CALL    TMSG
+ZZ0193:
+        CALL    PMSG
+        DB      'INFO write FIFO full after $'
+        MOV     BL,CL
+        MOV     BH,0
+        CALL    PDEC
+        CALL    PMSG
+        DB      ' words (8 expected, 9 if the ACRTC holds one)',CR,LF,'$'
+TFILLR:
+        MOV     CH,2  ;now read the 16 words
+        MOV     CL,0
+TFILLD:
+        CALL    PRAMV
+        MOV     WORD PTR TEXP,BX
+        CALL    GETW
+        PUSH    CX
+        MOV     CH,CL
+        CALL    CHKREG
+        POP     CX
+        INC     CL
+        MOV     AL,CL
+        CMP     AL,16
+        JE      ZZ0194
+        JMP     TFILLD
+ZZ0194:
+        CALL    WCEDS  ;everything runs: CED, WFE
+        IN      AL,ACRSR
+        AND     AL,SRRFR
+        MOV     DX,OFFSET MRFRC
+        JE      ZZ0195
+        CALL    TMSG
+ZZ0195:
+        JMP     TEND
+;
+; TCER -- an undefined command sets CER; abort clears it
+;
+TCER:
+        MOV     DX,OFFSET NCER
+        CALL    TBEGB
+        MOV     AL,2
+        MOV     BYTE PTR TATW,AL
+        MOV     BX,OPBAD
+        CALL    PUTW
+        MOV     CH,SRCER
+        MOV     CL,1
+        CALL    WAITB
+        JB      ZZ0196
+        JMP     TCER1
+ZZ0196:
+        XOR     AL,AL
+        MOV     BYTE PTR TOFLG,AL
+        MOV     DX,OFFSET MCER
+        CALL    TMSG
+TCER1:
+        CALL    ABORT
+        IN      AL,ACRSR
+        AND     AL,0FFH-SRLPD
+        MOV     BL,AL
+        MOV     BH,0
+        MOV     WORD PTR TGOT,BX
+        MOV     BL,SRIDLE
+        MOV     WORD PTR TEXP,BX
+        MOV     BL,0
+        MOV     WORD PTR TAT,BX
+        CMP     AL,SRIDLE
+        JE      ZZ0197
+        CALL    TMISM
+ZZ0197:
+        JMP     TEND
+;
+; ---- data ----
+;
+;
+;
+;
+
+        DSEG
+WARNED  DB      0
+TIMREG  DB      82H,84H,86H,88H,8AH,8CH,8EH,90H,92H,94H,96H,98H,9AH,9CH
+        DB      0FFH  ;(r9E is the ACRTC's own work area)
+DSPREG  DB      0C0H,0C2H,0C4H,0C6H,0C8H,0CAH,0CCH,0CEH
+        DB      0D0H,0D2H,0D4H,0D6H,0D8H,0DAH,0DCH,0DEH
+        DB      0E0H,0E2H,0E4H,0E6H,0E8H,0EAH,0FFH
+PAT16   DW      0001H,0002H,0004H,0008H,0010H,0020H,0040H,0080H
+        DW      0100H,0200H,0400H,0800H,1000H,2000H,4000H,8000H
+        DW      0FFFEH,0FFFDH,0FFFBH,0FFF7H,0FFEFH,0FFDFH,0FFBFH,0FF7FH
+        DW      0FEFFH,0FDFFH,0FBFFH,0F7FFH,0EFFFH,0DFFFH,0BFFFH,7FFFH
+        DW      0000H,0FFFFH,5555H,0AAAAH
+NIDLE   DB      'ACRTC status after abort = 23H$'
+NTIM    DB      'ACRTC timing RAM r82-r9C, all bits$'
+NDSP    DB      'ACRTC display-control RAM rC0-rEA, all bits$'
+NUNIQ   DB      'ACRTC register decode (a value per register)$'
+NAUTO   DB      'ACRTC AR auto-increment (r80 up only)$'
+NCTRL   DB      'ACRTC DCR ATR, CCR GBM, OMR bits$'
+NMODE   DB      'ACRTC mode registers loaded$'
+NPREG   DB      'FIFO WPR/RPR drawing parameters Pr00-Pr0D$'
+NPRAM   DB      'FIFO WPTN/RPTN pattern RAM$'
+NCMD    DB      'FIFO command end, AMOVE and CP$'
+NFILL   DB      'FIFO status flags RFR RFF WFR WFE$'
+NCER    DB      'FIFO undefined command sets CER$'
+MCEDH   DB      'CED set with a command half sent$'
+MRFF    DB      'RFF never set with 16 words queued$'
+MRFR    DB      'RFR clear with the read FIFO full$'
+MWFE    DB      'WFE set with the write FIFO full$'
+MRFRC   DB      'RFR still set after reading everything$'
+MCER    DB      'CER did not set$'
+MWFR    DB      'write FIFO never filled: WFR stayed set with RPTN stalled$'
+
+        END

@@ -14,6 +14,7 @@ software/
   z88dk/   z88dk z80asm            cz88gfx (library)  zhello  z88demo
   zcc/     z88dk zcc (C)           chello  cgfxdemo  cgsxdemo  dxfview
   x86/     DRI RASM86 + LINK86     hello86, demo86,     (8086, CP/M-86)
+                                   autodemo86 czptest86 rockfall86 czdiag86
                                    cz86gfx (library)
 ```
 
@@ -152,6 +153,10 @@ software/x86/<name>/build.sh --verify        # both, and check the .CMDs match
 | `hello86` | A two-module hello program that also reads the ACRTC status: the starting point for x86 projects |
 | `cz86gfx` | The x86 graphics library, czgfx ported to 8086 (host-built `CZ86GFX.L86`, no program; see its README) |
 | `demo86` | Draws with cz86gfx on the 16-bit bus: lines, shapes, text, the overlay, and a pixel read-back |
+| `autodemo86` | autodemo for the 16-bit side (`AUTODM86 [640|800|1024]`): seven free-running screens, any key pauses |
+| `czptest86` | czptest for the 16-bit side (`CZPTST86 [N]`): PAINT seeds, ELPS limits, AREA stops, for the real board |
+| `rockfall86` | rockfall for the 16-bit side (`ROCKFL86`): a vector rock shooter, W A D space P Q |
+| `czdiag86` | czdiag for the 16-bit side (`CZDIAG86`): the board diagnostic over word transfers; links no library |
 
 ## What's in a project
 

@@ -1,0 +1,572 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; TDAC.A86 -- czdiag stage DAC: the Bt453, and the MODE register
+;
+; The Bt453 is reached without the ACRTC, and without S-100 RDY (U45
+; holds RDY only for the ACRTC), so it is tested first: these tests
+; work on a board whose ACRTC or clock is dead. Its MPU port is
+; asynchronous to the video, so passing them says nothing about the
+; pixel clock. Every access selects the chip, which blanks its output
+; for that moment: black specks on the screen while this runs.
+;
+        INCLUDE CZDIAG.INC
+        PUBLIC  PALDEF,SDAC,SMODE
+        EXTRN   CRLF:NEAR,PHEX2:NEAR,PINFO:NEAR,PMSG:NEAR,PSTR:NEAR,SETMODE:NEAR,TBEGB:NEAR,TBEGIN:NEAR,TEND:NEAR,TMISM:NEAR,TMSG:NEAR
+        DSEG
+        EXTRN   CURMD:BYTE
+        EXTRN   TAT:BYTE
+        EXTRN   TATW:BYTE
+        EXTRN   TEXP:BYTE
+        EXTRN   TGOT:BYTE
+        EXTRN   TNOTE:BYTE
+        CSEG
+;
+;
+NPASS8  EQU     22  ;patterns: 20 fixed, 2 by address
+;
+; SDAC -- the DAC stage
+;
+SDAC:
+        CALL    PMSG
+        DB      '-- Bt453 DAC (black specks on the screen are normal)',CR,LF,'$'
+        CALL    TADR
+        CALL    TINC
+        CALL    TPAL
+        CALL    TPHASE
+        CALL    TOVL
+        CALL    TXTALK
+        JMP     PALDEF
+;
+; ---- the address register, through both of its decodes ----
+;
+TADR:
+        MOV     DX,OFFSET NADR
+        CALL    TBEGB
+        MOV     AL,2
+        MOV     BYTE PTR TATW,AL
+        MOV     BX,OFFSET PAT8
+        MOV     CH,20
+TADRL:
+        MOV     CL,BYTE PTR [BX]  ;C = the pattern
+        MOV     AL,CL  ;write at +4, read at +4 and +6
+        OUT     DACADR,AL
+        IN      AL,DACADR
+        MOV     DL,DACADR-CZBASE
+        CALL    CHK8
+        IN      AL,DACAD2
+        MOV     DL,DACAD2-CZBASE
+        CALL    CHK8
+        MOV     AL,CL  ;write at +6, read at +4
+        NOT     AL  ;(the complement, so the value changes)
+        MOV     CL,AL
+        OUT     DACAD2,AL
+        IN      AL,DACADR
+        MOV     DL,DACADR-CZBASE
+        CALL    CHK8
+        INC     BX
+        DEC     CH
+        JE      ZZ0244
+        JMP     TADRL
+ZZ0244:
+        JMP     TEND
+;
+; CHK8 -- read A against expected C; an error at E. Preserves all.
+;
+CHK8:
+        CMP     AL,CL
+        JNE     ZZ0245
+        RET
+ZZ0245:
+        PUSH    BX
+        MOV     BL,AL
+        MOV     BH,0
+        MOV     WORD PTR TGOT,BX
+        MOV     BL,CL
+        MOV     WORD PTR TEXP,BX
+        MOV     BL,DL
+        MOV     WORD PTR TAT,BX
+        POP     BX
+        JMP     TMISM
+;
+; ---- the address steps on after blue, and wraps from 0FFH to 0 ----
+;
+TINC:
+        MOV     DX,OFFSET NINC
+        CALL    TBEGB
+        MOV     AL,10H  ;reading an entry steps it
+        OUT     DACADR,AL
+        IN      AL,DACPAL
+        IN      AL,DACPAL
+        IN      AL,DACPAL
+        IN      AL,DACADR
+        MOV     CL,11H
+        MOV     DX,OFFSET MINCR
+        CALL    CHKM
+        MOV     AL,20H  ;so does writing one
+        OUT     DACADR,AL
+        OUT     DACPAL,AL
+        OUT     DACPAL,AL
+        OUT     DACPAL,AL
+        IN      AL,DACADR
+        MOV     CL,21H
+        MOV     DX,OFFSET MINCW
+        CALL    CHKM
+        MOV     AL,0FFH  ;0FFH, then 0
+        OUT     DACADR,AL
+        MOV     AL,12H
+        OUT     DACPAL,AL
+        OUT     DACPAL,AL
+        OUT     DACPAL,AL
+        MOV     AL,34H
+        OUT     DACPAL,AL
+        OUT     DACPAL,AL
+        OUT     DACPAL,AL
+        IN      AL,DACADR
+        MOV     CL,01H
+        MOV     DX,OFFSET MWRAP
+        CALL    CHKM
+        XOR     AL,AL
+        OUT     DACADR,AL
+        IN      AL,DACPAL
+        MOV     CL,34H
+        MOV     DX,OFFSET MWRAP0
+        CALL    CHKM
+        JMP     TEND
+;
+; CHKM -- A against expected C, or the error message at DE
+;
+CHKM:
+        CMP     AL,CL
+        JNE     ZZ0246
+        RET
+ZZ0246:
+        JMP     TMSG
+;
+; ---- every palette entry and component, 22 patterns ----
+;
+TPAL:
+        MOV     DX,OFFSET NPAL
+        CALL    TBEGB
+        MOV     AL,2
+        MOV     BYTE PTR TATW,AL
+        MOV     BX,OFFSET PCOMP  ;errors name the component
+        MOV     WORD PTR TNOTE,BX
+        MOV     CH,0  ;B = the pass
+TPALP:
+        XOR     AL,AL
+        OUT     DACADR,AL
+        MOV     DH,0  ;D = the entry
+TPW:
+        MOV     DL,0  ;E = the component
+TPWC:
+        CALL    PATV
+        OUT     DACPAL,AL
+        INC     DL
+        MOV     AL,DL
+        CMP     AL,3
+        JE      ZZ0247
+        JMP     TPWC
+ZZ0247:
+        INC     DH
+        JE      ZZ0248
+        JMP     TPW
+ZZ0248:
+        XOR     AL,AL
+        OUT     DACADR,AL
+TPR:
+        MOV     DL,0
+TPRC:
+        CALL    PATV
+        MOV     CL,AL
+        IN      AL,DACPAL
+        CALL    PALCK
+        INC     DL
+        MOV     AL,DL
+        CMP     AL,3
+        JE      ZZ0249
+        JMP     TPRC
+ZZ0249:
+        INC     DH
+        JE      ZZ0250
+        JMP     TPR
+ZZ0250:
+        INC     CH
+        MOV     AL,CH
+        CMP     AL,NPASS8
+        JAE     ZZ0251
+        JMP     TPALP
+ZZ0251:
+        JMP     TEND
+;
+; PALCK -- read A against expected C, at entry D, component E
+;
+PALCK:
+        CMP     AL,CL
+        JNE     ZZ0252
+        RET
+ZZ0252:
+        PUSH    BX
+        MOV     BL,AL
+        MOV     BH,0
+        MOV     WORD PTR TGOT,BX
+        MOV     BL,CL
+        MOV     WORD PTR TEXP,BX
+        MOV     BL,DH
+        MOV     WORD PTR TAT,BX
+        MOV     AL,DL
+        MOV     BYTE PTR COMP,AL
+        POP     BX
+        JMP     TMISM
+;
+PCOMP:
+        MOV     AL,BYTE PTR COMP  ;the note: which component
+        OR      AL,AL
+        MOV     DX,OFFSET MRED
+        JNE     ZZ0253
+        JMP     PSTR
+ZZ0253:
+        DEC     AL
+        MOV     DX,OFFSET MGRN
+        JNE     ZZ0254
+        JMP     PSTR
+ZZ0254:
+        MOV     DX,OFFSET MBLU
+        JMP     PSTR
+;
+; PATV -- A = pass B's value for entry D, component E: one of PAT8,
+; or (passes 20, 21) entry + 85 * component, then its complement.
+; Preserves BC, DE, HL.
+;
+PATV:
+        MOV     AL,CH
+        CMP     AL,20
+        JB      ZZ0255
+        JMP     PATVA
+ZZ0255:
+        PUSH    BX
+        PUSH    DX
+        MOV     BX,OFFSET PAT8
+        MOV     DL,AL
+        MOV     DH,0
+        ADD     BX,DX
+        MOV     AL,BYTE PTR [BX]
+        POP     DX
+        POP     BX
+        RET
+PATVA:
+        PUSH    CX
+        MOV     CL,DL
+        MOV     AL,DH
+PATVL:
+        DEC     CL
+        JNS     ZZ0256
+        JMP     PATVE
+ZZ0256:
+        ADD     AL,85
+        JMP     PATVL
+PATVE:
+        POP     CX
+        LAHF
+        PUSH    AX
+        MOV     AL,CH
+        CMP     AL,21
+        JNE     ZZ0257
+        JMP     PATVN
+ZZ0257:
+        POP     AX
+        SAHF
+        RET
+PATVN:
+        POP     AX
+        SAHF
+        NOT     AL
+        RET
+;
+; ---- writing the address resets the R,G,B phase ----
+;
+TPHASE:
+        MOV     DX,OFFSET NPHASE
+        CALL    TBEGB
+        MOV     AL,40H
+        OUT     DACADR,AL
+        MOV     AL,11H  ;red only
+        OUT     DACPAL,AL
+        MOV     AL,40H  ;again: back to red
+        OUT     DACADR,AL
+        MOV     AL,22H
+        OUT     DACPAL,AL
+        MOV     AL,33H
+        OUT     DACPAL,AL
+        MOV     AL,44H
+        OUT     DACPAL,AL
+        MOV     AL,40H
+        OUT     DACADR,AL
+        MOV     DX,OFFSET MPHASE
+        IN      AL,DACPAL
+        MOV     CL,22H
+        CALL    CHKM
+        IN      AL,DACPAL
+        MOV     CL,33H
+        CALL    CHKM
+        IN      AL,DACPAL
+        MOV     CL,44H
+        CALL    CHKM
+        JMP     TEND
+;
+; ---- overlay colors 1-3 (0 is reserved), 22 patterns ----
+;
+TOVL:
+        MOV     DX,OFFSET NOVL
+        CALL    TBEGB
+        MOV     AL,2
+        MOV     BYTE PTR TATW,AL
+        MOV     BX,OFFSET PCOMP
+        MOV     WORD PTR TNOTE,BX
+        MOV     CH,0
+TOVLP:
+        MOV     AL,1
+        OUT     DACADR,AL
+        MOV     DH,1
+TOW:
+        MOV     DL,0
+TOWC:
+        CALL    PATV
+        OUT     DACOVL,AL
+        INC     DL
+        MOV     AL,DL
+        CMP     AL,3
+        JE      ZZ0258
+        JMP     TOWC
+ZZ0258:
+        INC     DH
+        MOV     AL,DH
+        CMP     AL,4
+        JE      ZZ0259
+        JMP     TOW
+ZZ0259:
+        MOV     AL,1
+        OUT     DACADR,AL
+        MOV     DH,1
+TOR:
+        MOV     DL,0
+TORC:
+        CALL    PATV
+        MOV     CL,AL
+        IN      AL,DACOVL
+        CALL    PALCK
+        INC     DL
+        MOV     AL,DL
+        CMP     AL,3
+        JE      ZZ0260
+        JMP     TORC
+ZZ0260:
+        INC     DH
+        MOV     AL,DH
+        CMP     AL,4
+        JE      ZZ0261
+        JMP     TOR
+ZZ0261:
+        INC     CH
+        MOV     AL,CH
+        CMP     AL,NPASS8
+        JAE     ZZ0262
+        JMP     TOVLP
+ZZ0262:
+        JMP     TEND
+;
+; ---- palette entries 1-3 and overlay colors 1-3 are separate ----
+;
+TXTALK:
+        MOV     DX,OFFSET NXTALK
+        CALL    TBEGB
+        MOV     AL,1  ;palette 1-3: 0A1H..0A9H
+        OUT     DACADR,AL
+        MOV     AL,0A1H
+        MOV     CH,9
+TXP:
+        OUT     DACPAL,AL
+        INC     AL
+        DEC     CH
+        JE      ZZ0263
+        JMP     TXP
+ZZ0263:
+        MOV     AL,1  ;overlay 1-3: 5B1H..5B9H
+        OUT     DACADR,AL
+        MOV     AL,5BH
+        MOV     CH,9
+TXO:
+        OUT     DACOVL,AL
+        INC     AL
+        DEC     CH
+        JE      ZZ0264
+        JMP     TXO
+ZZ0264:
+        MOV     AL,1
+        OUT     DACADR,AL
+        MOV     CL,0A1H
+        MOV     CH,9
+        MOV     DX,OFFSET MXPAL
+TXPR:
+        IN      AL,DACPAL
+        CALL    CHKM
+        INC     CL
+        DEC     CH
+        JE      ZZ0265
+        JMP     TXPR
+ZZ0265:
+        MOV     AL,1
+        OUT     DACADR,AL
+        MOV     CL,5BH
+        MOV     CH,9
+        MOV     DX,OFFSET MXOVL
+TXOR:
+        IN      AL,DACOVL
+        CALL    CHKM
+        INC     CL
+        DEC     CH
+        JE      ZZ0266
+        JMP     TXOR
+ZZ0266:
+        JMP     TEND
+;
+; ---- MODE ----
+;
+; SMODE -- write the mode's MODE value. MODE can't be read back: its
+; bits are checked later, OLSEL by the overlay memory stage, and OLEN
+; and the sync polarities only by eye (V). Base+1 and +3 aren't
+; readable, so what they give is the bus floating -- shown, not judged.
+;
+SMODE:
+        CALL    PMSG
+        DB      '-- MODE register (write only)',CR,LF,'$'
+        MOV     BX,WORD PTR CURMD
+        MOV     AL,BYTE PTR [BX]
+        CALL    SETMODE
+        CALL    PMSG
+        DB      'INFO MODE = $'
+        MOV     BX,WORD PTR CURMD
+        MOV     AL,BYTE PTR [BX]
+        CALL    PHEX2
+        CALL    PMSG
+        DB      ' written (OLSEL is checked by OVL, OLEN and syncs by V)',CR,LF
+        DB      'INFO reads of Base+1 = $'
+        IN      AL,MODEREG
+        CALL    PHEX2
+        CALL    PMSG
+        DB      ', Base+3 = $'
+        IN      AL,NODEC
+        CALL    PHEX2
+        CALL    PMSG
+        DB      ' (no chip drives them: the bus floats)',CR,LF,'$'
+        RET
+;
+; ---- the default palette ----
+;
+; PALDEF -- czgfx's default palette (8 hues x 32 levels, index = hue *
+; 32 + level), overlay color 2 white and 1, 3 black. Clobbers BC, DE,
+; HL.
+;
+PALDEF:
+        XOR     AL,AL
+        OUT     DACADR,AL
+        MOV     BX,OFFSET HUETAB
+        MOV     CL,8  ;hues
+PALH:
+        MOV     DX,OFFSET LEVTAB
+        MOV     CH,32  ;levels
+PALL:
+        XCHG    BX,DX
+        MOV     AL,[BX]
+        XCHG    BX,DX
+        MOV     BYTE PTR LEVEL,AL
+        PUSH    BX
+        CALL    CHAN  ;red
+        CALL    CHAN  ;green
+        CALL    CHAN  ;blue
+        POP     BX
+        INC     DX
+        DEC     CH
+        JE      ZZ0267
+        JMP     PALL
+ZZ0267:
+        INC     BX
+        INC     BX
+        INC     BX
+        DEC     CL
+        JE      ZZ0268
+        JMP     PALH
+ZZ0268:
+        MOV     AL,1  ;overlay colors 1, 2, 3
+        OUT     DACADR,AL
+        XOR     AL,AL
+        OUT     DACOVL,AL
+        OUT     DACOVL,AL
+        OUT     DACOVL,AL
+        MOV     AL,0FFH
+        OUT     DACOVL,AL
+        OUT     DACOVL,AL
+        OUT     DACOVL,AL
+        XOR     AL,AL
+        OUT     DACOVL,AL
+        OUT     DACOVL,AL
+        OUT     DACOVL,AL
+        RET
+;
+CHAN:
+        MOV     AL,BYTE PTR [BX]  ;(HL): 0 off, 1 full, 2 half
+        INC     BX
+        OR      AL,AL
+        JNE     ZZ0269
+        JMP     CHOUT
+ZZ0269:
+        CMP     AL,2
+        MOV     AL,BYTE PTR LEVEL
+        JE      ZZ0270
+        JMP     CHOUT
+ZZ0270:
+        OR      AL,AL
+        RCR     AL,1
+CHOUT:
+        OUT     DACPAL,AL
+        RET
+;
+;
+;
+
+        DSEG
+HUETAB  DB      1,2,0  ;orange
+        DB      0,0,1  ;blue
+        DB      0,1,0  ;green
+        DB      0,1,1  ;cyan
+        DB      1,0,0  ;red
+        DB      1,0,1  ;magenta
+        DB      1,1,0  ;yellow
+        DB      1,1,1  ;white
+LEVTAB  DB      0,8,16,25,33,41,49,58
+        DB      66,74,82,90,99,107,115,123
+        DB      132,140,148,156,165,173,181,189
+        DB      197,206,214,222,230,239,247,255
+LEVEL   DB      0
+COMP    DB      0
+PAT8    DB      01H,02H,04H,08H,10H,20H,40H,80H
+        DB      0FEH,0FDH,0FBH,0F7H,0EFH,0DFH,0BFH,7FH
+        DB      00H,0FFH,55H,0AAH
+NADR    DB      'DAC address register (+4, +6)$'
+NINC    DB      'DAC address increment and wrap$'
+NPAL    DB      'DAC palette RAM (256 x RGB, 22 patterns)$'
+NPHASE  DB      'DAC address write resets RGB phase$'
+NOVL    DB      'DAC overlay colors 1-3$'
+NXTALK  DB      'DAC palette and overlay decode apart$'
+MINCR   DB      'address did not step after reading blue$'
+MINCW   DB      'address did not step after writing blue$'
+MWRAP   DB      'address did not wrap 0FFH -> 00H -> 01H$'
+MWRAP0  DB      'entry 0FFH''s successor is not entry 0$'
+MPHASE  DB      'a new address did not restart at red$'
+MXPAL   DB      'palette 1-3 changed by overlay writes$'
+MXOVL   DB      'overlay 1-3 changed by palette writes$'
+MRED    DB      '(red)$'
+MGRN    DB      '(green)$'
+MBLU    DB      '(blue)$'
+
+        END

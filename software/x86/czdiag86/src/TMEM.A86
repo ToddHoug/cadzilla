@@ -1,0 +1,912 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; TMEM.A86 -- czdiag stages FRAME and OVL: video memory through the ACRTC
+;
+; The host can't reach video memory directly. These tests write it and
+; read it back through the ACRTC's command interface: single words
+; with RWP + WT/RD, bulk with DWT/DRD under program control (DRD never
+; ends by itself, so each read burst ends with an abort). They are
+; destructive, and what they write shows on the screen.
+;
+; The frame buffer is 1M words (20-bit word address) in eight banks,
+; U11-U18, 128K x 16 each: word address bits 2-0 pick the bank (U56),
+; bits 19-3 are the chips' A16-A0. Bank n holds pixels 2n (low byte)
+; and 2n+1 (high byte) of each 16.
+;
+; The overlay, U19 (128K x 16), is reached through the ACRTC's CHR
+; screen (DN 0): its word address is the chip's A15-A0, and MODE OLSEL
+; is A16. Errors give overlay addresses as 5 digits, OLSEL first.
+;
+        INCLUDE CZDIAG.INC
+        PUBLIC  LONGT,SFRAME,SOVL
+        EXTRN   ABORT:NEAR,CHKBRK:NEAR,CLS:NEAR,CRLF:NEAR,DRAIN:NEAR,ENSURE:NEAR,GETW:NEAR,PCHR:NEAR,PDEC:NEAR,PINFO:NEAR,PMSG:NEAR,PUTW:NEAR,SETMODE:NEAR,SETRWP:NEAR,TBEGIN:NEAR,TEND:NEAR,TMISM:NEAR,TMSG:NEAR,WCED:NEAR
+        DSEG
+        EXTRN   MODESH:BYTE
+        EXTRN   PAT16:BYTE
+        EXTRN   TAT:BYTE
+        EXTRN   TATW:BYTE
+        EXTRN   TERRN:BYTE
+        EXTRN   TEXP:BYTE
+        EXTRN   TGOT:BYTE
+        EXTRN   TNOTE:BYTE
+        EXTRN   TOFLG:BYTE
+        CSEG
+;
+;
+NPAT16  EQU     36
+QBLKS   EQU     64  ;quick march: 64 x 256 words at each end
+QOBLKS  EQU     16  ;the overlay's: 16 x 256 per half's end
+MAXERR  EQU     256  ;a march gives up after this many errors
+;
+; ======== stage FRAME ========
+;
+SFRAME:
+        CALL    PMSG
+        DB      '-- frame buffer memory, U11-U18 (destructive)',CR,LF,'$'
+        CALL    ENSURE
+        CALL    ABORT
+        MOV     AL,DNBASE
+        MOV     BYTE PTR MSCR,AL
+        CALL    TFDATA
+        CALL    TFBANK
+        CALL    TFADDR
+        CALL    TFMARCH
+        JMP     CLS
+;
+; MBEGIN -- TBEGIN for these tests: 5-digit addresses, the bank note
+;
+MBEGIN:
+        CALL    TBEGIN
+        MOV     AL,5
+        MOV     BYTE PTR TATW,AL
+        PUSH    BX
+        MOV     BX,OFFSET MNOTE
+        MOV     WORD PTR TNOTE,BX
+        POP     BX
+        RET
+;
+; ---- every data bit of every bank ----
+;
+TFDATA:
+        MOV     DX,OFFSET NFDATA
+        CALL    MBEGIN
+        XOR     AL,AL  ;A = the bank
+TFDB:
+        MOV     BYTE PTR MADDR,AL
+        XOR     AL,AL
+        MOV     BYTE PTR MADDR+1,AL
+        MOV     BYTE PTR MADDR+2,AL
+        CALL    DWALK
+        MOV     AL,BYTE PTR TOFLG
+        OR      AL,AL
+        JE      ZZ0271
+        JMP     TEND
+ZZ0271:
+        MOV     AL,BYTE PTR MADDR
+        INC     AL
+        CMP     AL,8
+        JE      ZZ0272
+        JMP     TFDB
+ZZ0272:
+        JMP     TEND
+;
+; DWALK -- every PAT16 pattern written to MADDR and read back
+;
+DWALK:
+        MOV     DX,OFFSET PAT16
+        MOV     CH,NPAT16
+DWALKL:
+        XCHG    BX,DX
+        MOV     AL,BYTE PTR [BX]
+        INC     BX
+        PUSH    BX
+        MOV     BH,BYTE PTR [BX]
+        MOV     BL,AL
+        MOV     WORD PTR TEXP,BX
+        CALL    MWT1
+        CALL    MRD1
+        CALL    MCHK
+        POP     BX
+        INC     BX
+        XCHG    BX,DX
+        DEC     CH
+        JE      ZZ0273
+        JMP     DWALKL
+ZZ0273:
+        RET
+;
+; ---- each bank answers only for its own addresses ----
+;
+TFBANK:
+        MOV     DX,OFFSET NFBANK
+        CALL    MBEGIN
+        XOR     AL,AL
+        MOV     BYTE PTR PMASK,AL
+        CALL    TFBK
+        MOV     AL,0FFH  ;and again, complemented
+        MOV     BYTE PTR PMASK,AL
+        CALL    TFBK
+        JMP     TEND
+;
+TFBK:
+        XOR     AL,AL  ;words 0-15: two of each bank
+        MOV     BYTE PTR MADDR+1,AL
+        MOV     BYTE PTR MADDR+2,AL
+TFBKW:
+        MOV     BYTE PTR MADDR,AL
+        CALL    BKVAL
+        CALL    MWT1
+        MOV     AL,BYTE PTR MADDR
+        INC     AL
+        CMP     AL,16
+        JE      ZZ0274
+        JMP     TFBKW
+ZZ0274:
+        XOR     AL,AL
+TFBKR:
+        MOV     BYTE PTR MADDR,AL
+        CALL    BKVAL
+        MOV     WORD PTR TEXP,BX
+        CALL    MRD1
+        CALL    MCHK
+        MOV     AL,BYTE PTR MADDR
+        INC     AL
+        CMP     AL,16
+        JE      ZZ0275
+        JMP     TFBKR
+ZZ0275:
+        RET
+;
+BKVAL:
+        MOV     AL,BYTE PTR MADDR  ;HL = word n's: n * 1111H XOR 0C35AH,
+        MOV     CH,AL  ;  complemented if PMASK
+        ROL     AL,1
+        ROL     AL,1
+        ROL     AL,1
+        ROL     AL,1
+        OR      AL,CH
+        MOV     BH,AL
+        MOV     BL,AL
+        MOV     AL,BH
+        XOR     AL,0C3H
+        MOV     BH,AL
+        MOV     AL,BL
+        XOR     AL,5AH
+        MOV     BL,AL
+        MOV     AL,BYTE PTR PMASK
+        XOR     AL,BH
+        MOV     BH,AL
+        MOV     AL,BYTE PTR PMASK
+        XOR     AL,BL
+        MOV     BL,AL
+        RET
+;
+; ---- every address line, in every bank ----
+;
+; In bank b: word b, and b + 2^k for k = 3..19 (the chips' A0-A16),
+; each a different value, all written first and then all read: a line
+; stuck, open or shorted makes two of them one word.
+;
+TFADDR:
+        MOV     DX,OFFSET NFADDR
+        CALL    MBEGIN
+        MOV     CL,0  ;C = the bank
+TFAB:
+        MOV     CH,0  ;B = which address, 0..17
+TFAW:
+        CALL    FAADR
+        CALL    AVAL
+        CALL    MWT1
+        INC     CH
+        MOV     AL,CH
+        CMP     AL,18
+        JE      ZZ0276
+        JMP     TFAW
+ZZ0276:
+        MOV     CH,0
+TFAR:
+        CALL    FAADR
+        CALL    AVAL
+        MOV     WORD PTR TEXP,BX
+        CALL    MRD1
+        CALL    MCHK
+        INC     CH
+        MOV     AL,CH
+        CMP     AL,18
+        JE      ZZ0277
+        JMP     TFAR
+ZZ0277:
+        MOV     AL,BYTE PTR TOFLG
+        OR      AL,AL
+        JE      ZZ0278
+        JMP     TEND
+ZZ0278:
+        INC     CL
+        MOV     AL,CL
+        CMP     AL,8
+        JE      ZZ0279
+        JMP     TFAB
+ZZ0279:
+        JMP     TEND
+;
+; FAADR -- MADDR = bank C's address B: C, or C + 2^(B+2)
+;
+FAADR:
+        CALL    ONEBIT  ;MADDR = 2^(B+2), or 0 for B = 0
+        MOV     AL,BYTE PTR MADDR
+        OR      AL,CL
+        MOV     BYTE PTR MADDR,AL
+        RET
+;
+; ONEBIT -- MADDR = 0 if B = 0, else 1 shifted left B-1+D0 times,
+; where D0 = SHIFT0 (3 for the frame, 0 for the overlay). Preserves BC.
+;
+ONEBIT:
+        XOR     AL,AL
+        MOV     BYTE PTR MADDR,AL
+        MOV     BYTE PTR MADDR+1,AL
+        MOV     BYTE PTR MADDR+2,AL
+        OR      AL,CH
+        JNE     ZZ0280
+        RET
+ZZ0280:
+        PUSH    CX
+        MOV     BX,1  ;A:HL = 1, then shifted
+        MOV     CL,0
+        MOV     AL,BYTE PTR SHIFT0
+        ADD     AL,CH
+        DEC     AL
+        MOV     CH,AL
+ONEBL:
+        MOV     AL,CH
+        OR      AL,AL
+        JNE     ZZ0281
+        JMP     ONEBX
+ZZ0281:
+        ADD     BX,BX
+        MOV     AL,CL
+        RCL     AL,1
+        MOV     CL,AL
+        DEC     CH
+        JMP     ONEBL
+ONEBX:
+        MOV     WORD PTR MADDR,BX
+        MOV     AL,CL
+        MOV     BYTE PTR MADDR+2,AL
+        POP     CX
+        RET
+;
+; AVAL -- HL = address B's value in bank/half C: a different one for
+; every (C, B). Preserves BC, DE.
+;
+AVAL:
+        MOV     AL,CL
+        ROL     AL,1
+        ROL     AL,1
+        ROL     AL,1
+        ROL     AL,1
+        OR      AL,05H
+        MOV     BH,AL
+        MOV     AL,CH
+        ROL     AL,1
+        ROL     AL,1
+        ROL     AL,1
+        OR      AL,06H
+        MOV     BL,AL
+        RET
+;
+; ---- the march: every word, its own address as its value ----
+;
+TFMARCH:
+        MOV     AL,BYTE PTR LONGT
+        OR      AL,AL
+        JE      ZZ0282
+        JMP     TFFULL
+ZZ0282:
+        MOV     DX,OFFSET NFQUIK
+        CALL    MBEGIN
+        MOV     BX,0  ;the first 16K words
+        MOV     AL,0
+        MOV     CX,QBLKS
+        CALL    MARCH
+        MOV     BX,0C000H  ;the last 16K: 0FC000H-0FFFFFH
+        MOV     AL,0FH
+        MOV     CX,QBLKS
+        CALL    MARCH
+        JMP     TEND
+TFFULL:
+        MOV     DX,OFFSET NFFULL
+        CALL    MBEGIN
+        CALL    PMSG
+        DB      'INFO two passes over 1M words, a dot per 64K; KESC stops',CR,LF,'$'
+        MOV     BX,0
+        MOV     AL,0
+        MOV     CX,4096
+        CALL    MARCH
+        CALL    CRLF
+        JMP     TEND
+;
+; MARCH -- BC blocks of 256 words from A:HL, two passes: written with
+; DWT, then read with DRD, each word its address (bits 15-0 XOR bits
+; 19-16 x 1111H), then all of it again complemented. A dot every 256
+; blocks for a long one. Stops early on KESC, a timeout or MAXERR
+; errors.
+;
+MARCH:
+        MOV     BYTE PTR MSTART+2,AL
+        MOV     WORD PTR MSTART,BX
+        MOV     BH,CH
+        MOV     BL,CL
+        MOV     WORD PTR MBLKS,BX
+        XOR     AL,AL
+        MOV     BYTE PTR PMASK,AL
+        CALL    MPASS
+        JAE     ZZ0283
+        RET
+ZZ0283:
+        MOV     AL,0FFH
+        MOV     BYTE PTR PMASK,AL
+        CALL    MPASS
+        RET
+;
+; MPASS -- one pass: write the blocks, then read them. CY to stop.
+;
+MPASS:
+        XOR     AL,AL  ;the writes
+        MOV     BYTE PTR MREAD,AL
+        CALL    MBLKL
+        JAE     ZZ0284
+        RET
+ZZ0284:
+        MOV     AL,1  ;the reads
+        MOV     BYTE PTR MREAD,AL
+        JMP     MBLKL
+;
+MBLKL:
+        MOV     BX,WORD PTR MSTART
+        MOV     WORD PTR MADDR,BX
+        MOV     AL,BYTE PTR MSTART+2
+        MOV     BYTE PTR MADDR+2,AL
+        MOV     BX,WORD PTR MBLKS
+MBLKN:
+        PUSH    BX
+        MOV     AL,BYTE PTR MREAD
+        OR      AL,AL
+        JE      ZZ0285
+        JMP     MBR
+ZZ0285:
+        CALL    BWRITE
+        JMP     MBNX
+MBR:
+        CALL    BREAD
+MBNX:
+        POP     BX
+        MOV     AL,BYTE PTR TOFLG  ;stop?
+        OR      AL,AL
+        JE      ZZ0286
+        JMP     MBSTOP
+ZZ0286:
+        PUSH    BX
+        MOV     BX,WORD PTR TERRN
+        MOV     DX,MAXERR
+        MOV     AL,BL
+        SUB     AL,DL
+        MOV     AL,BH
+        SBB     AL,DH
+        POP     BX
+        JB      ZZ0287
+        JMP     MBMAX
+ZZ0287:
+        MOV     AL,BYTE PTR MADDR+1  ;next block: + 256 words
+        INC     AL
+        MOV     BYTE PTR MADDR+1,AL
+        JE      ZZ0288
+        JMP     MBDOT
+ZZ0288:
+        MOV     AL,BYTE PTR MADDR+2
+        INC     AL
+        MOV     BYTE PTR MADDR+2,AL
+MBDOT:
+        MOV     AL,BYTE PTR MADDR+1  ;every 64K words: a dot, and KESC?
+        OR      AL,AL
+        JE      ZZ0289
+        JMP     MBNXT
+ZZ0289:
+        MOV     AL,BYTE PTR MBLKS+1  ;(only in a march of 64K words or more)
+        OR      AL,AL
+        JNE     ZZ0290
+        JMP     MBNXT
+ZZ0290:
+        MOV     AL,BYTE PTR MREAD
+        OR      AL,AL
+        MOV     AL,'w'
+        JNE     ZZ0291
+        JMP     MBDOT1
+ZZ0291:
+        MOV     AL,'r'
+MBDOT1:
+        CALL    PCHR
+        CALL    CHKBRK
+        JAE     ZZ0292
+        JMP     MBESC
+ZZ0292:
+MBNXT:
+        DEC     BX
+        MOV     AL,BH
+        OR      AL,BL
+        JE      ZZ0293
+        JMP     MBLKN
+ZZ0293:
+        OR      AL,AL  ;NC
+        RET
+MBMAX:
+        MOV     DX,OFFSET MMAX
+        CALL    TMSG
+        STC
+        RET
+MBESC:
+        MOV     DX,OFFSET MESC
+        CALL    TMSG
+MBSTOP:
+        STC
+        RET
+;
+; BWRITE -- DWT 256 words at MADDR, each its pattern value
+;
+BWRITE:
+        CALL    MKMASK
+        CALL    MRWP
+        MOV     BX,OPDWT
+        CALL    PUTW
+        MOV     BX,255  ;AX: the words - 1
+        CALL    PUTW
+        MOV     BX,0  ;AY: one row
+        CALL    PUTW
+        MOV     BX,WORD PTR MADDR  ;DE = the address
+        XCHG    BX,DX
+        MOV     CH,0  ;256
+BWRL:
+        MOV     BX,WORD PTR KMASK
+        MOV     AL,BL
+        XOR     AL,DL
+        MOV     BL,AL
+        MOV     AL,BH
+        XOR     AL,DH
+        MOV     BH,AL
+        CALL    PUTW
+        INC     DX
+        DEC     CH
+        JE      ZZ0294
+        JMP     BWRL
+ZZ0294:
+        JMP     WCED
+;
+; BREAD -- DRD 256 words at MADDR, each checked, then abort the DRD
+;
+BREAD:
+        CALL    MKMASK
+        CALL    WCED
+        CALL    DRAIN
+        CALL    MRWP
+        MOV     BX,OPDRD
+        CALL    PUTW
+        MOV     BX,255
+        CALL    PUTW
+        MOV     BX,0
+        CALL    PUTW
+        MOV     BX,WORD PTR MADDR
+        XCHG    BX,DX
+        MOV     CH,0
+BRDL:
+        MOV     BX,WORD PTR KMASK
+        MOV     AL,BL
+        XOR     AL,DL
+        MOV     BL,AL
+        MOV     AL,BH
+        XOR     AL,DH
+        MOV     BH,AL
+        MOV     WORD PTR TEXP,BX
+        CALL    GETW
+        MOV     AL,BYTE PTR TEXP
+        CMP     AL,BL
+        JE      ZZ0295
+        JMP     BRDE
+ZZ0295:
+        MOV     AL,BYTE PTR TEXP+1
+        CMP     AL,BH
+        JE      ZZ0296
+        JMP     BRDE
+ZZ0296:
+BRDN:
+        INC     DX
+        DEC     CH
+        JE      ZZ0297
+        JMP     BRDL
+ZZ0297:
+        JMP     ABORT  ;DRD then waits for ever
+BRDE:
+        MOV     WORD PTR TGOT,BX  ;an error at MADDR+2:DE
+        XCHG    BX,DX
+        MOV     WORD PTR TAT,BX
+        XCHG    BX,DX
+        MOV     AL,BYTE PTR MADDR+2
+        MOV     BYTE PTR TAT+2,AL
+        CALL    TMISM
+        MOV     AL,BYTE PTR TOFLG  ;a dead FIFO: stop the burst
+        OR      AL,AL
+        JNE     ZZ0298
+        JMP     BRDN
+ZZ0298:
+        JMP     ABORT
+;
+; MKMASK -- KMASK = MADDR+2 x 1111H XOR PMASK x 0101H
+;
+MKMASK:
+        MOV     AL,BYTE PTR MADDR+2
+        AND     AL,0FH
+        MOV     CH,AL
+        ROL     AL,1
+        ROL     AL,1
+        ROL     AL,1
+        ROL     AL,1
+        OR      AL,CH
+        MOV     CH,AL
+        MOV     AL,BYTE PTR PMASK
+        XOR     AL,CH
+        MOV     BL,AL
+        MOV     BH,AL
+        MOV     WORD PTR KMASK,BX
+        RET
+;
+; ---- single words ----
+;
+; MRWP -- RWP = MADDR on screen MSCR. For the overlay, MADDR+2 is the
+; half: OLSEL is changed to it first (once the ACRTC is idle, so no
+; queued access lands in the wrong half), and RWP gets bits 15-0.
+;
+MRWP:
+        PUSH    CX
+        PUSH    BX
+        MOV     AL,BYTE PTR MSCR
+        CMP     AL,DNUPR
+        JE      ZZ0299
+        JMP     MRWPF
+ZZ0299:
+        MOV     AL,BYTE PTR MADDR+2  ;the half wanted
+        AND     AL,1
+        ROR     AL,1  ;(bit 0 to bit 4)
+        ROR     AL,1
+        ROR     AL,1
+        ROR     AL,1
+        MOV     CH,AL
+        MOV     AL,BYTE PTR MODESH
+        AND     AL,MDOLSL
+        CMP     AL,CH
+        JNE     ZZ0300
+        JMP     MRWPO
+ZZ0300:
+        CALL    WCED
+        MOV     AL,BYTE PTR MODESH
+        AND     AL,0FFH-MDOLSL
+        OR      AL,CH
+        CALL    SETMODE
+MRWPO:
+        MOV     CL,0
+        JMP     MRWPS
+MRWPF:
+        MOV     AL,BYTE PTR MADDR+2
+        MOV     CL,AL
+MRWPS:
+        MOV     BX,WORD PTR MADDR
+        MOV     AL,BYTE PTR MSCR
+        CALL    SETRWP
+        POP     BX
+        POP     CX
+        RET
+;
+; MWT1 -- write HL to MADDR (WT). Preserves BC, DE, HL.
+; MRD1 -- HL = the word at MADDR (RD). Preserves BC, DE.
+;
+MWT1:
+        CALL    MRWP
+        PUSH    BX
+        MOV     BX,OPWT
+        CALL    PUTW
+        POP     BX
+        JMP     PUTW
+MRD1:
+        CALL    MRWP
+        MOV     BX,OPRD
+        CALL    PUTW
+        JMP     GETW
+;
+; MCHK -- HL (read) against TEXP, at MADDR. Preserves all.
+;
+MCHK:
+        LAHF
+        PUSH    AX
+        PUSH    BX
+        MOV     AL,BYTE PTR TEXP
+        CMP     AL,BL
+        JE      ZZ0301
+        JMP     MCHKE
+ZZ0301:
+        MOV     AL,BYTE PTR TEXP+1
+        CMP     AL,BH
+        JNE     ZZ0302
+        JMP     MCHKX
+ZZ0302:
+MCHKE:
+        MOV     WORD PTR TGOT,BX
+        MOV     BX,WORD PTR MADDR
+        MOV     WORD PTR TAT,BX
+        MOV     AL,BYTE PTR MADDR+2
+        MOV     BYTE PTR TAT+2,AL
+        CALL    TMISM
+MCHKX:
+        POP     BX
+        POP     AX
+        SAHF
+        RET
+;
+; MNOTE -- an error's chip: the frame's bank and U-number, or U19
+;
+MNOTE:
+        MOV     AL,BYTE PTR MSCR
+        CMP     AL,DNUPR
+        JNE     ZZ0303
+        JMP     MNOTEO
+ZZ0303:
+        CALL    PMSG
+        DB      'bank $'
+        MOV     AL,BYTE PTR TAT
+        AND     AL,07H
+        LAHF
+        PUSH    AX
+        ADD     AL,'0'
+        CALL    PCHR
+        CALL    PMSG
+        DB      ' U$'
+        POP     AX
+        SAHF
+        MOV     BX,OFFSET BANKU
+        MOV     DL,AL
+        MOV     DH,0
+        ADD     BX,DX
+        MOV     BL,BYTE PTR [BX]
+        MOV     BH,0
+        CALL    PDEC
+        MOV     AL,BYTE PTR TEXP  ;which pixel(s)
+        MOV     CH,AL
+        MOV     AL,BYTE PTR TGOT
+        XOR     AL,CH
+        MOV     CL,AL  ;C = low-byte difference
+        MOV     AL,BYTE PTR TEXP+1
+        MOV     CH,AL
+        MOV     AL,BYTE PTR TGOT+1
+        XOR     AL,CH  ;A = high-byte difference
+        OR      AL,AL
+        JNE     ZZ0304
+        JMP     MNLOW
+ZZ0304:
+        MOV     AL,CL
+        OR      AL,AL
+        JE      ZZ0305  ;both bytes
+        RET
+ZZ0305:
+        CALL    PMSG
+        DB      ' high byte$'
+        RET
+MNLOW:
+        CALL    PMSG
+        DB      ' low byte$'
+        RET
+MNOTEO:
+        CALL    PMSG
+        DB      'U19 OLSEL=$'
+        MOV     AL,BYTE PTR TAT+2
+        AND     AL,1
+        ADD     AL,'0'
+        JMP     PCHR
+;
+; ======== stage OVL ========
+;
+SOVL:
+        CALL    PMSG
+        DB      '-- overlay memory, U19, both OLSEL halves (destructive)',CR,LF,'$'
+        CALL    ENSURE
+        CALL    ABORT
+        MOV     AL,DNUPR
+        MOV     BYTE PTR MSCR,AL
+        CALL    TODATA
+        CALL    TOLSEL
+        CALL    TOADDR
+        CALL    TOMARCH
+        XOR     AL,AL  ;back to the lower half, cleared
+        MOV     BYTE PTR MADDR+2,AL
+        CALL    MRWP
+        MOV     AL,DNBASE
+        MOV     BYTE PTR MSCR,AL
+        JMP     CLS
+;
+TODATA:
+        MOV     DX,OFFSET NODATA
+        CALL    MBEGIN
+        XOR     AL,AL
+        MOV     BYTE PTR MADDR,AL
+        MOV     BYTE PTR MADDR+1,AL
+        MOV     BYTE PTR MADDR+2,AL
+        CALL    DWALK
+        JMP     TEND
+;
+; TOLSEL -- word 0 of each half different: OLSEL must pick them
+;
+TOLSEL:
+        MOV     DX,OFFSET NOLSEL
+        CALL    MBEGIN
+        MOV     BX,0
+        MOV     WORD PTR MADDR,BX
+        XOR     AL,AL
+        MOV     BYTE PTR MADDR+2,AL
+        MOV     BX,1234H
+        CALL    MWT1
+        MOV     AL,1
+        MOV     BYTE PTR MADDR+2,AL
+        MOV     BX,0EDCBH
+        CALL    MWT1
+        XOR     AL,AL
+        MOV     BYTE PTR MADDR+2,AL
+        MOV     BX,1234H
+        MOV     WORD PTR TEXP,BX
+        CALL    MRD1
+        CALL    MCHK
+        MOV     AL,1
+        MOV     BYTE PTR MADDR+2,AL
+        MOV     BX,0EDCBH
+        MOV     WORD PTR TEXP,BX
+        CALL    MRD1
+        CALL    MCHK
+        CALL    TSTATE  ;both read the same word: say why
+        JNE     ZZ0306
+        JMP     TEND
+ZZ0306:
+        CALL    PINFO
+        DB      'OLSEL (MODE bit 4: U41, U55) drives U19 A16$'
+        JMP     TEND
+;
+TSTATE:
+        MOV     BX,WORD PTR TERRN
+        MOV     AL,BH
+        OR      AL,BL
+        RET
+;
+; TOADDR -- in each half: word 0 and 2^k, k = 0..15 (U19 A0-A15)
+;
+TOADDR:
+        MOV     DX,OFFSET NOADDR
+        CALL    MBEGIN
+        XOR     AL,AL
+        MOV     BYTE PTR SHIFT0,AL
+        MOV     CL,0  ;C = the half
+TOAH:
+        MOV     CH,0
+TOAW:
+        CALL    ONEBIT
+        MOV     AL,CL
+        MOV     BYTE PTR MADDR+2,AL
+        CALL    AVAL
+        CALL    MWT1
+        INC     CH
+        MOV     AL,CH
+        CMP     AL,17
+        JE      ZZ0307
+        JMP     TOAW
+ZZ0307:
+        MOV     CH,0
+TOAR:
+        CALL    ONEBIT
+        MOV     AL,CL
+        MOV     BYTE PTR MADDR+2,AL
+        CALL    AVAL
+        MOV     WORD PTR TEXP,BX
+        CALL    MRD1
+        CALL    MCHK
+        INC     CH
+        MOV     AL,CH
+        CMP     AL,17
+        JE      ZZ0308
+        JMP     TOAR
+ZZ0308:
+        INC     CL
+        MOV     AL,CL
+        CMP     AL,2
+        JE      ZZ0309
+        JMP     TOAH
+ZZ0309:
+        MOV     AL,3  ;(the frame's again)
+        MOV     BYTE PTR SHIFT0,AL
+        JMP     TEND
+;
+TOMARCH:
+        MOV     AL,BYTE PTR LONGT
+        OR      AL,AL
+        JE      ZZ0310
+        JMP     TOFULL
+ZZ0310:
+        MOV     DX,OFFSET NOQUIK
+        CALL    MBEGIN
+        MOV     CL,0  ;each half: its first and last 4K words
+TOMQ:
+        PUSH    CX
+        MOV     BX,0
+        MOV     AL,CL
+        MOV     CX,QOBLKS
+        CALL    MARCH
+        POP     CX
+        JAE     ZZ0311
+        JMP     TEND
+ZZ0311:
+        PUSH    CX
+        MOV     BX,0F000H
+        MOV     AL,CL
+        MOV     CX,QOBLKS
+        CALL    MARCH
+        POP     CX
+        JAE     ZZ0312
+        JMP     TEND
+ZZ0312:
+        INC     CL
+        MOV     AL,CL
+        CMP     AL,2
+        JE      ZZ0313
+        JMP     TOMQ
+ZZ0313:
+        JMP     TEND
+TOFULL:
+        MOV     DX,OFFSET NOFULL
+        CALL    MBEGIN
+        MOV     BX,0
+        MOV     AL,0
+        MOV     CX,256
+        CALL    MARCH
+        JAE     ZZ0314
+        JMP     TOFX
+ZZ0314:
+        MOV     BX,0
+        MOV     AL,1
+        MOV     CX,256
+        CALL    MARCH
+TOFX:
+        CALL    CRLF
+        JMP     TEND
+;
+; ---- data ----
+;
+;
+
+        DSEG
+LONGT   DB      0  ;FULL: march over all of the memory
+MSCR    DB      DNBASE  ;the screen: DNBASE frame, DNUPR overlay
+MADDR   DB      0,0,0  ;the word address (overlay: +2 = OLSEL)
+MSTART  DB      0,0,0
+MBLKS   DW      0
+MREAD   DB      0
+PMASK   DB      0  ;0 or 0FFH: a pass's complement
+KMASK   DW      0  ;a block's pattern mask
+SHIFT0  DB      3  ;the lowest address bit ONEBIT walks
+BANKU   DB      11,13,15,17,12,14,16,18  ;bank 0-7 chips (U56)
+NFDATA  DB      'FRAME data bits D15-D0, each bank$'
+NFBANK  DB      'FRAME bank select, banks 0-7$'
+NFADDR  DB      'FRAME address lines A16-A0, each bank$'
+NFQUIK  DB      'FRAME march, first and last 16K words$'
+NFFULL  DB      'FRAME march, all 1M words$'
+NODATA  DB      'OVL data bits D15-D0$'
+NOLSEL  DB      'OVL OLSEL picks the half (U19 A16)$'
+NOADDR  DB      'OVL address lines A15-A0, both halves$'
+NOQUIK  DB      'OVL march, first and last 4K words of each half$'
+NOFULL  DB      'OVL march, all 128K words$'
+MMAX    DB      'too many errors: stopped$'
+MESC    DB      'stopped by the operator$'
+
+        END

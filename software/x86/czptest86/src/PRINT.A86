@@ -1,0 +1,103 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; PRINT.A86 -- console output for a CADzilla CP/M-86 project, through the
+; BDOS (INT 224, function number in CL). Every entry preserves all the
+; registers (ES too: the BDOS returns with its own) but AX and the flags, so a drawing loop can print between
+; library calls.
+;
+        PUBLIC  PRINT, PCHR, PHEX, PHEXW, P2, P3
+;
+BDOS    EQU     224
+;
+        CSEG
+; PRINT: the '$'-terminated string at DS:DX (function 9).
+PRINT:  PUSH    BX
+        PUSH    CX
+        PUSH    DX
+        PUSH    SI
+        PUSH    DI
+        PUSH    BP
+        PUSH    ES
+        MOV     CL,9
+        INT     BDOS
+        POP     ES
+        POP     BP
+        POP     DI
+        POP     SI
+        POP     DX
+        POP     CX
+        POP     BX
+        RET
+;
+; PCHR: the character in AL (function 2).
+PCHR:   PUSH    AX
+        PUSH    BX
+        PUSH    CX
+        PUSH    DX
+        PUSH    SI
+        PUSH    DI
+        PUSH    BP
+        PUSH    ES
+        MOV     DL,AL
+        MOV     CL,2
+        INT     BDOS
+        POP     ES
+        POP     BP
+        POP     DI
+        POP     SI
+        POP     DX
+        POP     CX
+        POP     BX
+        POP     AX
+        RET
+;
+; PHEX: AL as two hex digits.  PHEXW: AX as four.
+PHEXW:  PUSH    AX
+        MOV     AL,AH
+        CALL    PHEX
+        POP     AX
+PHEX:   PUSH    AX
+        PUSH    CX
+        MOV     CL,4
+        SHR     AL,CL
+        POP     CX
+        CALL    PNIB
+        POP     AX
+PNIB:   AND     AL,0FH          ;0-F to '0'-'9', 'A'-'F'
+        ADD     AL,90H
+        DAA
+        ADC     AL,40H
+        DAA
+        JMP     PCHR
+;
+; P3: AX (0-999) as three decimal digits.  P2: AL (0-99) as two.
+P3:     PUSH    AX
+        PUSH    BX
+        PUSH    DX
+        XOR     DX,DX
+        MOV     BX,100
+        DIV     BX
+        ADD     AL,'0'
+        CALL    PCHR
+        MOV     AX,DX
+        POP     DX
+        POP     BX
+        CALL    P2
+        POP     AX
+        RET
+P2:     PUSH    AX
+        PUSH    BX
+        XOR     AH,AH
+        MOV     BL,10
+        DIV     BL
+        ADD     AL,'0'
+        CALL    PCHR
+        MOV     AL,AH
+        ADD     AL,'0'
+        CALL    PCHR
+        POP     BX
+        POP     AX
+        RET
+;
+        END

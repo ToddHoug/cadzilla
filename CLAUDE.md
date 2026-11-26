@@ -39,7 +39,11 @@ board and can be assembled/run on real S100/Altair bus hardware or altairsim emu
   - `zcc/`: chello, cgfxdemo, cgsxdemo, dxfview
   - `x86/`: hello86, demo86, cz86gfx (8086 CP/M-86 programs for the board's
     16-bit side, run on pascal100, and the cz86gfx library; see "Software
-    toolchains")
+    toolchains"), and the ports of the z88dk programs, named with a 86
+    suffix because a project name is unique across the toolchain directories:
+    autodemo86 (autodemo, CP/M name AUTODM86), czptest86 (CZPTST86),
+    rockfall86 (ROCKFL86) and czdiag86. The first three link cz86gfx; czdiag86
+    is standalone, like czdiag, and its HW.A86 is the board's 16-bit word access
 
   Each shared library lives with the toolchain that builds it. `rmac/ddcz`
   links czgfx, and the zcc projects use cz88gfx. A project name is unique
@@ -239,7 +243,8 @@ Software toolchains (`tools/altairsim/README.md`):
     build. These tools need CP/M-86 Plus BDOS calls: never run them on CP/M-86
     1.1, where RASM86 reads 128 bytes per 1K and halts the CPU. About 50 s.
 
-  (`hello86`, `demo86`, and the cz86gfx library; skill `cadzilla-build-x86`;
+  (`hello86`, `demo86`, `autodemo86`, `czptest86`, `rockfall86`, `czdiag86`,
+  and the cz86gfx library; skill `cadzilla-build-x86`;
   `tools/dos86/README.md`.)
 - New projects: skill `new-cadzilla-project`
   (`--toolchain asm|m80|z88dk|zcc|rmac|x86`, `--cpu 8080|8085|z80` for

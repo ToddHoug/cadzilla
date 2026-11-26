@@ -1,0 +1,730 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; CZPTST86.A86 -- cz86gfx on the real HD63484: PAINT's seeds, ELPS's
+; parameter limit, and reading back after an AREA stop (8086 code for
+; CP/M-86). The port of z88dk/czptest, with cz86gfx 1.6 for cz88gfx.
+;
+; pascal100 and altairsim model none of these, so there this only shows the
+; code paths run and draw correctly; the real board is the test. Each step
+; is named on the console before it starts, so a hang shows where it stopped.
+;
+;   PAINT  a comb of 20 pockets off one strip, painted from the strip
+;          (CZPANT) then recolored (CZFLOD). A fill like this needs more
+;          seeds than the chip's four, so on the board it only finishes if
+;          the library reads the overflow back. Each pocket is read back.
+;          "PAINT . nn": '.' NC, 'C' seeds dropped; nn pockets missed.
+;   ELPS   ellipses whose a, b and dX break ELPS-3 (la+ldX, lb+ldX <= 13)
+;          and ones that keep to it. Each is drawn alone, waited for, and
+;          its four extreme points read back (within a pixel).
+;          "ELPS . nn": '.' no command error, nn points missed.
+;   EARC   a small elliptical arc (drawn: '.') and one whose X semi-axis
+;          is 9000 (refused: 'C').
+;   STOP   a command cut short by AMSTOP or AMSTPI leaves the real chip's
+;          read side dead until an ABT, so each read here comes straight
+;          after a stopped line (area 112,60-368,280, the line along
+;          y=170): CZGCP after AMSTOP and after AMSTPI ("A x,y": A if ARD
+;          was set -- the emulators; the real chip sets none for a stop,
+;          '-' -- then the stop point), then CZPANT, CZRDOT and an arc from
+;          the CP. "PAINT . ." the fill's flag and its read-back, "RDOT ."
+;          the read-back, "EARC ." the flag; 'X' for a wrong pixel.
+;   PDIAG  a WALL box painted FILL1 without a stop line first ("BOX"), then
+;          another straight after one ("STP"). Each prints the fill's flag,
+;          where the PAINT started (the CP it restores), CL0, CL1 and EDG
+;          in hex as the chip holds them afterwards, and the pixels in the
+;          box, then outside it at 100,700, in hex. Right: "x,y 9F 9F FF 9F
+;          00" (FILL1 9F, WALL FF), x,y the box's 830/690,550. Then
+;          " PRAM C": a CZPANT in CMPRAM is refused, the box stays black.
+;   OVL    the same stop and CZGCP on the overlay ("A x,y"), then a line
+;          across y=300. The abort must keep the overlay's 1 bpp, so the
+;          line shows in the overlay color (yellow) and not in the frame:
+;          "." if the frame under it is still black. "CZPTST86 N" skips it.
+;   CAP    dense combs of 50 to 450 one-pixel pockets, PAINTed from one
+;          strip, to meet the seed cap: "nnn:f mmm r" is the pocket count,
+;          '.' (done) or 'C' (aborted past PMAXT seeds), pockets missed,
+;          and '.' if a line drawn straight afterwards reads back.
+;
+; At the end it waits for a key (the overlay is left on to look at), then
+; CZINITs the board, so CP/M gets it back as CZINIT leaves it.
+;
+        INCLUDE CZ86GFX.INC
+;
+        EXTRN   PRINT:NEAR, PCHR:NEAR, PHEX:NEAR, P2:NEAR, P3:NEAR
+        EXTRN   CZINIT:NEAR, CZCLS:NEAR, CZCOL:NEAR, CZCOL0:NEAR
+        EXTRN   CZMOVE:NEAR, CZLINE:NEAR, CZRECT:NEAR
+        EXTRN   CZWAIT:NEAR, CZABT:NEAR, CZRDW:NEAR, CZPUTW:NEAR
+        EXTRN   CZPANT:NEAR, CZFLOD:NEAR, CZELPS:NEAR, CZARC:NEAR
+        EXTRN   CZAMOD:NEAR, CZCMOD:NEAR, CZAMIN:NEAR, CZAMAX:NEAR
+        EXTRN   CZAFUL:NEAR, CZGCP:NEAR, CZRDOT:NEAR, CZRDY:NEAR
+        EXTRN   CZOCLS:NEAR, CZOPAL:NEAR, CZOVON:NEAR, CZOVL:NEAR
+        EXTRN   CZFRM:NEAR
+;
+BDOS    EQU     224
+CR      EQU     0DH
+LF      EQU     0AH
+;
+WALL    EQU     WHITE+BRIGHT
+FILL1   EQU     RED+BRIGHT
+FILL2   EQU     BLUE+BRIGHT
+INK     EQU     GREEN+BRIGHT
+;
+        DSEG                    ;(an EXTRN takes the segment it is in)
+        EXTRN   CZM1K:BYTE
+        CSEG
+;
+START:  MOV     SI,80H          ;the command tail: an N skips OVL
+        LODSB
+        MOV     CL,AL
+        XOR     CH,CH
+        JCXZ    TAILX
+TAIL:   LODSB
+        CMP     AL,'N'
+        JNE     TAIL1
+        MOV     NOOVL,AL
+TAIL1:  LOOP    TAIL
+TAILX:  MOV     DX,OFFSET MHELLO
+        CALL    PRINT
+        MOV     SI,OFFSET CZM1K
+        CALL    CZINIT
+;
+; ---- PAINT: the comb ----
+;
+        MOV     DX,OFFSET MCOMB
+        CALL    PRINT
+        MOV     AL,WALL
+        CALL    CZCOL
+        MOV     BX,100          ;the box
+        MOV     CX,100
+        CALL    CZMOVE
+        MOV     BX,920
+        MOV     CX,400
+        CALL    CZRECT
+        MOV     DI,141          ;19 inner walls, 41 apart, from y=160 up
+WALLS:  MOV     BX,DI
+        MOV     CX,160
+        CALL    CZMOVE
+        MOV     CX,401          ;(the end point isn't drawn)
+        CALL    CZLINE
+        ADD     DI,41
+        CMP     DI,100+20*41    ;up to 100+19*41 = 879
+        JNE     WALLS
+;
+        MOV     DX,OFFSET MPAINT
+        CALL    PRINT
+        MOV     AL,FILL1
+        CALL    CZCOL
+        CALL    CZCOL0          ;CL0 is an edge too: not the black
+        MOV     BX,110
+        MOV     CX,130
+        CALL    CZMOVE
+        MOV     AL,WALL
+        CALL    CZPANT
+        CALL    FLAG
+        MOV     AL,FILL1
+        CALL    POCKETS
+        MOV     DX,OFFSET MFLOOD
+        CALL    PRINT
+        MOV     AL,FILL2
+        CALL    CZCOL
+        CALL    CZCOL0
+        MOV     BX,110
+        MOV     CX,130
+        CALL    CZMOVE
+        MOV     AL,FILL1
+        CALL    CZFLOD
+        CALL    FLAG
+        MOV     AL,FILL2
+        CALL    POCKETS
+        MOV     DX,OFFSET MNL
+        CALL    PRINT
+        XOR     AL,AL
+        CALL    CZCOL0
+;
+; ---- ELPS ----
+;
+        MOV     DX,OFFSET MELPS
+        CALL    PRINT
+        XOR     AL,AL
+        MOV     MISS,AL
+        MOV     CERR,AL
+        MOV     SI,OFFSET ELTAB
+ELLP:   LODSW                   ;rx = 0 ends the table
+        OR      AX,AX
+        JNZ     EL0
+        JMP     ELEND
+EL0:    MOV     ERX,AX
+        LODSW
+        MOV     ERY,AX
+        XOR     AL,AL
+        CALL    CZCLS
+        MOV     AL,INK
+        CALL    CZCOL
+        MOV     BX,512
+        MOV     CX,384
+        CALL    CZMOVE
+        MOV     BX,ERX
+        MOV     CX,ERY
+        CALL    CZELPS
+        CALL    CZWAIT
+        JZ      EL1
+        INC     CERR
+        CALL    CZABT
+EL1:    MOV     BX,512          ;(512+-rx, 384) and (512, 384+-ry)
+        ADD     BX,ERX
+        MOV     CX,384
+        MOV     AL,1
+        CALL    NEARPX
+        MOV     BX,512
+        SUB     BX,ERX
+        MOV     AL,1
+        CALL    NEARPX
+        MOV     BX,512
+        MOV     CX,384
+        ADD     CX,ERY
+        XOR     AL,AL
+        CALL    NEARPX
+        MOV     CX,384
+        SUB     CX,ERY
+        XOR     AL,AL
+        CALL    NEARPX
+        JMP     ELLP
+ELEND:  MOV     AL,'.'
+        CMP     CERR,0
+        JE      EL2
+        MOV     AL,'E'
+EL2:    CALL    PCHR
+        MOV     AL,' '
+        CALL    PCHR
+        MOV     AL,MISS
+        CALL    P2
+        MOV     DX,OFFSET MNL
+        CALL    PRINT
+;
+; ---- EARC ----
+;
+        MOV     DX,OFFSET MEARC
+        CALL    PRINT
+        XOR     AL,AL
+        CALL    CZCLS
+        MOV     AL,INK
+        CALL    CZCOL
+        MOV     BX,747
+        MOV     CX,200
+        CALL    CZMOVE
+        MOV     AL,OPAEAR+DIRCCW
+        MOV     SI,OFFSET EA1   ;a small one: drawn
+        CALL    CZARC
+        CALL    FLAG
+        MOV     AL,' '
+        CALL    PCHR
+        MOV     BX,512
+        MOV     CX,384
+        CALL    CZMOVE
+        MOV     AL,OPAEAR+DIRCCW
+        MOV     SI,OFFSET EA2   ;dX 9000: refused
+        CALL    CZARC
+        CALL    FLAG
+        CALL    CZWAIT
+        MOV     DX,OFFSET MNL
+        CALL    PRINT
+;
+; ---- STOP: reads straight after an AREA stop ----
+;
+        MOV     DX,OFFSET MSTOP
+        CALL    PRINT
+        XOR     AL,AL
+        CALL    CZCLS
+        MOV     AL,WALL
+        CALL    CZCOL
+        MOV     BX,500
+        MOV     CX,500
+        CALL    CZMOVE
+        MOV     BX,600
+        MOV     CX,600
+        CALL    CZRECT
+        MOV     AL,INK
+        CALL    CZCOL
+        CALL    SETAREA         ;112,60-368,280
+        MOV     AL,AMSTOP       ;out of the area: stops leaving it
+        CALL    CZAMOD
+        MOV     BX,240
+        MOV     CX,170
+        CALL    CZMOVE
+        MOV     BX,40
+        CALL    CZLINE
+        CALL    ARDCP
+        MOV     AL,AMSTPI       ;into it: stops entering it
+        CALL    CZAMOD
+        MOV     BX,40
+        MOV     CX,170
+        CALL    CZMOVE
+        MOV     BX,240
+        CALL    CZLINE
+        CALL    ARDCP
+        CALL    STOPLN          ;a stop, then CZPANT
+        MOV     DX,OFFSET MPAINT
+        CALL    PRINT
+        MOV     AL,FILL1
+        CALL    CZCOL
+        CALL    CZCOL0
+        MOV     BX,550
+        MOV     CX,550
+        CALL    CZMOVE
+        MOV     AL,WALL
+        CALL    CZPANT
+        CALL    FLAG
+        MOV     AL,' '
+        CALL    PCHR
+        MOV     BX,550
+        MOV     CX,550
+        CALL    CZRDOT
+        MOV     AH,FILL1
+        CALL    ISCOL
+        XOR     AL,AL
+        CALL    CZCOL0
+        MOV     AL,INK
+        CALL    CZCOL
+        CALL    STOPLN          ;a stop, then CZRDOT
+        MOV     DX,OFFSET MRDOT
+        CALL    PRINT
+        MOV     BX,500
+        MOV     CX,550
+        CALL    CZRDOT
+        MOV     AH,WALL
+        CALL    ISCOL
+        CALL    STOPLN          ;a stop, then an arc from the CP
+        MOV     DX,OFFSET MEARC
+        CALL    PRINT
+        MOV     AL,OPAEAR+DIRCCW
+        MOV     SI,OFFSET EA3
+        CALL    CZARC
+        CALL    FLAG
+        CALL    CZWAIT
+;
+; ---- PDIAG: PAINT with and without a stop line before it ----
+;
+        MOV     DX,OFFSET MPDIAG
+        CALL    PRINT
+        MOV     AL,WALL
+        CALL    CZCOL
+        MOV     BX,640
+        MOV     CX,500
+        CALL    CZMOVE
+        MOV     BX,740
+        MOV     CX,600
+        CALL    CZRECT
+        MOV     BX,780
+        MOV     CX,500
+        CALL    CZMOVE
+        MOV     BX,880
+        MOV     CX,600
+        CALL    CZRECT
+        XOR     AL,AL
+        CALL    CZCOL0
+        MOV     AL,INK
+        CALL    CZCOL
+        MOV     DX,OFFSET MPBOX ;no stop first
+        CALL    PRINT
+        MOV     AL,FILL1
+        CALL    CZCOL
+        CALL    CZCOL0
+        MOV     BX,830
+        MOV     CX,550
+        CALL    CZMOVE
+        MOV     AL,WALL
+        CALL    CZPANT
+        MOV     BX,830
+        CALL    PDREP
+        XOR     AL,AL
+        CALL    CZCOL0
+        MOV     AL,INK
+        CALL    CZCOL
+        CALL    SETAREA
+        CALL    STOPLN          ;a stop, then the same
+        MOV     DX,OFFSET MPSTP
+        CALL    PRINT
+        MOV     AL,FILL1
+        CALL    CZCOL
+        CALL    CZCOL0
+        MOV     BX,690
+        MOV     CX,550
+        CALL    CZMOVE
+        MOV     AL,WALL
+        CALL    CZPANT
+        MOV     BX,690
+        CALL    PDREP
+        XOR     AL,AL
+        CALL    CZCOL0
+        CALL    CZAFUL
+        MOV     DX,OFFSET MPRAM ;CMPRAM: refused, nothing drawn
+        CALL    PRINT
+        MOV     AL,WALL
+        CALL    CZCOL
+        MOV     BX,920
+        MOV     CX,500
+        CALL    CZMOVE
+        MOV     BX,1000
+        MOV     CX,600
+        CALL    CZRECT
+        MOV     AL,CMPRAM
+        CALL    CZCMOD
+        MOV     BX,960
+        MOV     CX,550
+        CALL    CZMOVE
+        MOV     AL,WALL
+        CALL    CZPANT
+        CALL    FLAG
+        XOR     AL,AL           ;CMSEL
+        CALL    CZCMOD
+        MOV     AL,' '
+        CALL    PCHR
+        MOV     BX,960
+        MOV     CX,550
+        CALL    CZRDOT
+        XOR     AH,AH
+        CALL    ISCOL
+        MOV     DX,OFFSET MNL
+        CALL    PRINT
+;
+; ---- CAP: dense combs against the seed cap ----
+;
+; N teeth, each a pocket one pixel wide and two apart, PAINTed from the
+; strip above them, for N = 50 to 450. "nnn:f mmm r": f is '.' (NC) or
+; 'C' (the fill was aborted past PMAXT seeds); mmm the pockets left
+; unpainted; r '.' if a line drawn straight afterwards reads back.
+;
+        MOV     DX,OFFSET MCAP
+        CALL    PRINT
+        MOV     SI,OFFSET CAPTAB
+CAPLP:  LODSW                   ;N; 0 ends the table
+        OR      AX,AX
+        JNZ     CAP0
+        JMP     CAPEND
+CAP0:   MOV     CAPN,AX
+        SHL     AX,1            ;the right wall is at 60 + 2N
+        ADD     AX,60
+        MOV     CAPR,AX
+        XOR     AL,AL
+        CALL    CZCLS
+        MOV     AL,WALL
+        CALL    CZCOL
+        MOV     BX,60
+        MOV     CX,100
+        CALL    CZMOVE
+        MOV     BX,CAPR
+        MOV     CX,400
+        CALL    CZRECT
+        MOV     DI,62           ;inner walls, 2 apart, from y=160 to the floor
+CAPW:   MOV     BX,DI
+        MOV     CX,160
+        CALL    CZMOVE
+        MOV     CX,401
+        CALL    CZLINE
+        ADD     DI,2
+        CMP     DI,CAPR
+        JB      CAPW
+        MOV     AX,CAPN
+        CALL    P3
+        MOV     AL,':'
+        CALL    PCHR
+        MOV     AL,FILL1
+        CALL    CZCOL
+        CALL    CZCOL0
+        MOV     BX,70
+        MOV     CX,130
+        CALL    CZMOVE
+        MOV     AL,WALL
+        CALL    CZPANT
+        CALL    FLAG
+        XOR     AL,AL
+        CALL    CZCOL0
+        MOV     AL,' '
+        CALL    PCHR
+        MOV     CAPM,0
+        MOV     DI,61           ;the middle of each pocket, y=300
+CAPRD:  MOV     BX,DI
+        MOV     CX,300
+        CALL    CZRDOT
+        CMP     AL,FILL1
+        JE      CAPOK
+        INC     CAPM
+CAPOK:  ADD     DI,2
+        CMP     DI,CAPR
+        JB      CAPRD
+        MOV     AX,CAPM
+        CALL    P3
+        MOV     AL,' '
+        CALL    PCHR
+        XOR     AL,AL
+        CALL    CZCLS
+        MOV     AL,INK
+        CALL    CZCOL
+        MOV     BX,10
+        MOV     CX,10
+        CALL    CZMOVE
+        MOV     BX,20
+        CALL    CZLINE
+        CALL    CZWAIT
+        JZ      CAPG
+        CALL    CZABT
+CAPG:   MOV     BX,15
+        MOV     CX,10
+        CALL    CZRDOT
+        MOV     AH,INK
+        CALL    ISCOL
+        JMP     CAPLP
+CAPEND: MOV     DX,OFFSET MNL
+        CALL    PRINT
+;
+; ---- OVL: a stop on the overlay, then a line ----
+;
+        CMP     NOOVL,0
+        JNE     OVLX
+        MOV     DX,OFFSET MOVL
+        CALL    PRINT
+        CALL    SETAREA         ;(set on the frame, as STOP's)
+        CALL    CZOCLS
+        MOV     BL,255
+        MOV     BH,255
+        MOV     CL,0
+        CALL    CZOPAL
+        CALL    CZOVON
+        CALL    CZOVL
+        MOV     AL,OVSET
+        CALL    CZCOL
+        MOV     AL,AMSTOP
+        CALL    CZAMOD
+        MOV     BX,240
+        MOV     CX,170
+        CALL    CZMOVE
+        MOV     BX,40
+        CALL    CZLINE
+        CALL    ARDCP           ;CZRDY aborts here
+        XOR     AL,AL           ;AMNONE
+        CALL    CZAMOD
+        XOR     BX,BX
+        MOV     CX,300
+        CALL    CZMOVE
+        MOV     BX,1023
+        CALL    CZLINE
+        CALL    CZWAIT
+        CALL    CZFRM
+        MOV     BX,512          ;the frame under the line
+        MOV     CX,300
+        CALL    CZRDOT
+        XOR     AH,AH
+        CALL    ISCOL
+        CALL    CZAFUL
+OVLX:   MOV     DX,OFFSET MDONE
+        CALL    PRINT
+        MOV     CL,1            ;a key, then the board as CZINIT leaves it
+        INT     BDOS
+        MOV     SI,OFFSET CZM1K
+        CALL    CZINIT
+        MOV     DX,OFFSET MNL
+        CALL    PRINT
+        MOV     CL,0            ;function 0, system reset
+        MOV     DL,0
+        INT     BDOS
+;
+; SETAREA -- the area 112,60 - 368,280
+;
+SETAREA: MOV    BX,112
+        MOV     CX,60
+        CALL    CZAMIN
+        MOV     BX,368
+        MOV     CX,280
+        JMP     CZAMAX
+;
+; STOPLN -- an AMSTOP line out of the area (CP: the stop point), then
+; back to AMNONE
+;
+STOPLN: MOV     AL,AMSTOP
+        CALL    CZAMOD
+        MOV     BX,240
+        MOV     CX,170
+        CALL    CZMOVE
+        MOV     BX,40
+        CALL    CZLINE
+        XOR     AL,AL
+        JMP     CZAMOD
+;
+; ARDCP -- wait; print "A " if ARD is set ("- " if not), then the CP as
+; "xxx,yyy "
+;
+ARDCP:  CALL    CZWAIT
+        TEST    AL,SRARD
+        MOV     AL,'-'
+        JZ      AC1
+        MOV     AL,'A'
+AC1:    CALL    PCHR
+        MOV     AL,' '
+        CALL    PCHR
+        CALL    CZGCP           ;BX = X, CX = Y
+        MOV     AX,BX
+        CALL    P3
+        MOV     AL,','
+        CALL    PCHR
+        MOV     AX,CX
+        CALL    P3
+        MOV     AL,' '
+        JMP     PCHR
+;
+; PDREP -- after a CZPANT at BX,550: print the flag, the CP, CL0, CL1,
+; EDG, the pixel at BX,550 and at 100,700
+;
+PDREP:  MOV     PDX,BX          ;(the flags are the fill's: keep them)
+        CALL    FLAG
+        MOV     AL,' '
+        CALL    PCHR
+        CALL    CZGCP
+        MOV     AX,BX
+        CALL    P3
+        MOV     AL,','
+        CALL    PCHR
+        MOV     AX,CX
+        CALL    P3
+        MOV     AL,00H          ;CL0, CL1, EDG
+        CALL    PRPR
+        MOV     AL,01H
+        CALL    PRPR
+        MOV     AL,03H
+        CALL    PRPR
+        MOV     BX,PDX
+        MOV     CX,550
+        CALL    CZRDOT
+        CALL    PHEXS
+        MOV     BX,100
+        MOV     CX,700
+        CALL    CZRDOT
+        CALL    PHEXS
+        MOV     DX,OFFSET MNL
+        JMP     PRINT
+;
+; PRPR -- print " hh", the low byte of drawing parameter register AL
+;
+PRPR:   PUSH    AX
+        CALL    CZRDY           ;as the library's own reads
+        POP     AX
+        MOV     AH,0CH          ;RPR
+        CALL    CZPUTW
+        CALL    CZRDW
+PHEXS:  PUSH    AX
+        MOV     AL,' '
+        CALL    PCHR
+        POP     AX
+        JMP     PHEX
+;
+; ISCOL -- print '.' if AL = AH, else 'X'; then a space
+;
+ISCOL:  CMP     AL,AH
+        MOV     AL,'.'
+        JE      IC1
+        MOV     AL,'X'
+IC1:    CALL    PCHR
+        MOV     AL,' '
+        JMP     PCHR
+;
+; FLAG -- print '.' for NC, 'C' for CY
+;
+FLAG:   MOV     AL,'.'
+        JNC     FL1
+        MOV     AL,'C'
+FL1:    JMP     PCHR
+;
+; POCKETS -- read back the middle of each of the 20 pockets, (120+41k,
+; 300); print " nn", the ones not in color AL
+;
+POCKETS: MOV    WANT,AL
+        MOV     MISS,0
+        MOV     BX,120
+POLP:   MOV     CX,300
+        CALL    CZRDOT
+        CMP     AL,WANT
+        JE      PO1
+        INC     MISS
+PO1:    ADD     BX,41
+        CMP     BX,120+20*41
+        JNE     POLP
+        MOV     AL,' '
+        CALL    PCHR
+        MOV     AL,MISS
+        CALL    P2
+        MOV     AL,' '
+        JMP     PCHR
+;
+; NEARPX -- is BX,CX (or a pixel next to it: along X if AL = 1, else along
+; Y) in INK? If not, count a miss
+;
+NEARPX: PUSH    BX
+        PUSH    CX
+        PUSH    DI
+        MOV     NAX,AL
+        MOV     DI,3
+        OR      AL,AL           ;start one before
+        JZ      NY0
+        DEC     BX
+        JMP     NLP
+NY0:    DEC     CX
+NLP:    CALL    CZRDOT
+        CMP     AL,INK
+        JE      NHIT
+        CMP     NAX,0
+        JE      NY1
+        INC     BX
+        JMP     NNX
+NY1:    INC     CX
+NNX:    DEC     DI
+        JNZ     NLP
+        INC     MISS
+NHIT:   POP     DI
+        POP     CX
+        POP     BX
+        RET
+;
+        DSEG
+;
+; The ellipses, rx, ry: the first five break ELPS-3 as plain ELPS would
+; send them (cgfxdemo's 240x20 hung board B); the last three keep to it
+;
+ELTAB   DW      240,20, 480,300, 20,240, 511,383, 100,60
+        DW      100,100, 8,6, 30,30
+        DW      0,0
+;
+CAPTAB  DW      50,150,250,350,450,0
+;
+; CZARC tables: a (= rx^2), b (= ry^2), Xc, Yc, Xe, Ye
+EA1     DW      16,9, 733,200, 705,200          ;4,3: a small one
+EA2     DW      8100,1, 512,284, 612,284        ;90,1: dX 9000
+EA3     DW      16,9, 97,170, 69,170
+;
+MHELLO  DB      'CZPTST86 -- cz86gfx PAINT seeds, ELPS limits, AREA stops',CR,LF,'$'
+MCOMB   DB      'comb... $'
+MPAINT  DB      'PAINT $'
+MFLOOD  DB      'FLOOD $'
+MELPS   DB      'ELPS $'
+MEARC   DB      'EARC $'
+MSTOP   DB      'STOP $'
+MRDOT   DB      'RDOT $'
+MPDIAG  DB      CR,LF,'PDIAG',CR,LF,'$'
+MPBOX   DB      ' BOX $'
+MPSTP   DB      ' STP $'
+MPRAM   DB      ' PRAM $'
+MCAP    DB      'CAP $'
+MOVL    DB      'OVL $'
+MDONE   DB      CR,LF,'done -- a key resets the board and exits $'
+MNL     DB      CR,LF,'$'
+;
+NOOVL   DB      0
+WANT    DB      0
+MISS    DB      0
+CERR    DB      0
+NAX     DB      0
+CAPN    DW      0
+CAPR    DW      0
+CAPM    DW      0
+ERX     DW      0
+ERY     DW      0
+PDX     DW      0
+;
+        END

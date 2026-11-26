@@ -1,0 +1,325 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; HW.A86 -- czdiag86: ACRTC and MODE register access (the 16-bit bus, word
+; transfers), every wait timed out
+;
+; Unlike czgfx's loops, no wait here can hang on a dead chip: each one
+; gives up after a while, sets TOFLG (the test then reports a timeout,
+; with the SR it gave up on in TOSR) and returns CY. While TOFLG is set
+; every wait gives up at once, so a dead ACRTC fails a test quickly
+; instead of timing out word by word.
+;
+; One thing no software can catch: the ACRTC answers a bus access with
+; ~DTACK, which U45 turns into S-100 RDY. With no 2CLK there is no
+; ~DTACK, and the first IN or OUT to Base+0 or Base+2 stops the CPU in
+; a wait state for good.
+;
+; AR is left at r00 (the FIFOs) by everything here.
+;
+        INCLUDE CZDIAG.INC
+        PUBLIC  ABORT,CCRSH,DRAIN,GETB,GETW,LSR,MODESH,PUTW,RPR,RREG,SETMODE,SETRWP,TOFLG,TOSR,WAITB,WCED,WCEDS,WPR,WREG,WRTAB
+        DSEG
+        CSEG
+;
+;
+; WREG -- write HL to the control register at B (even): high byte to
+; B, low byte to B+1. AR is set for both, so r00-r7F (no auto-
+; increment) and r80-rFF are alike. Preserves all but A.
+;
+WREG:   PUSH    DX
+        PUSH    AX
+        MOV     AL,CH
+        OUT     ACRSR,AL        ;AR = the register: even, and the 16-bit
+        MOV     AX,BX           ;bus takes the whole word in one cycle
+        MOV     DX,ACRDAT
+        OUT     DX,AX
+        XOR     AL,AL
+        OUT     ACRSR,AL
+        POP     AX
+        POP     DX
+        RET
+;
+; RREG -- HL = the control register at B (even). Preserves BC, DE.
+;
+RREG:   PUSH    DX
+        MOV     AL,CH
+        OUT     ACRSR,AL
+        MOV     DX,ACRDAT
+        IN      AX,DX
+        MOV     BX,AX
+        XOR     AL,AL
+        OUT     ACRSR,AL
+        POP     DX
+        RET
+;
+; WRTAB -- write the control register table at HL: DB register / DW
+; value entries, 0FFH ends it. Returns HL past it. Preserves BC, DE.
+;
+WRTAB:
+        PUSH    CX
+        PUSH    DX
+WRTABL:
+        MOV     AL,BYTE PTR [BX]
+        INC     BX
+        CMP     AL,0FFH
+        JNE     ZZ0119
+        JMP     WRTABX
+ZZ0119:
+        MOV     CH,AL
+        MOV     DL,BYTE PTR [BX]
+        INC     BX
+        MOV     DH,BYTE PTR [BX]
+        INC     BX
+        XCHG    BX,DX
+        CALL    WREG
+        XCHG    BX,DX
+        MOV     AL,CH  ;CCR: keep its GBM for ABORT
+        CMP     AL,RCCR
+        JE      ZZ0120
+        JMP     WRTABL
+ZZ0120:
+        MOV     AL,DH
+        AND     AL,07H
+        MOV     BYTE PTR CCRSH,AL
+        JMP     WRTABL
+WRTABX:
+        POP     DX
+        POP     CX
+        RET
+;
+; WAITB -- wait until every SR bit in B is set: A = the SR, NC. C is
+; how long: about 64K polls each (2 s at 2 MHz). CY on a timeout.
+; Preserves B, DE, HL.
+;
+WAITB:
+        MOV     AL,BYTE PTR TOFLG
+        OR      AL,AL
+        JE      ZZ0121
+        JMP     WAITF
+ZZ0121:
+        PUSH    DX
+WAITO:
+        MOV     DX,0
+WAITL:
+        IN      AL,ACRSR
+        MOV     BYTE PTR LSR,AL
+        AND     AL,CH
+        CMP     AL,CH
+        JNE     ZZ0122
+        JMP     WAITOK
+ZZ0122:
+        DEC     DX
+        MOV     AL,DH
+        OR      AL,DL
+        JE      ZZ0123
+        JMP     WAITL
+ZZ0123:
+        DEC     CL
+        JE      ZZ0124
+        JMP     WAITO
+ZZ0124:
+        POP     DX
+        MOV     AL,BYTE PTR LSR  ;timed out
+        MOV     BYTE PTR TOSR,AL
+        MOV     AL,1
+        MOV     BYTE PTR TOFLG,AL
+WAITF:
+        MOV     AL,BYTE PTR LSR
+        STC
+        RET
+WAITOK:
+        POP     DX
+        MOV     AL,BYTE PTR LSR
+        OR      AL,AL  ;NC
+        RET
+;
+; WCED -- wait until the write FIFO is empty and the command has ended
+; (WFE and CED), for a long time: about 30 s at 2 MHz, for the biggest
+; fill. WCEDS waits about 2 s. A = the SR, NC; or CY on a timeout.
+; Preserves BC, DE, HL.
+;
+WCED:
+        PUSH    CX
+        MOV     CL,16
+        JMP     WCED1
+WCEDS:
+        PUSH    CX
+        MOV     CL,1
+WCED1:
+        MOV     CH,SRWFE+SRCED
+        CALL    WAITB
+        POP     CX
+        RET
+;
+; PUTW -- write HL to the write FIFO, high byte first, once WFR says
+; there is room. CY on a timeout (the word is dropped). Preserves BC,
+; DE, HL.
+;
+PUTW:   PUSH    AX
+        PUSH    DX
+        MOV     DX,ACRSR
+        IN      AL,DX           ;room now? (the quick way, for bulk data)
+        TEST    AL,SRWFR
+        JZ      PUTWS
+PUTWO:  MOV     AX,BX
+        MOV     DX,ACRDAT
+        OUT     DX,AX           ;one word, high byte in AH
+        POP     DX
+        POP     AX
+        CLC
+        RET
+PUTWS:  PUSH    CX
+        MOV     CH,SRWFR
+        MOV     CL,1
+        CALL    WAITB
+        POP     CX
+        JNC     PUTWO
+        POP     DX
+        POP     AX
+        RET             ;(CY: the word is dropped)
+;
+; GETB -- A = the low byte of the next word of the read FIFO; GETW --
+; HL = the next word (one word IN, high byte in AH). The read FIFO holds
+; words on the 16-bit bus, so there is no byte read: GETB drops the high
+; byte. RFR means at least a whole word is there (manual 5.3), so it is
+; polled once per word. CY on a timeout (A = 0FFH, HL = 0FFFFH).
+; Preserves BC, DE.
+;
+GETB:   PUSH    BX
+        CALL    GETW
+        MOV     AL,BL
+        POP     BX
+        RET
+GETW:   PUSH    DX
+        MOV     DX,ACRSR
+        IN      AL,DX
+        TEST    AL,SRRFR
+        JNZ     GETWO
+        PUSH    CX
+        MOV     CH,SRRFR
+        MOV     CL,1
+        CALL    WAITB
+        POP     CX
+        JC      GETWT
+GETWO:  MOV     DX,ACRDAT
+        IN      AX,DX
+        MOV     BX,AX
+        POP     DX
+        CLC
+        RET
+GETWT:  MOV     BX,0FFFFH
+        MOV     AL,0FFH
+        POP     DX
+        STC
+        RET
+;
+; ABORT -- CCR ABT: stop any command, flush both FIFOs, clear CER and
+; ARD (the SR becomes 23H). Then CCR as it was, with no interrupts.
+; Preserves all but A.
+;
+ABORT:
+        PUSH    CX
+        PUSH    BX
+        MOV     CH,RCCR
+        MOV     AL,BYTE PTR CCRSH
+        OR      AL,80H  ;ABT
+        MOV     BH,AL
+        MOV     BL,0
+        CALL    WREG
+        MOV     AL,BYTE PTR CCRSH
+        MOV     BH,AL
+        CALL    WREG
+        POP     BX
+        POP     CX
+        RET
+;
+; DRAIN -- read and drop what is in the read FIFO (at most 64 bytes)
+;
+DRAIN:  PUSH    CX
+        PUSH    DX
+        MOV     CX,64
+DRAINL: MOV     DX,ACRSR
+        IN      AL,DX
+        TEST    AL,SRRFR
+        JZ      DRAINX
+        MOV     DX,ACRDAT
+        IN      AX,DX
+        LOOP    DRAINL
+DRAINX: POP     DX
+        POP     CX
+        RET
+;
+; WPR -- drawing parameter register A = HL (WPR command). CY on a
+; timeout. Preserves BC, DE, HL.
+; RPR -- HL = drawing parameter register A (RPR, the read FIFO).
+;
+WPR:
+        PUSH    BX
+        MOV     BH,OPWPR/100H
+        MOV     BL,AL
+        CALL    PUTW
+        POP     BX
+        JMP     PUTW
+RPR:
+        MOV     BH,OPRPR/100H
+        MOV     BL,AL
+        CALL    PUTW
+        JMP     GETW
+;
+; SETRWP -- RWP = word address C:HL (C = bits 19-16) on screen A (the
+; Pr0C screen field: DNBASE or DNUPR). Pr0C = screen + bits 19-12,
+; Pr0D = bits 11-0 shifted left 4. Preserves BC, DE, HL.
+;
+SETRWP:
+        PUSH    DX
+        PUSH    BX
+        MOV     DH,AL
+        MOV     AL,CL
+        ROL     AL,1
+        ROL     AL,1
+        ROL     AL,1
+        ROL     AL,1
+        AND     AL,0F0H
+        MOV     DL,AL
+        MOV     AL,BH
+        ROR     AL,1
+        ROR     AL,1
+        ROR     AL,1
+        ROR     AL,1
+        AND     AL,0FH
+        OR      AL,DL
+        MOV     DL,AL
+        XCHG    BX,DX
+        MOV     AL,0CH
+        CALL    WPR
+        XCHG    BX,DX
+        ADD     BX,BX
+        ADD     BX,BX
+        ADD     BX,BX
+        ADD     BX,BX
+        MOV     AL,0DH
+        CALL    WPR
+        POP     BX
+        POP     DX
+        RET
+;
+; SETMODE -- MODE register = A, kept in MODESH (MODE can't be read).
+; AMODE is never set: it would make 2CLK pixel clock / 4, about 16 MHz
+; from a 64 MHz oscillator, twice the HD63484-8's rating.
+;
+SETMODE:
+        AND     AL,1FH-MDAMOD
+        MOV     BYTE PTR MODESH,AL
+        OUT     MODEREG,AL
+        RET
+;
+
+        DSEG
+MODESH  DB      0  ;the MODE register (reset clears it)
+CCRSH   DB      03H  ;CCR's high byte less ABT: GBM
+TOFLG   DB      0  ;a wait timed out
+TOSR    DB      0  ;the SR when it did
+LSR     DB      0  ;the last SR a wait read
+
+        END

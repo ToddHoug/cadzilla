@@ -1,0 +1,676 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; REPORT.A86 -- czdiag: PASS/FAIL reporting, and 32-bit arithmetic
+;
+; A test is TBEGIN (its name), any number of TMISM/TMSG (each one an
+; error), then TEND, which prints one line:
+;
+;   PASS <name>
+;   FAIL <name> (<n> errors)
+;
+; The first few errors are printed above it, one line each:
+;
+;   ! <name> at <addr>: wrote <w> read <r> diff <w xor r> [note]
+;
+; so a run's output can be grepped (PASS/FAIL/INFO at a line's start).
+;
+        INCLUDE CZDIAG.INC
+        PUBLIC  ACC32,ADD32,CPY32,DIV32,LDOP,MUL16,NFAIL,NPASS,OP32,PDEC32,PFIX3,PINFO,REM32,SET32,SFAIL,SUB32,TAT,TATW,TBEGB,TBEGIN,TEND,TERRN,TEXP,TGOT,TMISM,TMSG,TNOTE,TSTAT,TSUMRY
+        EXTRN   ABORT:NEAR,CRLF:NEAR,PCHR:NEAR,PDEC:NEAR,PHEX2:NEAR,PHEX4:NEAR,PMSG:NEAR,PSPC:NEAR,PSTR:NEAR
+        DSEG
+        EXTRN   TOFLG:BYTE
+        EXTRN   TOSR:BYTE
+        CSEG
+;
+;
+MAXSHOW EQU     4  ;errors printed per test
+;
+; TBEGIN -- start the test named by the $-string at DE: 16-bit values,
+; 4-digit addresses, no note. TBEGB is the same for 8-bit values.
+;
+TBEGB:
+        LAHF
+        PUSH    AX
+        MOV     AL,2
+        JMP     TBEG1
+TBEGIN:
+        LAHF
+        PUSH    AX
+        MOV     AL,4
+TBEG1:
+        MOV     BYTE PTR TWID,AL
+        MOV     AL,4
+        MOV     BYTE PTR TATW,AL
+        PUSH    BX
+        XCHG    BX,DX
+        MOV     WORD PTR TNAME,BX
+        XCHG    BX,DX
+        MOV     BX,0
+        MOV     WORD PTR TERRN,BX
+        MOV     WORD PTR TNOTE,BX
+        MOV     WORD PTR TAT,BX
+        XOR     AL,AL
+        MOV     BYTE PTR TAT+2,AL
+        MOV     BYTE PTR TOFLG,AL
+        POP     BX
+        POP     AX
+        SAHF
+        RET
+;
+; TMISM -- one error: wrote TEXP, read TGOT, at TAT (TATW digits);
+; TNOTE, if not 0, is called to print more about it (TAT etc. in hand).
+; Preserves all registers.
+;
+TMISM:
+        LAHF
+        PUSH    AX
+        PUSH    CX
+        PUSH    DX
+        PUSH    BX
+        CALL    TCOUNT
+        JB      ZZ0131
+        JMP     TMISMX
+ZZ0131:
+        CALL    TBANG
+        CALL    PMSG
+        DB      ' at $'
+        MOV     AL,BYTE PTR TATW
+        CMP     AL,5
+        JAE     ZZ0132
+        JMP     TMIS4
+ZZ0132:
+        MOV     AL,BYTE PTR TAT+2
+        CALL    PHEX1X
+TMIS4:
+        MOV     BX,WORD PTR TAT
+        MOV     AL,BYTE PTR TATW
+        CMP     AL,2
+        JE      ZZ0133
+        JMP     TMIS4B
+ZZ0133:
+        MOV     AL,BL
+        CALL    PHEX2
+        JMP     TMIS5
+TMIS4B:
+        CALL    PHEX4
+TMIS5:
+        CALL    PMSG
+        DB      ': wrote $'
+        MOV     BX,WORD PTR TEXP
+        CALL    PVAL
+        CALL    PMSG
+        DB      ' read $'
+        MOV     BX,WORD PTR TGOT
+        CALL    PVAL
+        CALL    PMSG
+        DB      ' diff $'
+        MOV     AL,BYTE PTR TEXP
+        MOV     CH,AL
+        MOV     AL,BYTE PTR TGOT
+        XOR     AL,CH
+        MOV     BL,AL
+        MOV     AL,BYTE PTR TEXP+1
+        MOV     CH,AL
+        MOV     AL,BYTE PTR TGOT+1
+        XOR     AL,CH
+        MOV     BH,AL
+        CALL    PVAL
+        MOV     BX,WORD PTR TNOTE
+        MOV     AL,BH
+        OR      AL,BL
+        JNE     ZZ0134
+        JMP     TMISNL
+ZZ0134:
+        CALL    PSPC
+        MOV     DX,OFFSET TMISNL  ;call the note, returning to TMISNL
+        PUSH    DX
+        JMP     BX
+TMISNL:
+        CALL    CRLF
+TMISMX:
+        POP     BX
+        POP     DX
+        POP     CX
+        POP     AX
+        SAHF
+        RET
+;
+PHEX1X:
+        LAHF  ;one hex digit (an address's bits 19-16)
+        PUSH    AX
+        AND     AL,0FH
+        ADD     AL,'0'
+        CMP     AL,'9'+1
+        JAE     ZZ0135
+        JMP     PHX1
+ZZ0135:
+        ADD     AL,7
+PHX1:
+        CALL    PCHR
+        POP     AX
+        SAHF
+        RET
+;
+; PVAL -- HL as 2 or 4 hex digits, as the test's width says
+;
+PVAL:
+        MOV     AL,BYTE PTR TWID
+        CMP     AL,2
+        JE      ZZ0136
+        JMP     PHEX4
+ZZ0136:
+        MOV     AL,BL
+        JMP     PHEX2
+;
+; TMSG -- one error, described by the $-string at DE. Preserves all.
+;
+TMSG:
+        LAHF
+        PUSH    AX
+        PUSH    CX
+        PUSH    DX
+        PUSH    BX
+        CALL    TCOUNT
+        JB      ZZ0137
+        JMP     TMISMX
+ZZ0137:
+        PUSH    DX
+        CALL    TBANG
+        CALL    PMSG
+        DB      ': $'
+        POP     DX
+        CALL    PSTR
+        CALL    CRLF
+        JMP     TMISMX
+;
+; TCOUNT -- count an error: CY if it is to be printed. On the first
+; one past MAXSHOW, says the rest won't be.
+;
+TCOUNT:
+        MOV     BX,WORD PTR TERRN
+        INC     BX
+        MOV     AL,BH
+        OR      AL,BL
+        JE      ZZ0138
+        JMP     TCNT1
+ZZ0138:
+        DEC     BX  ;(stays at FFFFH)
+TCNT1:
+        MOV     WORD PTR TERRN,BX
+        MOV     AL,BH
+        OR      AL,AL
+        JE      ZZ0139  ;NC: past MAXSHOW
+        RET
+ZZ0139:
+        MOV     AL,BL
+        CMP     AL,MAXSHOW+1
+        JAE     ZZ0140
+        RET
+ZZ0140:
+        JE      ZZ0141
+        RET
+ZZ0141:
+        CALL    TBANG
+        CALL    PMSG
+        DB      ': further errors not shown',CR,LF,'$'
+        OR      AL,AL
+        RET
+;
+TBANG:
+        CALL    PMSG
+        DB      '  ! $'
+        MOV     BX,WORD PTR TNAME
+        XCHG    BX,DX
+        JMP     PSTR
+;
+; TEND -- end the test: a hardware timeout counts as one more error
+; (and aborts the ACRTC). Prints PASS or FAIL and counts it.
+; Returns Z for PASS, NZ for FAIL. Preserves BC, DE, HL.
+;
+TEND:
+        PUSH    CX
+        PUSH    DX
+        PUSH    BX
+        MOV     AL,BYTE PTR TOFLG
+        OR      AL,AL
+        JNE     ZZ0142
+        JMP     TEND1
+ZZ0142:
+        MOV     DX,OFFSET TOMSG
+        CALL    TMSG
+        CALL    PMSG  ;(the SR when it gave up)
+        DB      '    SR was $'
+        MOV     AL,BYTE PTR TOSR
+        CALL    PHEX2
+        CALL    CRLF
+        CALL    ABORT
+        XOR     AL,AL
+        MOV     BYTE PTR TOFLG,AL
+TEND1:
+        MOV     BX,WORD PTR TERRN
+        MOV     AL,BH
+        OR      AL,BL
+        JE      ZZ0143
+        JMP     TENDF
+ZZ0143:
+        CALL    PMSG
+        DB      'PASS $'
+        MOV     BX,WORD PTR TNAME
+        XCHG    BX,DX
+        CALL    PSTR
+        CALL    CRLF
+        MOV     BX,WORD PTR NPASS
+        INC     BX
+        MOV     WORD PTR NPASS,BX
+        XOR     AL,AL  ;Z
+        JMP     TENDX
+TENDF:
+        CALL    PMSG
+        DB      'FAIL $'
+        MOV     BX,WORD PTR TNAME
+        XCHG    BX,DX
+        CALL    PSTR
+        CALL    PMSG
+        DB      ' ($'
+        MOV     BX,WORD PTR TERRN
+        CALL    PDEC
+        CALL    PMSG
+        DB      ' error$'
+        DEC     BX
+        MOV     AL,BH
+        OR      AL,BL
+        JNE     ZZ0144
+        JMP     TENDF1
+ZZ0144:
+        MOV     AL,'s'
+        CALL    PCHR
+TENDF1:
+        MOV     AL,')'
+        CALL    PCHR
+        CALL    CRLF
+        MOV     BX,WORD PTR NFAIL
+        INC     BX
+        MOV     WORD PTR NFAIL,BX
+        MOV     BX,WORD PTR SFAIL
+        INC     BX
+        MOV     WORD PTR SFAIL,BX
+        OR      AL,1  ;NZ
+TENDX:
+        POP     BX
+        POP     DX
+        POP     CX
+        RET
+;
+;
+; PINFO -- print "  INFO " and the $-string after the CALL, then a new
+; line:   CALL PINFO / DB "text$"
+;
+PINFO:
+        MOV     BP,SP
+        XCHG    BX,[BP]
+        LAHF
+        PUSH    AX
+        CALL    PMSG
+        DB      'INFO $'
+PINFL:
+        MOV     AL,CS:[BX]
+        INC     BX
+        CMP     AL,'$'
+        JNE     ZZ0145
+        JMP     PINFX
+ZZ0145:
+        CALL    PCHR
+        JMP     PINFL
+PINFX:
+        CALL    CRLF
+        POP     AX
+        SAHF
+        MOV     BP,SP
+        XCHG    BX,[BP]
+        RET
+;
+; TSUMRY -- the totals line
+;
+TSUMRY:
+        CALL    PMSG
+        DB      'czdiag: $'
+        MOV     BX,WORD PTR NPASS
+        CALL    PDEC
+        CALL    PMSG
+        DB      ' passed, $'
+        MOV     BX,WORD PTR NFAIL
+        CALL    PDEC
+        CALL    PMSG
+        DB      ' failed',CR,LF,'$'
+        RET
+;
+; TSTAT -- A = 0 if this test has no error yet, else NZ (TERRN or a
+; timeout). Preserves BC, DE, HL.
+;
+TSTAT:
+        PUSH    BX
+        MOV     BX,WORD PTR TERRN
+        MOV     AL,BH
+        OR      AL,BL
+        POP     BX
+        JE      ZZ0146
+        RET
+ZZ0146:
+        MOV     AL,BYTE PTR TOFLG
+        OR      AL,AL
+        RET
+;
+;
+; ---- 32-bit arithmetic: little-endian 4-byte operands in memory ----
+;
+; SET32 -- (HL) = DE, zero-extended
+;
+SET32:
+        PUSH    BX
+        MOV     BYTE PTR [BX],DL
+        INC     BX
+        MOV     BYTE PTR [BX],DH
+        INC     BX
+        MOV     BYTE PTR [BX],0
+        INC     BX
+        MOV     BYTE PTR [BX],0
+        POP     BX
+        RET
+;
+; LDOP -- OP32 = DE
+;
+LDOP:
+        PUSH    BX
+        MOV     BX,OFFSET OP32
+        CALL    SET32
+        POP     BX
+        RET
+;
+; CPY32 -- (HL) = (DE)
+;
+CPY32:
+        PUSH    CX
+        PUSH    DX
+        PUSH    BX
+        MOV     CH,4
+CPY32L:
+        XCHG    BX,DX
+        MOV     AL,[BX]
+        XCHG    BX,DX
+        MOV     BYTE PTR [BX],AL
+        INC     DX
+        INC     BX
+        DEC     CH
+        JE      ZZ0147
+        JMP     CPY32L
+ZZ0147:
+        POP     BX
+        POP     DX
+        POP     CX
+        RET
+;
+; ADD32 -- (HL) += (DE); CY out
+;
+ADD32:
+        PUSH    CX
+        PUSH    DX
+        PUSH    BX
+        MOV     CH,4
+        OR      AL,AL
+ADD32L:
+        XCHG    BX,DX
+        MOV     AL,[BX]
+        XCHG    BX,DX
+        ADC     AL,BYTE PTR [BX]
+        MOV     BYTE PTR [BX],AL
+        INC     DX
+        INC     BX
+        DEC     CH
+        JE      ZZ0148
+        JMP     ADD32L
+ZZ0148:
+        POP     BX
+        POP     DX
+        POP     CX
+        RET
+;
+; SUB32 -- (HL) -= (DE); CY = borrow
+;
+SUB32:
+        PUSH    CX
+        PUSH    DX
+        PUSH    BX
+        MOV     CH,4
+        OR      AL,AL
+SUB32L:
+        XCHG    BX,DX
+        MOV     AL,[BX]
+        XCHG    BX,DX
+        MOV     CL,AL
+        MOV     AL,BYTE PTR [BX]
+        SBB     AL,CL
+        MOV     BYTE PTR [BX],AL
+        INC     DX
+        INC     BX
+        DEC     CH
+        JE      ZZ0149
+        JMP     SUB32L
+ZZ0149:
+        POP     BX
+        POP     DX
+        POP     CX
+        RET
+;
+; RL32 -- (HL) = (HL) * 2 + CY; CY = the bit shifted out
+;
+RL32:
+        PUSH    CX
+        PUSH    BX
+        MOV     CH,4
+RL32L:
+        MOV     AL,BYTE PTR [BX]
+        RCL     AL,1
+        MOV     BYTE PTR [BX],AL
+        INC     BX
+        DEC     CH
+        JE      ZZ0150
+        JMP     RL32L
+ZZ0150:
+        POP     BX
+        POP     CX
+        RET
+;
+; MUL16 -- ACC32 = ACC32 * DE (the low 32 bits). Preserves BC, DE, HL.
+;
+MUL16:
+        PUSH    CX
+        PUSH    DX
+        PUSH    BX
+        MOV     BX,OFFSET MTMP  ;MTMP = 0
+        PUSH    DX
+        MOV     DX,0
+        CALL    SET32
+        POP     DX
+        MOV     CH,16
+MULL:
+        MOV     BX,OFFSET MTMP  ;MTMP *= 2
+        OR      AL,AL
+        CALL    RL32
+        XCHG    BX,DX  ;next bit of DE, from the top
+        ADD     BX,BX
+        XCHG    BX,DX
+        JB      ZZ0151
+        JMP     MULN
+ZZ0151:
+        MOV     BX,OFFSET MTMP
+        PUSH    DX
+        MOV     DX,OFFSET ACC32
+        CALL    ADD32
+        POP     DX
+MULN:
+        DEC     CH
+        JE      ZZ0152
+        JMP     MULL
+ZZ0152:
+        MOV     BX,OFFSET ACC32
+        MOV     DX,OFFSET MTMP
+        CALL    CPY32
+        POP     BX
+        POP     DX
+        POP     CX
+        RET
+;
+; DIV32 -- ACC32 = ACC32 / OP32, REM32 = the remainder (OP32 <> 0).
+; Preserves BC, DE, HL.
+;
+DIV32:
+        PUSH    CX
+        PUSH    DX
+        PUSH    BX
+        MOV     BX,OFFSET REM32
+        MOV     DX,0
+        CALL    SET32
+        MOV     CH,32
+DIVL:
+        MOV     BX,OFFSET ACC32  ;REM:ACC shifted left one
+        OR      AL,AL
+        CALL    RL32
+        MOV     BX,OFFSET REM32
+        CALL    RL32
+        MOV     BX,OFFSET MTMP  ;REM >= OP?
+        MOV     DX,OFFSET REM32
+        CALL    CPY32
+        MOV     DX,OFFSET OP32
+        CALL    SUB32
+        JAE     ZZ0153
+        JMP     DIVN
+ZZ0153:
+        MOV     BX,OFFSET REM32  ;yes: REM -= OP, quotient bit 1
+        MOV     DX,OFFSET MTMP
+        CALL    CPY32
+        MOV     AL,BYTE PTR ACC32
+        OR      AL,1
+        MOV     BYTE PTR ACC32,AL
+DIVN:
+        DEC     CH
+        JE      ZZ0154
+        JMP     DIVL
+ZZ0154:
+        POP     BX
+        POP     DX
+        POP     CX
+        RET
+;
+; PDEC32 -- print ACC32 in decimal (ACC32 is destroyed)
+;
+PDEC32:
+        PUSH    CX
+        PUSH    DX
+        PUSH    BX
+        MOV     DX,10
+        CALL    LDOP
+        MOV     CH,0
+PD32L:
+        CALL    DIV32
+        MOV     AL,BYTE PTR REM32
+        LAHF
+        PUSH    AX
+        INC     CH
+        MOV     BX,OFFSET ACC32  ;until the quotient is 0
+        MOV     AL,BYTE PTR [BX]
+        INC     BX
+        OR      AL,BYTE PTR [BX]
+        INC     BX
+        OR      AL,BYTE PTR [BX]
+        INC     BX
+        OR      AL,BYTE PTR [BX]
+        JE      ZZ0155
+        JMP     PD32L
+ZZ0155:
+PD32O:
+        POP     AX
+        SAHF
+        ADD     AL,'0'
+        CALL    PCHR
+        DEC     CH
+        JE      ZZ0156
+        JMP     PD32O
+ZZ0156:
+        POP     BX
+        POP     DX
+        POP     CX
+        RET
+;
+; PFIX3 -- print ACC32 / 1000 with three decimals, e.g. 65000 as
+; 65.000 (ACC32 is destroyed)
+;
+PFIX3:
+        PUSH    CX
+        PUSH    DX
+        MOV     DX,1000
+        CALL    LDOP
+        CALL    DIV32
+        MOV     BX,WORD PTR REM32  ;(< 1000: 16 bits)
+        PUSH    BX
+        CALL    PDEC32
+        MOV     AL,'.'
+        CALL    PCHR
+        POP     BX
+        MOV     DX,100  ;three digits, zeros kept
+        CALL    PDIG
+        MOV     DX,10
+        CALL    PDIG
+        MOV     AL,BL
+        ADD     AL,'0'
+        CALL    PCHR
+        POP     DX
+        POP     CX
+        RET
+;
+; PDIG -- print HL / DE (one digit), HL = the remainder
+;
+PDIG:
+        MOV     AL,'0'
+PDIGL:
+        LAHF
+        PUSH    AX
+        MOV     AL,BL
+        SUB     AL,DL
+        MOV     CL,AL
+        MOV     AL,BH
+        SBB     AL,DH
+        JAE     ZZ0157
+        JMP     PDIGX
+ZZ0157:
+        MOV     BH,AL
+        MOV     BL,CL
+        POP     AX
+        SAHF
+        INC     AL
+        JMP     PDIGL
+PDIGX:
+        POP     AX
+        SAHF
+        JMP     PCHR
+;
+
+        DSEG
+TOMSG   DB      'ACRTC timeout -- it stopped answering$'
+TNAME   DW      0
+TERRN   DW      0  ;errors in this test
+TWID    DB      4  ;value digits: 2 or 4
+TATW    DB      4  ;address digits: 2, 4 or 5
+TNOTE   DW      0  ;routine printing more about an error
+TEXP    DW      0
+TGOT    DW      0
+TAT     DB      0,0,0  ;the address, up to 20 bits
+NPASS   DW      0
+NFAIL   DW      0
+SFAIL   DW      0  ;failures in the current stage
+ACC32   DB      0,0,0,0
+OP32    DB      0,0,0,0
+REM32   DB      0,0,0,0
+MTMP    DB      0,0,0,0
+
+        END

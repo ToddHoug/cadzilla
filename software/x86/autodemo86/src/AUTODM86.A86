@@ -1,0 +1,1101 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; AUTODM86.A86 -- CADzilla free-running demo for CP/M-86 (RASM86, cz86gfx)
+;
+; The 8086 port of z88dk/autodemo. An attract-mode demo: seven screens, each
+; drawing all the time, change by themselves every few seconds and cycle for
+; ever. No keys are needed. A key pauses it (any key resumes); ESC, ^C or Q
+; quits.
+;
+;   1  Bouncing vectors   two end points, each flying on its own random path
+;                         until it meets a screen edge, where it reflects
+;                         and takes a new random path. A line joins them
+;                         every step and the last 48 stay on the screen.
+;   2  Circles to         three balls bounce about, each squeezing from a
+;      ellipses           circle to a wide, a round, then a tall ellipse
+;                         and back (EOR drawing: drawn twice is erased)
+;   3  Palette tunnel     32 nested outlines, drawn once; a colour wheel
+;                         rotated through their palette entries each step
+;   4  String art         four corner fans of straight lines, drawn
+;                         line by line and drawn again in rotated colours
+;   5  Polygons           a square, a hexagon and a triangle turning in
+;                         opposite directions, leaving trails
+;   6  Radar              range rings, blips and a sweeping ray with a
+;                         trail (EOR: the ray lights the blips it passes)
+;   7  Confetti           random boxes, outlines, circles and lines, wiped
+;                         away by a moving black band
+;
+; Resolution. AUTODM86 takes the monitor mode from the CP/M command tail:
+; AUTODM86 (or AUTODM86 1024) is 1024x768, AUTODM86 800 is 800x600 and
+; AUTODM86 640 is 640x480. It must match the machine's cad0 `mode`
+; (machine.toml; the real board's monitor). Every screen reads its sizes
+; from the mode's parameter block (MODTK, MODT8, MODT6 in ADTAB.INC, which
+; tools/mktables.py writes), and the polygon and radar tables come in one
+; set a mode.
+;
+; Timing. The board has no timer and the ACRTC status has no vertical sync
+; bit, so each screen runs a fixed number of steps (CNTn), each followed by
+; a delay of DLAn passes of DELAY (about DLSC loop instructions a pass).
+; The numbers are the 8080 version's, which gave 2.5 to 3.5 seconds a
+; screen on a 2 MHz 8080 (a pass was 24 T-states, 12 us); DLSC scales a
+; pass to the same time on an 8 MHz 8086. The ACRTC draws at its own
+; speed, so retune on a real board.
+;
+; Nothing here uses PAINT, the AREA stop modes, the overlay or text.
+;
+        INCLUDE CZ86GFX.INC
+;
+        EXTRN   PRINT:NEAR
+        EXTRN   CZINIT:NEAR, CZCLS:NEAR, CZCOL:NEAR, CZOPM:NEAR
+        EXTRN   CZMOVE:NEAR, CZLINE:NEAR, CZRECT:NEAR, CZFRCT:NEAR
+        EXTRN   CZCRCL:NEAR, CZELPS:NEAR, CZPLG:NEAR, CZPALD:NEAR
+        EXTRN   CZWAIT:NEAR, CZABT:NEAR
+;
+; ---- tuning: steps per screen (CNTn) and delay passes per step (DLAn) ----
+;
+CNT1    EQU     100
+DLA1    EQU     2000
+CNT2    EQU     60
+DLA2    EQU     0
+CNT3    EQU     120
+DLA3    EQU     1400
+CNT4    EQU     96
+DLA4    EQU     1700
+CNT5    EQU     96
+DLA5    EQU     1500
+CNT6    EQU     96
+DLA6    EQU     2000
+CNT7    EQU     62
+DLA7    EQU     0
+DLSC    EQU     5               ;loop instructions a pass of DELAY
+;
+NRING   EQU     48              ;screen 1: lines kept on the screen
+NBALL   EQU     3               ;screen 2: balls
+BSZ     EQU     24              ;screen 2: bytes per ball (12 words)
+;
+BDOS    EQU     224
+CR      EQU     0DH
+LF      EQU     0AH
+KESC    EQU     1BH
+CTLC    EQU     03H
+;
+        DSEG                    ;(an EXTRN takes the segment it is in)
+        EXTRN   CZM640:BYTE, CZM800:BYTE, CZM1K:BYTE
+        EXTRN   CZXMAX:WORD, CZYMAX:WORD, CZDM:BYTE
+        CSEG
+;
+START:  MOV     AX,DS           ;the string moves need ES = DS,
+        MOV     ES,AX           ;and the program runs on its own stack
+        CLD
+        CLI
+        MOV     SS,AX
+        MOV     SP,OFFSET STKTOP
+        STI
+;
+        MOV     DX,OFFSET MSGHI
+        CALL    PRINT
+        MOV     SI,80H          ;the command tail: AUTODM86 [640|800|1024]
+        LODSB
+        MOV     CL,AL
+        XOR     CH,CH
+ARG:    JCXZ    MODEK           ;no argument: 1024x768
+        LODSB
+        DEC     CX
+        CMP     AL,' '
+        JE      ARG
+        CMP     AL,'6'
+        JE      MODE6
+        CMP     AL,'8'
+        JE      MODE8
+MODEK:  MOV     BX,OFFSET MODTK
+        MOV     DX,OFFSET MSG1K
+        MOV     AX,OFFSET CZM1K
+        JMP     MODGO
+MODE8:  MOV     BX,OFFSET MODT8
+        MOV     DX,OFFSET MSG800
+        MOV     AX,OFFSET CZM800
+        JMP     MODGO
+MODE6:  MOV     BX,OFFSET MODT6
+        MOV     DX,OFFSET MSG640
+        MOV     AX,OFFSET CZM640
+MODGO:  MOV     MODP,AX         ;the library's mode descriptor
+        CALL    PRINT           ;its name
+        MOV     SI,BX           ;the mode's parameter block: copy it to PRM
+        MOV     DI,OFFSET PRM
+        MOV     CX,(OFFSET PRMEND-OFFSET PRM)/2
+        REP     MOVSW
+        MOV     SI,MODP
+        CALL    CZINIT          ;default palette, screen cleared
+        MOV     AX,CZXMAX
+        MOV     XMX,AX
+        MOV     AX,CZYMAX
+        MOV     YMX,AX
+        MOV     CURSCR,OFFSET SCRTAB
+;
+; The screen loop: fetch the next row of SCRTAB (wrapping at its end),
+; name the screen on the console, run its INIT once and its STEP N times.
+;
+NEXT:   MOV     BX,CURSCR
+        MOV     AX,[BX]
+        OR      AX,AX
+        JNZ     GOT
+        MOV     BX,OFFSET SCRTAB        ;end of the table: round again
+GOT:    MOV     AX,[BX]
+        MOV     INITP,AX
+        MOV     AX,2[BX]
+        MOV     STEPP,AX
+        MOV     AX,4[BX]
+        MOV     STEPS,AX
+        MOV     AX,6[BX]
+        MOV     DLYV,AX
+        MOV     DX,8[BX]
+        ADD     BX,10
+        MOV     CURSCR,BX
+        CALL    PRINT
+        MOV     AX,INITP
+        CALL    AX
+;
+RUN:    MOV     AX,STEPP
+        CALL    AX
+        CALL    POLL
+        CALL    DELAY
+        DEC     STEPS
+        JNZ     RUN
+        CALL    CZWAIT          ;let the screen finish
+        JZ      NEXT
+        CALL    CZABT           ;a command error: clear it and go on
+        JMP     NEXT
+;
+EXIT:   MOV     DX,OFFSET MSGBYE
+        CALL    PRINT
+        MOV     CL,0            ;function 0, system reset
+        MOV     DL,0
+        INT     BDOS
+;
+;
+; ================= console, keys, delay =================
+;
+; POLL -- look for a key without waiting. ESC, ^C and Q quit; any other
+; key pauses until the next one, which resumes (or quits, if it is one of
+; those three).
+;
+POLL:   MOV     DL,0FFH         ;direct console I/O, no wait
+        MOV     CL,6
+        INT     BDOS
+        PUSH    DS              ;(the BDOS returns with its own ES)
+        POP     ES
+        OR      AL,AL
+        JZ      POLLX
+        CALL    ISQ
+        JE      EXIT
+        MOV     DX,OFFSET MSGPAU
+        CALL    PRINT
+PWAIT:  MOV     DL,0FFH
+        MOV     CL,6
+        INT     BDOS
+        PUSH    DS              ;(the BDOS returns with its own ES)
+        POP     ES
+        OR      AL,AL
+        JZ      PWAIT
+        CALL    ISQ
+        JE      EXIT
+        MOV     DX,OFFSET MSGRUN
+        JMP     PRINT
+POLLX:  RET
+;
+ISQ:    CMP     AL,KESC         ;ZF if AL is a quit key
+        JE      ISQX
+        CMP     AL,CTLC
+        JE      ISQX
+        CMP     AL,'Q'
+        JE      ISQX
+        CMP     AL,'q'
+ISQX:   RET
+;
+; DELAY -- DLYV passes of DLSC loops
+;
+DELAY:  MOV     DX,DLYV
+        OR      DX,DX
+        JZ      DLX
+DLP:    MOV     CX,DLSC
+DLQ:    LOOP    DLQ
+        DEC     DX
+        JNZ     DLP
+DLX:    RET
+;
+;
+; ================= small helpers =================
+;
+; RAND -- 16-bit xorshift (7,9,8): SEED = next value, returned in AX.
+; Preserves everything else.
+;
+RAND:   PUSH    CX
+        PUSH    DX
+        MOV     AX,SEED
+        MOV     DX,AX           ;x ^= x << 7
+        MOV     CL,7
+        SHL     DX,CL
+        XOR     AX,DX
+        MOV     DX,AX           ;x ^= x >> 9
+        MOV     CL,9
+        SHR     DX,CL
+        XOR     AX,DX
+        MOV     DX,AX           ;x ^= x << 8
+        MOV     DH,DL
+        XOR     DL,DL
+        XOR     AX,DX
+        MOV     SEED,AX
+        POP     DX
+        POP     CX
+        RET
+;
+; RVELP -- AX = a random speed, 3..18 (6..36 if SPDSH). RVELS -- the same
+; with a random sign.
+;
+RVELP:  CALL    RAND
+        AND     AX,15
+        ADD     AX,3
+        CMP     SPDSH,0         ;nonzero: twice as fast
+        JE      RVPX
+        SHL     AX,1
+RVPX:   RET
+;
+RVELS:  CALL    RVELP
+        PUSH    AX
+        CALL    RAND
+        TEST    AH,1
+        POP     AX
+        JZ      RVSX
+        NEG     AX
+RVSX:   RET
+;
+; NEWVEL -- the word at DI = a new random velocity
+;
+NEWVEL: CALL    RVELS
+        MOV     [DI],AX
+        RET
+;
+; DRSEG -- draw the line whose end points x0,y0,x1,y1 (four words) are
+; at SI, in the current colour and drawing mode. SI ends past them.
+;
+DRSEG:  LODSW
+        MOV     BX,AX
+        LODSW
+        MOV     CX,AX
+        CALL    CZMOVE
+        LODSW
+        MOV     BX,AX
+        LODSW
+        MOV     CX,AX
+        JMP     CZLINE
+;
+; RNDC -- SI -> three words: a centre, an offset, a mask. Returns AX =
+; centre - offset + (a random number & mask). Clobbers DX.
+;
+RNDC:   MOV     AX,[SI]
+        SUB     AX,2[SI]
+        MOV     DX,AX
+        CALL    RAND
+        AND     AX,4[SI]
+        ADD     AX,DX
+        RET
+;
+; MIRR -- CL <> 0: AX = DX - AX (a reflection in 0..DX)
+;
+MIRR:   OR      CL,CL
+        JZ      MIRRX
+        NEG     AX
+        ADD     AX,DX
+MIRRX:  RET
+;
+; SCRINI -- start of every screen: default palette, replace mode, black
+;
+SCRINI: CALL    CZPALD
+        XOR     AL,AL
+        CALL    CZOPM
+        XOR     AL,AL
+        JMP     CZCLS
+;
+; A mover is four words: X, Y, VX, VY. MOVEA advances one axis of it:
+; BX -> the position, whose velocity is 4 bytes on, AX = the largest
+; position allowed. Going past 0 or AX puts it on that edge and gives it a
+; new random speed away from the edge. Returns AL <> 0 if it bounced.
+; Preserves BX.
+;
+MOVEA:  MOV     DX,AX
+        MOV     AX,[BX]
+        ADD     AX,4[BX]
+        JS      MALOW           ;went below 0
+        CMP     AX,DX
+        JA      MAHIGH          ;went past the top
+        MOV     [BX],AX
+        XOR     AL,AL
+        RET
+MALOW:  MOV     WORD PTR [BX],0 ;on the edge
+        CALL    RVELP           ;away from it: positive
+        MOV     4[BX],AX
+        MOV     AL,1
+        RET
+MAHIGH: MOV     [BX],DX         ;on the far edge
+        CALL    RVELP
+        NEG     AX              ;negative
+        MOV     4[BX],AX
+        MOV     AL,1
+        RET
+;
+; MOVEEP -- move the mover at BX one step inside 0..XMAXV, 0..YMAXV. When
+; one axis bounces, the other axis gets a new random velocity too: a new
+; path. Preserves BX.
+;
+MOVEEP: PUSH    BX
+        MOV     AX,XMAXV
+        CALL    MOVEA
+        OR      AL,AL
+        JZ      MEP1
+        LEA     DI,6[BX]
+        CALL    NEWVEL          ;X bounced: new VY
+MEP1:   INC     BX
+        INC     BX
+        MOV     AX,YMAXV
+        CALL    MOVEA
+        OR      AL,AL
+        JZ      MEPX
+        LEA     DI,2[BX]
+        CALL    NEWVEL          ;Y bounced: new VX
+MEPX:   POP     BX
+        RET
+;
+; EPINIT -- the mover at BX: a random place and random velocities
+;
+EPINIT: CALL    RAND
+        AND     AX,3FFH         ;X = 0..1023
+        MOV     [BX],AX
+        CALL    RAND
+        AND     AX,1FFH         ;Y = 0..511
+        MOV     2[BX],AX
+        LEA     DI,4[BX]
+        CALL    NEWVEL
+        LEA     DI,6[BX]
+        JMP     NEWVEL
+;
+;
+; ================= screen 1: bouncing vectors =================
+;
+; EP0 and EP1 are the two end points. RING holds the last NRING lines (x0,
+; y0,x1,y1) with RCOL their colours (0 = empty); RIDX is the oldest.
+;
+S1INIT: CALL    SCRINI
+        MOV     SPDSH,1         ;fast
+        MOV     AX,XMX
+        MOV     XMAXV,AX
+        MOV     AX,YMX
+        MOV     YMAXV,AX
+        MOV     DI,OFFSET RCOL
+        MOV     CX,NRING
+        XOR     AL,AL
+S1CLR:  MOV     [DI],AL
+        INC     DI
+        LOOP    S1CLR
+        MOV     RIDX,AL
+        MOV     LCOL,AL
+        MOV     BX,OFFSET EP0
+        CALL    EPINIT
+        MOV     BX,OFFSET EP1
+        JMP     EPINIT
+;
+; RPTR -- SI -> the ring entry RIDX
+;
+RPTR:   MOV     AL,RIDX
+        XOR     AH,AH
+        SHL     AX,1
+        SHL     AX,1
+        SHL     AX,1
+        ADD     AX,OFFSET RING
+        MOV     SI,AX
+        RET
+;
+S1STEP: MOV     AL,RIDX         ;erase the oldest line, if there is one
+        XOR     AH,AH
+        MOV     BX,AX
+        MOV     AL,RCOL[BX]
+        OR      AL,AL
+        JZ      S1MOV
+        XOR     AL,AL
+        CALL    CZCOL
+        CALL    RPTR
+        CALL    DRSEG
+S1MOV:  MOV     BX,OFFSET EP0
+        CALL    MOVEEP
+        MOV     BX,OFFSET EP1
+        CALL    MOVEEP
+        CALL    RPTR            ;the new line takes the oldest one's place
+        MOV     DI,SI
+        MOV     SI,OFFSET EP0   ;X and Y of the first end point
+        MOVSW
+        MOVSW
+        MOV     SI,OFFSET EP1
+        MOVSW
+        MOVSW
+        MOV     AL,LCOL         ;colours drift through the hues
+        ADD     AL,5
+        MOV     LCOL,AL
+        OR      AL,18H          ;never dark
+        MOV     CL,AL
+        MOV     AL,RIDX
+        XOR     AH,AH
+        MOV     BX,AX
+        MOV     RCOL[BX],CL
+        MOV     AL,CL
+        CALL    CZCOL
+        CALL    RPTR
+        CALL    DRSEG
+        MOV     AL,RIDX
+        INC     AL
+        CMP     AL,NRING
+        JNE     S1X
+        XOR     AL,AL
+S1X:    MOV     RIDX,AL
+        RET
+;
+;
+; ================= screen 2: bouncing circles to ellipses =================
+;
+; The radii stay within what the chip's ELPS command can take (+-12 round
+; 24..31, checked against CZELPS's rule); CZELPS draws anything else as a
+; polygon, much slower.
+; A ball is twelve words: X,Y,VX,VY (a mover; X,Y is its top-left corner,
+; so it bounces 12 pixels past its radius), then R (radius, 24..31), PH
+; (wave phase), PHV (phase speed), COL, and what is on the screen now:
+; centre OX,OY and semi-axes ORX,ORY (ORX = 0: nothing yet). Drawn in EOR:
+; the same call erases it.
+;
+BR      EQU     8               ;the ball's fields
+BPH     EQU     10
+BPHV    EQU     12
+BCOL    EQU     14
+BOX     EQU     16
+BOY     EQU     18
+BORX    EQU     20
+BORY    EQU     22
+;
+S2INIT: CALL    SCRINI
+        MOV     AL,OMEOR
+        CALL    CZOPM
+        MOV     SPDSH,0         ;slower
+        MOV     S2IDX,0
+        MOV     BX,OFFSET BALLS
+        MOV     CX,NBALL
+S2I1:   PUSH    CX
+        CALL    BALLIN
+        POP     CX
+        ADD     BX,BSZ
+        LOOP    S2I1
+        RET
+;
+BALLIN: CALL    EPINIT          ;BX = the ball: place and velocities
+        CALL    RAND
+        MOV     DX,AX
+        AND     AX,7
+        ADD     AX,24
+        MOV     BR[BX],AX       ;R
+        MOV     AL,DH
+        AND     AX,63           ;(AH is junk: the mask clears it)
+        MOV     BPH[BX],AX      ;phase
+        CALL    RAND
+        AND     AX,3
+        ADD     AX,2
+        MOV     BPHV[BX],AX     ;phase speed 2..5
+        MOV     AL,S2IDX
+        XOR     AH,AH
+        INC     S2IDX
+        MOV     SI,AX
+        MOV     AL,BCOLS[SI]
+        XOR     AH,AH
+        MOV     BCOL[BX],AX
+        XOR     AX,AX           ;nothing drawn yet
+        MOV     BOX[BX],AX
+        MOV     BOY[BX],AX
+        MOV     BORX[BX],AX
+        MOV     BORY[BX],AX
+        RET
+;
+S2STEP: MOV     SI,OFFSET BALLS
+        MOV     CX,NBALL
+S2LP:   PUSH    CX
+        CALL    BALLST
+        POP     CX
+        ADD     SI,BSZ
+        LOOP    S2LP
+        RET
+;
+; ELLDRW -- draw the ellipse at ECXV,ECYV (semi-axes ERXV,ERYV) in colour
+; AL
+;
+ELLDRW: CALL    CZCOL
+        MOV     BX,ECXV
+        MOV     CX,ECYV
+        CALL    CZMOVE
+        MOV     BX,ERXV
+        MOV     CX,ERYV
+        JMP     CZELPS
+;
+; BALLST -- one step of the ball at SI
+;
+BALLST: MOV     AX,BORX[SI]     ;erase what the ball drew last time
+        OR      AX,AX
+        JZ      BSMOVE
+        MOV     AX,BOX[SI]
+        MOV     ECXV,AX
+        MOV     AX,BOY[SI]
+        MOV     ECYV,AX
+        MOV     AX,BORX[SI]
+        MOV     ERXV,AX
+        MOV     AX,BORY[SI]
+        MOV     ERYV,AX
+        MOV     AL,BCOL[SI]
+        CALL    ELLDRW
+BSMOVE: MOV     AX,BR[SI]       ;M = R + 12, the ball's reach
+        ADD     AX,12
+        MOV     MM,AX
+        SHL     AX,1            ;2M
+        MOV     DX,XMX
+        SUB     DX,AX
+        MOV     XMAXV,DX
+        MOV     DX,YMX
+        SUB     DX,AX
+        MOV     YMAXV,DX
+        MOV     BX,SI
+        CALL    MOVEEP
+        MOV     AX,BPH[SI]      ;phase += speed
+        ADD     AX,BPHV[SI]
+        AND     AX,63
+        MOV     BPH[SI],AX
+        MOV     BX,AX           ;d = WAVE[phase], -12..12
+        MOV     AL,WAVE[BX]
+        CBW
+        MOV     DX,AX
+        MOV     AX,BR[SI]
+        MOV     BX,AX
+        ADD     AX,DX           ;rx = R + d
+        MOV     ERXV,AX
+        SUB     BX,DX           ;ry = R - d
+        MOV     ERYV,BX
+        MOV     AX,[SI]         ;centre = corner + M
+        ADD     AX,MM
+        MOV     ECXV,AX
+        MOV     AX,2[SI]
+        ADD     AX,MM
+        MOV     ECYV,AX
+        MOV     AL,BCOL[SI]
+        CALL    ELLDRW
+        MOV     AX,ECXV         ;remember it for the erase
+        MOV     BOX[SI],AX
+        MOV     AX,ECYV
+        MOV     BOY[SI],AX
+        MOV     AX,ERXV
+        MOV     BORX[SI],AX
+        MOV     AX,ERYV
+        MOV     BORY[SI],AX
+        RET
+;
+;
+; ================= screen 3: palette tunnel =================
+;
+; 32 nested outlines in palette entries 1..32, each 3 pixels thick, drawn
+; once (filled boxes would repaint the screen 32 times over, which takes
+; seconds). Each step loads 32 colours from the wheel, one further round it
+; than last time.
+;
+S3INIT: CALL    SCRINI
+        XOR     AX,AX
+        MOV     S3X,AX
+        MOV     S3Y,AX
+        MOV     S3C,1
+S3LP1:  MOV     AL,S3C
+        CALL    CZCOL
+        MOV     AX,YMX          ;Y1 = YMAX - Y0, X1 = XMAX - X0
+        SUB     AX,S3Y
+        MOV     S3YE,AX
+        MOV     AX,XMX
+        SUB     AX,S3X
+        MOV     S3XE,AX
+        MOV     S3J,3
+S3LJ:   MOV     BX,S3X
+        MOV     CX,S3Y
+        CALL    CZMOVE
+        MOV     BX,S3XE
+        MOV     CX,S3YE
+        CALL    CZRECT
+        INC     S3X             ;one pixel in on every side
+        INC     S3Y
+        DEC     S3XE
+        DEC     S3YE
+        DEC     S3J
+        JNZ     S3LJ
+        MOV     AX,S3X          ;the next ring: RSX in X and RSY in Y from
+        ADD     AX,P_RSX        ;this one's outside
+        MOV     S3X,AX
+        MOV     AX,S3Y
+        ADD     AX,P_RSY
+        MOV     S3Y,AX
+        INC     S3C
+        CMP     S3C,33
+        JNE     S3LP1
+        MOV     PHASE,0
+        CALL    CZWAIT          ;the boxes drawn before any palette write
+;
+S3STEP: MOV     AL,PHASE        ;SI -> WHEEL + 3 * phase
+        XOR     AH,AH
+        MOV     BX,AX
+        SHL     AX,1
+        ADD     AX,BX
+        ADD     AX,OFFSET WHEEL
+        MOV     SI,AX
+        MOV     AL,1            ;entry 1, then 96 bytes in a row: the Bt453
+        OUT     DACADR,AL       ;steps to the next entry itself (as CZPALD
+        MOV     CX,96           ;does). A new address per entry (CZPALS) is
+S3PL:   LODSB                   ;suspected of stalling the real ACRTC
+        OUT     DACPAL,AL
+        LOOP    S3PL
+        MOV     AL,PHASE
+        INC     AL
+        CMP     AL,48
+        JNE     S3X1
+        XOR     AL,AL
+S3X1:   MOV     PHASE,AL
+        RET
+;
+;
+; ================= screen 4: string art =================
+;
+; Line i joins (XSTP*i, 0) to (0, YST-YSTP*i), which makes the envelope
+; curve round the corner (1024x768: 21*i, 752-16*i); the other three
+; corners mirror it. One step draws line i in all four corners. After 48
+; steps it starts again in new colours.
+;
+S4INIT: CALL    SCRINI
+        XOR     AL,AL
+        MOV     S4N,AL
+        MOV     S4I,AL
+        MOV     S4C,AL
+        MOV     XA,AX           ;(AH is 0 too)
+        MOV     AX,P_YST
+        MOV     YB,AX
+        RET
+;
+S4STEP: MOV     AL,S4N          ;colour = 3 * step, never dark
+        MOV     AH,AL
+        ADD     AL,AL
+        ADD     AL,AH
+        OR      AL,18H
+        CALL    CZCOL
+        MOV     S4C,0
+S4CL:   MOV     AL,S4C          ;bit 0 mirrors X, bit 1 mirrors Y
+        MOV     BL,AL
+        AND     BL,1
+        MOV     BH,AL
+        AND     BH,2
+        XOR     AX,AX
+        MOV     DX,XMX
+        MOV     CL,BL
+        CALL    MIRR
+        MOV     SEGV,AX
+        MOV     AX,YB
+        MOV     DX,YMX
+        MOV     CL,BH
+        CALL    MIRR
+        MOV     SEGV+2,AX
+        MOV     AX,XA
+        MOV     DX,XMX
+        MOV     CL,BL
+        CALL    MIRR
+        MOV     SEGV+4,AX
+        XOR     AX,AX
+        MOV     DX,YMX
+        MOV     CL,BH
+        CALL    MIRR
+        MOV     SEGV+6,AX
+        MOV     SI,OFFSET SEGV
+        CALL    DRSEG
+        INC     S4C
+        CMP     S4C,4
+        JNE     S4CL
+        INC     S4N
+        MOV     AX,XA
+        ADD     AX,P_XSTP
+        MOV     XA,AX
+        MOV     AX,YB
+        SUB     AX,P_YSTP
+        MOV     YB,AX
+        INC     S4I
+        CMP     S4I,48
+        JNE     S4RET
+        MOV     S4I,0           ;the fans are complete: round again
+        MOV     XA,0
+        MOV     AX,P_YST
+        MOV     YB,AX
+S4RET:  RET
+;
+;
+; ================= screen 5: polygons =================
+;
+; PSQ, PHEX and PTRI each hold 48 rotated copies of a polygon, 13 words
+; apiece (ADTAB.INC, one set a mode; P_PSQ.. point at the mode's), so step
+; i is at table + 26*i. Nothing is erased: the turning outlines pile up
+; into a pattern and their colours move on.
+;
+S5INIT: CALL    SCRINI
+        XOR     AL,AL
+        MOV     S5I,AL
+        MOV     S5N,AL
+        RET
+;
+; SHAPE -- AL = colour offset, DX = a polygon table: colour 3 * step + AL
+; (never dark), and the polygon S5OFF bytes into its table
+;
+SHAPE:  MOV     SI,DX           ;(CZCOL clobbers DX; SI it keeps)
+        ADD     SI,S5OFF
+        MOV     AH,S5N
+        MOV     BL,AH
+        ADD     AH,AH
+        ADD     AH,BL
+        ADD     AL,AH
+        OR      AL,18H
+        CALL    CZCOL
+        JMP     CZPLG
+;
+S5STEP: MOV     AL,S5I          ;26 * i
+        MOV     BL,26
+        MUL     BL
+        MOV     S5OFF,AX
+        MOV     AL,0
+        MOV     DX,P_PSQ
+        CALL    SHAPE
+        MOV     AL,64
+        MOV     DX,P_PHEX
+        CALL    SHAPE
+        MOV     AL,128
+        MOV     DX,P_PTRI
+        CALL    SHAPE
+        INC     S5N
+        MOV     AL,S5I
+        INC     AL
+        CMP     AL,48
+        JNE     S5X
+        XOR     AL,AL
+S5X:    MOV     S5I,AL
+        RET
+;
+;
+; ================= screen 6: radar =================
+;
+; Rings, a cross and a few blips are drawn in replace mode, then the
+; sweep in EOR: the new ray is drawn and the one 8 steps behind it is
+; drawn again, which erases it and puts back what it covered.
+;
+S6INIT: CALL    SCRINI
+        MOV     AL,CYAN+16
+        CALL    CZCOL
+        MOV     BX,P_CX
+        MOV     CX,P_CY
+        CALL    CZMOVE
+        MOV     BX,P_R1
+        CALL    CZCRCL
+        MOV     BX,P_R2
+        CALL    CZCRCL
+        MOV     BX,P_R3
+        CALL    CZCRCL
+        MOV     DX,P_R3         ;the vertical of the cross
+        MOV     AX,P_CX
+        MOV     SEGV,AX
+        MOV     SEGV+4,AX
+        MOV     AX,P_CY
+        ADD     AX,DX
+        MOV     SEGV+6,AX
+        MOV     AX,P_CY
+        SUB     AX,DX
+        MOV     SEGV+2,AX
+        MOV     SI,OFFSET SEGV
+        CALL    DRSEG
+        MOV     DX,P_R3         ;(the library clobbers DX)
+        MOV     AX,P_CY         ;the horizontal
+        MOV     SEGV+2,AX
+        MOV     SEGV+6,AX
+        MOV     AX,P_CX
+        ADD     AX,DX
+        MOV     SEGV+4,AX
+        MOV     AX,P_CX
+        SUB     AX,DX
+        MOV     SEGV,AX
+        MOV     SI,OFFSET SEGV
+        CALL    DRSEG
+        MOV     AL,YELLOW+BRIGHT
+        CALL    CZCOL
+        MOV     S6C,6
+S6BL:   MOV     SI,OFFSET P_CX  ;a blip inside the rings
+        CALL    RNDC
+        MOV     S6X,AX
+        MOV     SI,OFFSET P_CY
+        CALL    RNDC
+        MOV     S6Y,AX
+        MOV     CX,AX
+        MOV     BX,S6X
+        CALL    CZMOVE
+        ADD     BX,8
+        ADD     CX,8
+        CALL    CZFRCT
+        DEC     S6C
+        JNZ     S6BL
+        CALL    CZWAIT
+        MOV     AL,OMEOR
+        CALL    CZOPM
+        MOV     AX,P_CX         ;every ray starts at the centre
+        MOV     SEGV,AX
+        MOV     AX,P_CY
+        MOV     SEGV+2,AX
+        XOR     AL,AL
+        MOV     S6A,AL
+        MOV     S6N,AL
+        RET
+;
+S6STEP: MOV     AL,GREEN+BRIGHT
+        CALL    CZCOL
+        CMP     S6N,8
+        JB      S6NE
+        MOV     AL,S6A
+        SUB     AL,24
+        CALL    RAYDRW          ;erase the oldest ray
+S6NE:   MOV     AL,S6A
+        CALL    RAYDRW
+        ADD     S6A,3           ;3 of the 256 angles a step
+        CMP     S6N,255
+        JE      S6RET
+        INC     S6N
+S6RET:  RET
+;
+RAYDRW: XOR     AH,AH           ;draw ray AL (0..255): the centre to RAYS[AL]
+        SHL     AX,1
+        SHL     AX,1
+        ADD     AX,P_RAYS
+        MOV     SI,AX
+        MOV     DI,OFFSET SEGV+4
+        MOVSW
+        MOVSW
+        MOV     SI,OFFSET SEGV
+        JMP     DRSEG
+;
+;
+; ================= screen 7: confetti =================
+;
+; Four random shapes a step in random colours, then a black band 24 wide
+; moves 11 pixels along and wipes out what it crosses.
+;
+S7INIT: CALL    SCRINI
+        MOV     S7BX,0
+        RET
+;
+S7STEP: MOV     S7C,4
+S7LP:   CALL    CONFET
+        DEC     S7C
+        JNZ     S7LP
+        XOR     AL,AL
+        CALL    CZCOL
+        MOV     BX,S7BX
+        XOR     CX,CX
+        CALL    CZMOVE
+        ADD     BX,23
+        MOV     CX,YMX
+        CALL    CZFRCT
+        MOV     AX,S7BX
+        ADD     AX,11
+        MOV     S7BX,AX
+        MOV     DX,XMX
+        SUB     DX,23           ;XMAX - 23: past it, back to the left
+        CMP     DX,AX
+        JNB     S7RET
+        MOV     S7BX,0
+S7RET:  RET
+;
+CONFET: CALL    RAND
+        MOV     AL,AH
+        OR      AL,18H
+        CALL    CZCOL
+        CALL    RAND            ;x, kept inside
+        AND     AX,3FFH
+        MOV     DX,XMX
+        SUB     DX,83           ;the shapes are up to 83 wide
+CFXL:   CMP     AX,DX
+        JBE     CFX1
+        SUB     AX,128
+        JMP     CFXL
+CFX1:   MOV     CFX,AX
+        CALL    RAND            ;y, kept inside
+        AND     AX,3FFH
+        MOV     DX,YMX
+        SUB     DX,77           ;and 77 tall
+CFYL:   CMP     AX,DX
+        JBE     CFY1
+        SUB     AX,384
+        JMP     CFYL
+CFY1:   MOV     CFY,AX
+        CALL    RAND
+        MOV     BX,AX           ;width 8..71, height 8..71
+        AND     BX,63
+        ADD     BX,8
+        MOV     CFW,BX
+        MOV     AL,AH
+        AND     AX,63
+        ADD     AX,8
+        MOV     CFH,AX
+        CALL    RAND
+        AND     AL,3            ;shape 0..3
+        JZ      CFFILL
+        DEC     AL
+        JZ      CFOUT
+        DEC     AL
+        JZ      CFCIRC
+        CALL    CFMOVE          ;3: a line
+        CALL    CFFAR
+        JMP     CZLINE
+CFFILL: CALL    CFMOVE
+        CALL    CFFAR
+        JMP     CZFRCT
+CFOUT:  CALL    CFMOVE
+        CALL    CFFAR
+        JMP     CZRECT
+CFCIRC: MOV     BX,CFX          ;a circle at (x+24, y+24)
+        ADD     BX,24
+        MOV     CX,CFY
+        ADD     CX,24
+        CALL    CZMOVE
+        MOV     BX,CFW          ;radius 6..21
+        MOV     CL,2
+        SHR     BX,CL
+        AND     BX,15
+        ADD     BX,6
+        JMP     CZCRCL
+;
+CFMOVE: MOV     BX,CFX
+        MOV     CX,CFY
+        JMP     CZMOVE
+;
+CFFAR:  MOV     BX,CFX          ;BX,CX = x+width, y+height
+        ADD     BX,CFW
+        MOV     CX,CFY
+        ADD     CX,CFH
+        RET
+;
+;
+; ================= data =================
+;
+        DSEG
+        INCLUDE ADTAB.INC
+;
+BCOLS   DB      RED+BRIGHT,GREEN+BRIGHT,CYAN+BRIGHT,YELLOW+BRIGHT
+;
+MSGHI   DB      'AUTODM86 -- CADzilla free-running demo (cz86gfx, 8086)',CR,LF
+        DB      '  AUTODM86 [640|800|1024] picks the resolution',CR,LF
+        DB      '  any key pauses, ESC / ^C / Q quits',CR,LF,'$'
+MSG1K   DB      '1024x768',CR,LF,'$'
+MSG800  DB      '800x600',CR,LF,'$'
+MSG640  DB      '640x480',CR,LF,'$'
+NM1     DB      '1  bouncing vectors',CR,LF,'$'
+NM2     DB      '2  circles to ellipses',CR,LF,'$'
+NM3     DB      '3  palette tunnel',CR,LF,'$'
+NM4     DB      '4  string art',CR,LF,'$'
+NM5     DB      '5  polygons',CR,LF,'$'
+NM6     DB      '6  radar',CR,LF,'$'
+NM7     DB      '7  confetti',CR,LF,'$'
+MSGPAU  DB      '  paused -- any key resumes, ESC quits',CR,LF,'$'
+MSGRUN  DB      '  running',CR,LF,'$'
+MSGBYE  DB      'AUTODM86 done.',CR,LF,'$'
+;
+SCRTAB  DW      S1INIT,S1STEP,CNT1,DLA1,NM1
+        DW      S2INIT,S2STEP,CNT2,DLA2,NM2
+        DW      S3INIT,S3STEP,CNT3,DLA3,NM3
+        DW      S4INIT,S4STEP,CNT4,DLA4,NM4
+        DW      S5INIT,S5STEP,CNT5,DLA5,NM5
+        DW      S6INIT,S6STEP,CNT6,DLA6,NM6
+        DW      S7INIT,S7STEP,CNT7,DLA7,NM7
+        DW      0
+;
+SEED    DW      0ACE1H
+;
+; ---- variables ----
+;
+PRM     RB      0               ;the mode's parameter block, from MODTx
+P_CX    RW      1               ;(the order is mktables.py's)
+P_BXO   RW      1
+P_BXM   RW      1
+P_CY    RW      1
+P_BYO   RW      1
+P_BYM   RW      1
+P_RSX   RW      1
+P_RSY   RW      1
+P_XSTP  RW      1
+P_YST   RW      1
+P_YSTP  RW      1
+P_R1    RW      1
+P_R2    RW      1
+P_R3    RW      1
+P_PSQ   RW      1
+P_PHEX  RW      1
+P_PTRI  RW      1
+P_RAYS  RW      1
+PRMEND  RB      0
+XMX     RW      1               ;the screen's largest X and Y
+YMX     RW      1
+MODP    RW      1
+CURSCR  RW      1               ;the next SCRTAB row
+INITP   RW      1
+STEPP   RW      1
+STEPS   RW      1
+DLYV    RW      1
+XMAXV   RW      1               ;MOVEEP
+YMAXV   RW      1
+SEGV    RW      4               ;x0,y0,x1,y1 for DRSEG
+SPDSH   RB      1
+EP0     RW      4               ;screen 1
+EP1     RW      4
+RIDX    RB      1
+LCOL    RB      1
+RCOL    RB      NRING
+RING    RB      NRING*8
+BALLS   RB      NBALL*BSZ       ;screen 2
+S2IDX   RB      1
+MM      RW      1
+ECXV    RW      1
+ECYV    RW      1
+ERXV    RW      1
+ERYV    RW      1
+S3X     RW      1               ;screen 3
+S3Y     RW      1
+S3XE    RW      1
+S3YE    RW      1
+S3C     RB      1
+S3J     RB      1
+PHASE   RB      1
+XA      RW      1               ;screen 4
+YB      RW      1
+S4N     RB      1
+S4I     RB      1
+S4C     RB      1
+S5OFF   RW      1               ;screen 5
+S5I     RB      1
+S5N     RB      1
+S6A     RB      1               ;screen 6
+S6N     RB      1
+S6C     RB      1
+S6X     RW      1
+S6Y     RW      1
+S7BX    RW      1               ;screen 7
+S7C     RB      1
+CFX     RW      1
+CFY     RW      1
+CFW     RW      1
+CFH     RW      1
+STK     RB      256             ;the program's own stack
+STKTOP  RB      0
+;
+        END

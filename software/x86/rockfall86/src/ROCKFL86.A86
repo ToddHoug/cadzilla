@@ -1,0 +1,1979 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; ROCKFL86.A86 -- ROCKFALL, a vector space rock shooter for CADzilla, on
+; the 16-bit side: CP/M-86, RASM86, cz86gfx. The port of z88dk/rockfall.
+;
+; Fly a small ship through a field of drifting rocks and shoot them. A
+; large rock breaks into two medium ones, a medium one into three small
+; ones, and a small one is destroyed. There are always a few large or
+; medium rocks about: when they run short another drifts in, and when a
+; wave's quota of them is spent the next wave starts. Now and then a
+; raider crosses the screen and fires at the ship, aimed, and from wave 2
+; leading it. Hitting a rock, the raider or its shots costs a ship; there
+; are five, and a bonus ship every 10,000 points. Each wave is harder:
+; more rocks at once, faster, and raiders that come sooner, fire faster
+; and aim closer.
+;
+;   W  thrust        A  turn left        D  turn right      space  fire
+;   P  pause         Q, ESC or ^C  back to CP/M
+;
+; The keys come from the CP/M-86 console (BDOS 6), which has no key-up, so
+; a key works for HOLDT/HOLDR frames after each character and the
+; terminal's auto-repeat keeps it going while it is held.
+;
+; Drawing. Everything on the playfield is drawn in EOR (XOR) with the
+; area clip on: each frame an object is drawn again where it was, which
+; erases it, then moved and drawn anew. Shapes are RPLG polygons from
+; RFTAB.INC (tools/mktables.py): a move and a fixed list of deltas, with no
+; per-vertex sums. An object near an edge is also drawn at the far side,
+; and the clip trims both, so it slides across the wrap. The score, wave,
+; ships left and all messages are on the overlay, out of the XOR picture's
+; way.
+;
+; Speed. DRAW1 sends its words with FSEND, its own FIFO loader: wait until
+; the 8-word write FIFO is empty, then fill it with no status check
+; between words. FSEND (with CZWAIT-style status reads) is the only code
+; here that touches the ACRTC's ports.
+;
+; Timing. The board has no timer, so each frame ends with a CZWAIT and a
+; delay of FRAMED passes less OBJK for every object drawn or erased, which
+; keeps the speed roughly even until the delay runs out; a crowded screen
+; then slows down. A pass is DLSC loop instructions, to give the 8080
+; version's 12 us on an 8 MHz 8086. Tune on the real board.
+;
+        INCLUDE CZ86GFX.INC
+;
+        EXTRN   PRINT:NEAR
+        EXTRN   CZINIT:NEAR, CZCLS:NEAR, CZCOL:NEAR, CZCOL0:NEAR
+        EXTRN   CZMOVE:NEAR, CZFRCT:NEAR, CZDOT:NEAR
+        EXTRN   CZWAIT:NEAR, CZABT:NEAR, CZSTA:NEAR
+        EXTRN   CZOVON:NEAR, CZOVOF:NEAR, CZOPAL:NEAR, CZOVL:NEAR
+        EXTRN   CZFRM:NEAR, CZOCLS:NEAR
+        EXTRN   CZTFNT:NEAR, CZTSTR:NEAR, CZTPOS:NEAR, CZTATR:NEAR
+;
+; ---- tuning ----
+;
+FRAMED  EQU     2400            ;delay passes a frame with nothing drawn
+OBJK    EQU     80              ;fewer passes per object drawn or erased
+DLSC    EQU     5               ;loop instructions a pass
+HOLDT   EQU     4               ;frames a W keeps thrusting
+HOLDR   EQU     2               ;frames an A or D keeps turning
+FCOOLV  EQU     3               ;frames between shots
+SHOTL   EQU     45              ;frames a shot lives
+RSHL    EQU     70              ;frames a raider shot lives
+VMAXH   EQU     8               ;ship speed limit, pixels a frame
+KBASE   EQU     8               ;large rock speed on wave 1, 1/4 pixels a frame
+KSMALL  EQU     6               ;added for a small rock
+KMAX    EQU     32              ;rock speed limit
+DEADF   EQU     30              ;frames from the last ship lost to GAME OVER
+INVULF  EQU     56              ;frames a new ship can't be hit (3 s),
+CLRAD   EQU     100             ;unless nothing is this near it
+QBASE   EQU     4               ;large rocks in wave n: n+QBASE,
+QMAX    EQU     14              ;but no more than QMAX
+TOPD    EQU     25              ;frames before another big rock comes in
+KMED    EQU     3               ;added for a medium rock
+RSPDV   EQU     0400H           ;raider speed, 8.8
+RLEFTV  EQU     256             ;frames to cross the screen at RSPDV
+RVYV    EQU     0100H           ;raider vertical drift, 8.8
+RTURN   EQU     30              ;frames between raider course changes
+RTBASE  EQU     300             ;frames between raiders on wave 1
+RTSTEP  EQU     25              ;fewer each wave
+RTMIN   EQU     100             ;but no fewer than this
+RFBASE  EQU     30              ;frames between raider shots, less 2 a wave
+RFMIN   EQU     12
+PRESSH  EQU     2               ;pressure step every PRESSH*256 frames
+PRESMX  EQU     6               ;pressure steps a wave, at most
+NSTARS  EQU     80
+BOXSZ   EQU     2               ;shots and debris: 3x3 boxes
+;
+NPSHOT  EQU     8               ;table sizes (player shots in flight)
+NRSHOT  EQU     3
+NROCKS  EQU     36
+NDEBR   EQU     24
+;
+; An object record, 16 bytes. ACT is the kind, 0 = free, plus DRAWN
+; while it is on the screen. X and Y are 16.8 fixed point (the fraction
+; byte first), VX and VY signed 8.8. SHP is its RPLG shape (0: a box),
+; AUX its radius (0..3: no wrap ghosts). LIFE counts down to its end (0:
+; it lives until hit).
+;
+R_ACT   EQU     0
+R_XF    EQU     1
+R_X     EQU     2
+R_YF    EQU     4
+R_Y     EQU     5
+R_VX    EQU     7
+R_VY    EQU     9
+R_SHP   EQU     11
+R_COL   EQU     13
+R_LIFE  EQU     14
+R_AUX   EQU     15
+RSZ     EQU     16
+;
+K_ROCK  EQU     1
+K_SHOT  EQU     2
+K_DEB   EQU     3
+K_RAID  EQU     4
+K_SHIP  EQU     5
+K_RSH   EQU     6
+DRAWN   EQU     80H
+;
+BDOS    EQU     224
+CR      EQU     0DH
+LF      EQU     0AH
+KESC    EQU     1BH
+CTLC    EQU     03H
+;
+        DSEG                    ;(an EXTRN takes the segment it is in)
+        EXTRN   CZM1K:BYTE, CZF11:BYTE, CZDM:BYTE
+        CSEG
+;
+START:  MOV     AX,DS           ;the program runs on its own stack
+        CLD
+        CLI
+        MOV     SS,AX
+        MOV     SP,OFFSET STKTOP
+        STI
+        MOV     DX,OFFSET MSGHI
+        CALL    PRINT
+        MOV     SI,OFFSET CZM1K
+        CALL    CZINIT
+        MOV     BL,96           ;the overlay: a light green
+        MOV     BH,255
+        MOV     CL,128
+        CALL    CZOPAL
+        CALL    CZOVON
+        MOV     SI,OFFSET CZF11
+        CALL    CZTFNT
+        CALL    CLRALL
+        CALL    NEWSCR
+        CALL    TITLSC
+;
+; The frame loop
+;
+FRAME:  MOV     NDRAW,0
+        INC     FRAMEC
+        CALL    KEYS
+        CMP     GSTATE,0
+        JE      FRM1
+        CALL    SHIPST
+FRM1:   MOV     SI,OFFSET PSHOTS
+        MOV     CX,NPSHOT
+        CALL    STEPAR
+        MOV     SI,OFFSET ROCKS
+        MOV     CX,NROCKS
+        CALL    STEPAR
+        CALL    RAIDST
+        MOV     SI,OFFSET RSHOTS
+        MOV     CX,NRSHOT
+        CALL    STEPAR
+        MOV     SI,OFFSET DEBR
+        MOV     CX,NDEBR
+        CALL    STEPAR
+        CMP     GSTATE,0
+        JE      FRM2
+        CALL    COLLID
+        CALL    RAIDCK
+        CALL    PRESCK
+FRM2:   CALL    ROCKCK
+        CALL    HUDUPD
+        CALL    CZWAIT
+        JZ      FRM3
+        CALL    CZABT           ;a command error: clear it and go on
+        MOV     LCOL,1
+FRM3:   CALL    PACE
+        JMP     FRAME
+;
+EXIT:   XOR     AL,AL
+        CALL    CZCLS
+        CALL    CZOCLS
+        CALL    CZOVOF
+        MOV     DX,OFFSET MSGBYE
+        CALL    PRINT
+        MOV     CL,0            ;function 0, system reset
+        MOV     DL,0
+        INT     BDOS
+;
+;
+; ================= keys =================
+;
+; KEYS -- take every waiting key (up to 8). On the title screen, space
+; starts a game; in a game, W A D set their hold counts, space asks for
+; a shot and P pauses. ESC, ^C and Q quit everywhere.
+;
+KEYS:   MOV     KCNT,8
+KEYLP:  CALL    GETKEY
+        OR      AL,AL
+        JNZ     KEY0
+        RET
+KEY0:   CMP     AL,'a'          ;upper case
+        JB      KEY1
+        CMP     AL,'z'+1
+        JAE     KEY1
+        SUB     AL,20H
+KEY1:   CALL    ISQ
+        JNE     KEY1A
+        JMP     EXIT
+KEY1A:  CMP     GSTATE,0
+        JNE     KEYPL
+        CMP     AL,' '
+        JNE     KEYNX
+        JMP     STARTG          ;a new game: the rest can wait
+KEYPL:  CMP     AL,'W'
+        JNE     KEY2
+        MOV     KTHR,HOLDT
+        JMP     KEYNX
+KEY2:   CMP     AL,'A'
+        JNE     KEY3
+        MOV     KLEFT,HOLDR
+        MOV     KRIGHT,0
+        JMP     KEYNX
+KEY3:   CMP     AL,'D'
+        JNE     KEY4
+        MOV     KRIGHT,HOLDR
+        MOV     KLEFT,0
+        JMP     KEYNX
+KEY4:   CMP     AL,' '
+        JNE     KEY5
+        MOV     KFIRE,1
+        JMP     KEYNX
+KEY5:   CMP     AL,'P'
+        JNE     KEYNX
+        CALL    PAUSE
+KEYNX:  DEC     KCNT
+        JNZ     KEYLP
+        RET
+;
+; GETKEY -- AL = a waiting key, or 0 (BDOS 6). The BDOS returns with its
+; own ES and clobbers the registers.
+;
+GETKEY: PUSH    BX
+        PUSH    CX
+        PUSH    DX
+        PUSH    SI
+        PUSH    DI
+        PUSH    ES
+        MOV     DL,0FFH
+        MOV     CL,6
+        INT     BDOS
+        POP     ES
+        POP     DI
+        POP     SI
+        POP     DX
+        POP     CX
+        POP     BX
+        RET
+;
+ISQ:    CMP     AL,KESC         ;ZF if AL is a quit key
+        JE      ISQX
+        CMP     AL,CTLC
+        JE      ISQX
+        CMP     AL,'Q'
+        JE      ISQX
+        CMP     AL,'q'
+ISQX:   RET
+;
+; PAUSE -- until the next key (a quit key quits)
+;
+PAUSE:  CALL    OVON1
+        MOV     AL,4
+        XOR     BL,BL
+        XOR     CL,CL
+        CALL    CZTATR
+        MOV     BX,404
+        MOV     CX,360
+        CALL    CZTPOS
+        MOV     SI,OFFSET T_PAUSE
+        MOV     CL,6
+        CALL    CZTSTR
+        CALL    OVOFF1
+PAUSLP: CALL    GETKEY
+        OR      AL,AL
+        JZ      PAUSLP
+        CALL    ISQ
+        JNE     PAUS1
+        JMP     EXIT
+PAUS1:  CALL    CZOCLS
+        MOV     HUDDRT,0FH
+        XOR     AL,AL
+        MOV     KTHR,AL
+        MOV     KLEFT,AL
+        MOV     KRIGHT,AL
+        MOV     KFIRE,AL
+        RET
+;
+; DELAY -- DX passes of DLSC loops
+;
+DELAY:  OR      DX,DX
+        JZ      DLX
+DLP:    MOV     CX,DLSC
+DLQ:    LOOP    DLQ
+        DEC     DX
+        JNZ     DLP
+DLX:    RET
+;
+; PACE -- the end of a frame: FRAMED less OBJK per object drawn
+;
+PACE:   MOV     AL,NDRAW
+        XOR     AH,AH
+        MOV     BX,OBJK
+        MUL     BX
+        MOV     DX,FRAMED
+        SUB     DX,AX
+        JBE     PCX
+        JMP     DELAY
+PCX:    RET
+;
+;
+; ================= game states =================
+;
+; TITLSC -- the title over drifting rocks
+;
+TITLSC: XOR     AL,AL
+        MOV     GSTATE,AL
+        MOV     MINBIG,3        ;rocks drifting behind the title
+        MOV     HUDDRT,0FH
+        CALL    OVON1
+        MOV     AL,8
+        XOR     BL,BL
+        XOR     CL,CL
+        CALL    CZTATR
+        MOV     BX,224
+        MOV     CX,520
+        CALL    CZTPOS
+        MOV     SI,OFFSET T_TITLE
+        MOV     CL,8
+        CALL    CZTSTR
+        CALL    HELPTX
+        JMP     OVOFF1
+;
+HELPTX: MOV     AL,2
+        XOR     BL,BL
+        XOR     CL,CL
+        CALL    CZTATR
+        MOV     BX,152
+        MOV     CX,400
+        CALL    CZTPOS
+        MOV     SI,OFFSET T_HELP1
+        MOV     CL,T_HELP1L
+        CALL    CZTSTR
+        MOV     BX,206
+        MOV     CX,340
+        CALL    CZTPOS
+        MOV     SI,OFFSET T_HELP2
+        MOV     CL,T_HELP2L
+        JMP     CZTSTR
+;
+; STARTG -- a new game. The frame count so far (how long the player
+; took to press space) stirs the random numbers.
+;
+STARTG: MOV     AX,FRAMEC
+        XOR     AX,SEED
+        JNZ     STG1
+        INC     AX
+STG1:   MOV     SEED,AX
+        CALL    CLRALL
+        CALL    NEWSCR
+        CALL    CZOCLS
+        XOR     AL,AL
+        MOV     SCORE,AL
+        MOV     SCORE+1,AL
+        MOV     SCORE+2,AL
+        MOV     WAVE,AL
+        MOV     TOPT,AL
+        MOV     LIVES,5
+        MOV     HUDDRT,0FH
+        MOV     GSTATE,1
+        CALL    NEXTWV
+        JMP     SPAWNC
+;
+; GAMEOV -- the last ship is gone: keep the high score, say so
+;
+GAMEOV: XOR     AL,AL
+        MOV     GSTATE,AL
+        MOV     SSTATE,AL
+        MOV     AL,SCORE+2      ;compare, high byte first
+        CMP     AL,HISC+2
+        JA      GONEW
+        JB      GOTXT
+        MOV     AX,WORD PTR SCORE
+        CMP     AX,WORD PTR HISC
+        JBE     GOTXT
+GONEW:  MOV     AX,WORD PTR SCORE
+        MOV     WORD PTR HISC,AX
+        MOV     AL,SCORE+2
+        MOV     HISC+2,AL
+GOTXT:  CALL    CZOCLS
+        MOV     HUDDRT,0FH
+        CALL    OVON1
+        MOV     AL,6
+        XOR     BL,BL
+        XOR     CL,CL
+        CALL    CZTATR
+        MOV     BX,269
+        MOV     CX,520
+        CALL    CZTPOS
+        MOV     SI,OFFSET T_OVER
+        MOV     CL,9
+        CALL    CZTSTR
+        CALL    HELPTX
+        JMP     OVOFF1
+;
+; NEWSCR -- clear the frame and scatter the stars (drawn once, in
+; replace mode; the XOR drawing passes over them unharmed)
+;
+NEWSCR: XOR     AL,AL
+        CALL    CZCLS
+        MOV     CZDM,0
+        MOV     DI,NSTARS
+NSLP:   CALL    RAND
+        AND     AX,3
+        MOV     BX,AX
+        MOV     AL,STARC[BX]
+        CALL    CZCOL
+        CALL    RAND
+        AND     AX,3FFH         ;X 0..1023
+        MOV     BX,AX
+        CALL    RANDY           ;Y 0..766
+        MOV     CX,AX
+        CALL    CZDOT
+        DEC     DI
+        JNZ     NSLP
+        MOV     CZDM,OMEOR+AMCLIP
+        MOV     LCOL,1          ;the colour cache is stale
+        RET
+;
+; CLRALL -- free every object
+;
+CLRALL: PUSH    DS
+        POP     ES
+        MOV     DI,OFFSET ARRBEG
+        MOV     CX,OFFSET ARREND-OFFSET ARRBEG
+        XOR     AL,AL
+        REP     STOSB
+        RET
+;
+;
+; ================= waves, rocks, pressure =================
+;
+; A wave has a quota of large rocks, MIN(WAVE+QBASE, QMAX). It starts by
+; letting MINBIG+1 of them in; after that ROCKCK lets one more in, TOPD
+; frames apart, whenever fewer than MINBIG large or medium rocks are
+; left. Once the quota is spent, the next wave starts as soon as the big
+; rocks run short again, so the screen never runs out of them. MINBIG
+; is 2 on wave 1 and grows by one every other wave, to 5.
+;
+; NEXTWV -- the next wave
+;
+NEXTWV: INC     WAVE
+        MOV     PRESS,0
+        MOV     PRESSC,0
+        MOV     AL,WAVE
+        ADD     AL,QBASE
+        CMP     AL,QMAX+1
+        JB      NW1
+        MOV     AL,QMAX
+NW1:    MOV     WQUOTA,AL
+        MOV     AL,WAVE         ;MINBIG = 2 + (WAVE-1)/2, 5 at most
+        DEC     AL
+        SHR     AL,1
+        ADD     AL,2
+        CMP     AL,6
+        JB      NW2
+        MOV     AL,5
+NW2:    MOV     MINBIG,AL
+        INC     AL
+        MOV     CL,AL
+        XOR     CH,CH
+NWLP:   PUSH    CX
+        CALL    RELL
+        POP     CX
+        LOOP    NWLP
+        CALL    SETRT
+        OR      HUDDRT,4
+        RET
+;
+; RELL -- let in one large rock of the wave's quota, if any is left
+;
+RELL:   CMP     WQUOTA,0
+        JE      RELX
+        DEC     WQUOTA
+        MOV     TOPT,TOPD
+        JMP     SPAWNL
+RELX:   RET
+;
+; ROCKCK -- count the large and medium rocks; when there are fewer than
+; MINBIG, wait TOPT frames, then let in another large rock, or start the
+; next wave if the quota is spent. On the title screen there is no
+; quota: the rocks just keep coming.
+;
+ROCKCK: MOV     SI,OFFSET ROCKS
+        MOV     CX,NROCKS
+        XOR     DL,DL
+RCLP:   CMP     BYTE PTR [SI],0
+        JE      RCNX
+        CMP     BYTE PTR R_AUX[SI],18
+        JB      RCNX
+        INC     DL
+RCNX:   ADD     SI,RSZ
+        LOOP    RCLP
+        CMP     DL,MINBIG
+        JB      RC0
+        RET
+RC0:    CMP     TOPT,0
+        JE      RC1
+        DEC     TOPT
+        RET
+RC1:    CMP     GSTATE,0
+        JNE     RC2
+        MOV     TOPT,TOPD
+        JMP     SPAWNL
+RC2:    CMP     WQUOTA,0
+        JE      RC3
+        JMP     RELL
+RC3:    JMP     NEXTWV
+;
+; PRESCK -- every PRESSH*256 frames of a wave the rocks that come next
+; are faster
+;
+PRESCK: INC     PRESSC
+        MOV     AX,PRESSC
+        CMP     AH,PRESSH
+        JB      PRSX
+        MOV     PRESSC,0
+        CMP     PRESS,PRESMX
+        JAE     PRSX
+        INC     PRESS
+PRSX:   RET
+;
+; SPAWNL -- one large rock on a random course, on the left edge at least
+; 192 pixels above or below the ship, or on the bottom edge at least 256
+; pixels to its side
+;
+SPAWNL: CALL    RAND
+        TEST    AL,1
+        JZ      SL1
+        MOV     NEWXP,0
+        CALL    RAND
+        MOV     BX,AX           ;0..382
+        MOV     AL,BH
+        AND     AL,127
+        XOR     AH,AH
+        ADD     AL,BL
+        ADC     AH,0
+        ADD     AX,WORD PTR SHIPR+R_Y
+        ADD     AX,192
+        CMP     AX,768          ;mod 768 (it is below 1536)
+        JB      SL0
+        SUB     AX,768
+SL0:    MOV     NEWYP,AX
+        JMP     SL2
+SL1:    MOV     NEWYP,0
+        CALL    RAND
+        AND     AX,1FFH         ;0..511
+        ADD     AX,256
+        ADD     AX,WORD PTR SHIPR+R_X
+        AND     AX,3FFH         ;mod 1024
+        MOV     NEWXP,AX
+SL2:    CALL    RAND
+        AND     AL,31
+        MOV     SPDIR,AL
+        XOR     AL,AL
+;
+; NEWROCK -- a rock (AL = 0 large, 1 medium, 2 small) at NEWXP,NEWYP
+; heading SPDIR, at speed KBASE+WAVE-1+PRESS+0..3 quarter pixels a frame
+; (KMED more for a medium one, KSMALL for a small one, KMAX at most).
+; Dropped if the table is full.
+;
+NEWROCK: MOV    NRSZ,AL
+        CALL    NCLR
+        MOV     AX,NEWXP
+        MOV     NX,AX
+        MOV     AX,NEWYP
+        MOV     NY,AX
+        MOV     NACT,K_ROCK
+        MOV     AL,WAVE
+        ADD     AL,KBASE-1
+        ADD     AL,PRESS
+        MOV     BL,AL
+        CALL    RAND
+        AND     AL,3
+        ADD     AL,BL
+        CMP     NRSZ,0
+        JE      NRK1
+        ADD     AL,KMED
+        CMP     NRSZ,2
+        JB      NRK1
+        ADD     AL,KSMALL-KMED
+NRK1:   CMP     AL,KMAX
+        JB      NRK2
+        MOV     AL,KMAX
+NRK2:   MOV     NRK,AL
+        MOV     AL,SPDIR
+        CALL    DIRMUL          ;NVX, NVY
+        CALL    RAND            ;which of four shapes and colours
+        AND     AL,3
+        MOV     NRV,AL
+        MOV     AL,NRSZ
+        XOR     AH,AH
+        MOV     BX,AX
+        MOV     SI,BX
+        SHL     BX,1
+        MOV     DL,NRV
+        XOR     DH,DH
+        MOV     DI,DX
+        MOV     AX,SHPTBS[BX]   ;the size's shape table
+        ADD     DI,DI
+        ADD     DI,AX
+        MOV     AX,[DI]
+        MOV     NSHP,AX
+        MOV     AX,COLTBS[BX]   ;its colours
+        ADD     AX,DX
+        MOV     BX,AX
+        MOV     AL,[BX]
+        MOV     NCOL,AL
+        MOV     AL,AUXTB[SI]
+        MOV     NAUX,AL
+        MOV     SI,OFFSET ROCKS
+        MOV     CX,NROCKS
+        JMP     PUTNEW
+;
+; DIRMUL -- AL = a heading 0..31: NVX,NVY = its unit vector times NRK.
+; Clobbers AX, DX.
+;
+DIRMUL: PUSH    SI
+        PUSH    BX
+        XOR     AH,AH
+        MOV     SI,AX
+        SHL     SI,1
+        SHL     SI,1
+        MOV     BL,NRK
+        XOR     BH,BH
+        MOV     AX,DIRV[SI]
+        IMUL    BX
+        MOV     NVX,AX
+        MOV     AX,DIRV+2[SI]
+        IMUL    BX
+        MOV     NVY,AX
+        POP     BX
+        POP     SI
+        RET
+;
+; HITROCK -- the rock at SI is hit: debris and points; a large one leaves
+; two medium ones, a medium one three small ones
+;
+HITROCK: CALL   KILLR           ;OBJ = the rock
+        MOV     AX,OX
+        MOV     NEWXP,AX
+        MOV     AX,OY
+        MOV     NEWYP,AX
+        MOV     AL,OCOL
+        MOV     CL,4
+        CALL    SPDEB
+        MOV     AL,OAUX
+        CMP     AL,30
+        JAE     HRL
+        CMP     AL,18
+        JAE     HRM
+        MOV     DX,0100H        ;small
+        JMP     ADDPTS
+HRL:    MOV     DX,0020H
+        CALL    ADDPTS
+        MOV     SPCNT,2
+        MOV     SPSZ,1
+        MOV     AL,16           ;opposite ways
+        JMP     HRSPL
+HRM:    MOV     DX,0050H
+        CALL    ADDPTS
+        MOV     SPCNT,3
+        MOV     SPSZ,2
+        MOV     AL,11           ;a third of a turn apart
+HRSPL:  MOV     SPSTEP,AL
+        CALL    RAND
+        AND     AL,31
+        MOV     SPDIR,AL
+HRLP:   MOV     AL,SPSZ
+        CALL    NEWROCK
+        MOV     AL,SPDIR
+        ADD     AL,SPSTEP
+        AND     AL,31
+        MOV     SPDIR,AL
+        DEC     SPCNT
+        JNZ     HRLP
+        RET
+;
+; SPDEB -- CL bits of debris in colour AL at NEWXP,NEWYP
+;
+SPDEB:  MOV     DCOL,AL
+        MOV     DEBN,CL
+SDLP:   CALL    NCLR
+        MOV     AX,NEWXP
+        MOV     NX,AX
+        MOV     AX,NEWYP
+        MOV     NY,AX
+        MOV     NACT,K_DEB
+        MOV     AL,DCOL
+        MOV     NCOL,AL
+        MOV     NAUX,2
+        CALL    RAND
+        MOV     DX,AX
+        AND     AL,7
+        ADD     AL,6
+        MOV     NRK,AL          ;speed 6..13
+        MOV     AL,DH
+        AND     AL,7
+        ADD     AL,10
+        MOV     NLIFE,AL        ;10..17 frames
+        CALL    RAND
+        AND     AL,31
+        CALL    DIRMUL
+        MOV     SI,OFFSET DEBR
+        MOV     CX,NDEBR
+        CALL    PUTNEW
+        DEC     DEBN
+        JNZ     SDLP
+        RET
+;
+;
+; ================= the ship =================
+;
+; SHIPST -- a frame of the ship: turn, thrust, drift, draw, fire. Or,
+; when it has been lost, bring the next one in, in the middle, on the
+; next frame (after the last one, show GAME OVER DEADF frames on). A new
+; ship can't be hit for INVULF frames, or until nothing is within CLRAD
+; pixels of it, whichever comes first.
+;
+SHIPST: CMP     SSTATE,0
+        JE      SHALV
+        MOV     AL,DEADT
+        DEC     AL
+        JZ      SHDT0
+        MOV     DEADT,AL
+        RET
+SHDT0:  CMP     LIVES,0
+        JNE     SHDT1
+        JMP     GAMEOV
+SHDT1:  JMP     SPAWNC
+;
+SHALV:  MOV     SI,OFFSET SHIPR
+        CALL    CPYIN
+        CALL    ERASE
+        CALL    ERFLAM
+        CMP     KLEFT,0         ;turn
+        JE      SHT1
+        DEC     KLEFT
+        MOV     AL,HEAD
+        INC     AL
+        AND     AL,31
+        MOV     HEAD,AL
+SHT1:   CMP     KRIGHT,0
+        JE      SHT2
+        DEC     KRIGHT
+        MOV     AL,HEAD
+        DEC     AL
+        AND     AL,31
+        MOV     HEAD,AL
+SHT2:   MOV     THRON,0         ;thrust
+        CMP     KTHR,0
+        JE      SHT3
+        DEC     KTHR
+        MOV     THRON,1
+        CALL    HEADIX          ;SI = 4 * HEAD
+        MOV     AX,THRV[SI]
+        ADD     OVX,AX
+        MOV     AX,THRV+2[SI]
+        ADD     OVY,AX
+SHT3:   MOV     BX,OFFSET OVX
+        CALL    FRIC
+        MOV     BX,OFFSET OVY
+        CALL    FRIC
+        CALL    INTEG
+        MOV     AL,HEAD         ;the shape for the heading
+        XOR     AH,AH
+        MOV     SI,AX
+        SHL     SI,1
+        MOV     AX,SHIPT[SI]
+        MOV     OSHP,AX
+        MOV     CL,CYAN+BRIGHT  ;blue flashes while it can't be hit
+        CMP     INVUL,0
+        JE      SHT4
+        MOV     AX,OX           ;nothing near: it can be hit again
+        MOV     SX,AX
+        MOV     AX,OY
+        MOV     SY,AX
+        CALL    CLEARCK
+        MOV     CL,CYAN+BRIGHT
+        JNC     SHT3A
+        DEC     INVUL
+        MOV     AL,INVUL
+        TEST    AL,4
+        JZ      SHT4
+        MOV     CL,BLUE+BRIGHT
+        JMP     SHT4
+SHT3A:  MOV     INVUL,0
+SHT4:   MOV     OCOL,CL
+        CALL    DRAWO
+        CMP     THRON,0         ;the flame, every other frame
+        JE      SHT5
+        TEST    BYTE PTR FRAMEC,1
+        JZ      SHT5
+        MOV     AL,HEAD
+        XOR     AH,AH
+        MOV     SI,AX
+        SHL     SI,1
+        MOV     SI,FLAMET[SI]
+        MOV     FLSHP,SI
+        MOV     AL,ORANGE+BRIGHT
+        CALL    DRAWSH
+SHT5:   MOV     AL,FCOOL        ;fire
+        OR      AL,AL
+        JZ      SHT6
+        DEC     AL
+        MOV     FCOOL,AL
+SHT6:   CMP     KFIRE,0
+        JE      SHT7
+        MOV     KFIRE,0
+        CMP     FCOOL,0
+        JNE     SHT7
+        CALL    FIRE
+SHT7:   JMP     CPYOUT
+;
+; HEADIX -- SI = 4 * HEAD, the index of the heading's X,Y pair
+;
+HEADIX: MOV     AL,HEAD
+        XOR     AH,AH
+        MOV     SI,AX
+        SHL     SI,1
+        SHL     SI,1
+        RET
+;
+; ERFLAM -- erase the flame, if it is drawn (OBJ = the ship, not moved)
+;
+ERFLAM: MOV     SI,FLSHP
+        OR      SI,SI
+        JZ      EFLX
+        MOV     AL,ORANGE+BRIGHT
+        CALL    DRAWSH
+        MOV     FLSHP,0
+EFLX:   RET
+;
+; FRIC -- the velocity word at BX loses 1/64, and is held to VMAXH
+;
+FRIC:   MOV     AX,[BX]
+        MOV     DX,AX
+        MOV     CL,6
+        SAR     DX,CL
+        SUB     AX,DX
+        CMP     AX,VMAXH*256-1
+        JLE     FRC2
+        MOV     AX,VMAXH*256-1
+        JMP     FRST
+FRC2:   CMP     AX,-VMAXH*256
+        JGE     FRST
+        MOV     AX,-VMAXH*256
+FRST:   MOV     [BX],AX
+        RET
+;
+; FIRE -- a shot from the nose, at the ship's velocity plus SHOTV
+;
+FIRE:   MOV     SI,OFFSET PSHOTS
+        MOV     CX,NPSHOT
+        CALL    FINDFR
+        JNC     FIRE1
+        RET
+FIRE1:  PUSH    SI
+        CALL    NCLR
+        CALL    HEADIX
+        MOV     AX,NOSEV[SI]
+        ADD     AX,OX
+        AND     AX,3FFH
+        MOV     NX,AX
+        MOV     AX,NOSEV+2[SI]
+        ADD     AX,OY
+        MOV     NY,AX
+        MOV     BX,OFFSET NY
+        CALL    WRAPYM
+        MOV     AX,SHOTV[SI]
+        ADD     AX,OVX
+        MOV     NVX,AX
+        MOV     AX,SHOTV+2[SI]
+        ADD     AX,OVY
+        MOV     NVY,AX
+        MOV     NACT,K_SHOT
+        MOV     NCOL,WHITE+BRIGHT
+        MOV     NLIFE,SHOTL
+        MOV     NAUX,2
+        MOV     FCOOL,FCOOLV
+        POP     DI
+        MOV     SI,OFFSET NEWO
+        JMP     COPY16
+;
+; SPAWNC -- a ship in the middle, still, pointing up; SPAWNS -- the same
+; at SX,SY
+;
+SPAWNC: MOV     SX,512
+        MOV     SY,384
+SPAWNS: CALL    NCLR
+        MOV     AX,SX
+        MOV     NX,AX
+        MOV     AX,SY
+        MOV     NY,AX
+        MOV     NACT,K_SHIP
+        MOV     NSHP,OFFSET SHIP0
+        MOV     NCOL,CYAN+BRIGHT
+        MOV     NAUX,11
+        MOV     SI,OFFSET NEWO
+        MOV     DI,OFFSET SHIPR
+        CALL    COPY16
+        XOR     AL,AL
+        MOV     HEAD,AL
+        MOV     SSTATE,AL
+        MOV     KTHR,AL
+        MOV     KLEFT,AL
+        MOV     KRIGHT,AL
+        MOV     KFIRE,AL
+        MOV     FCOOL,AL
+        MOV     FLSHP,0
+        MOV     INVUL,INVULF
+        RET
+;
+; SHIPDIE -- the ship is hit
+;
+SHIPDIE: MOV    SI,OFFSET SHIPR
+        CALL    CPYIN
+        CALL    ERASE
+        CALL    ERFLAM
+        MOV     OACT,0
+        CALL    CPYOUT
+        MOV     AX,OX
+        MOV     NEWXP,AX
+        MOV     AX,OY
+        MOV     NEWYP,AX
+        MOV     AL,CYAN+BRIGHT
+        MOV     CL,10
+        CALL    SPDEB
+        DEC     LIVES
+        OR      HUDDRT,2
+        MOV     SSTATE,1
+        MOV     AL,1            ;the next ship on the next frame; GAME
+        CMP     LIVES,0         ;OVER DEADF frames on
+        JNE     SHDD
+        MOV     AL,DEADF
+SHDD:   MOV     DEADT,AL
+        RET
+;
+; CLEARCK -- CY if a rock, the raider or a raider shot is within CLRAD
+; pixels of SX,SY
+;
+CLEARCK: MOV    SI,OFFSET RAIDR ;the raider, then its shots: consecutive
+        MOV     CX,1+NRSHOT
+        CALL    CLRLP
+        JNC     CLK2
+        RET
+CLK2:   MOV     SI,OFFSET ROCKS
+        MOV     CX,NROCKS
+CLRLP:  CMP     BYTE PTR [SI],0
+        JE      CCNX
+        MOV     DX,CLRAD
+        CALL    HITT
+        JNC     CCNX
+        RET
+CCNX:   ADD     SI,RSZ
+        LOOP    CLRLP
+        CLC
+        RET
+;
+;
+; ================= the raider =================
+;
+; RAIDCK -- count down to the next raider; it starts on the left or
+; right edge and crosses the screen
+;
+RAIDCK: CMP     RAIDR,0
+        JNE     RKX
+        CMP     SSTATE,0
+        JNE     RKX
+        DEC     RTIMER
+        JZ      RK0
+RKX:    RET
+RK0:    CALL    SETRT
+        CALL    NCLR
+        CALL    RAND
+        TEST    AL,1
+        MOV     AX,RSPDV
+        XOR     DX,DX
+        JZ      RK1
+        MOV     AX,-RSPDV
+        MOV     DX,1023
+RK1:    MOV     NVX,AX
+        MOV     NX,DX
+        CALL    RAND
+        AND     AX,1FFH
+        ADD     AX,100          ;Y 100..611
+        MOV     NY,AX
+        MOV     NACT,K_RAID
+        MOV     NSHP,OFFSET RAIDS
+        MOV     NCOL,MAGENTA+BRIGHT
+        MOV     NAUX,16
+        MOV     SI,OFFSET NEWO
+        MOV     DI,OFFSET RAIDR
+        CALL    COPY16
+        MOV     RLEFT,RLEFTV
+        MOV     RTT,RTURN
+        MOV     AL,RFIREV
+        MOV     RFT,AL
+        RET
+;
+; SETRT -- the frames to the next raider and between its shots, for
+; this wave
+;
+SETRT:  MOV     AL,WAVE
+        XOR     AH,AH
+        DEC     AX
+        MOV     BX,RTSTEP
+        MUL     BX
+        MOV     DX,RTBASE
+        SUB     DX,AX
+        CMP     DX,RTMIN
+        JGE     SR4
+        MOV     DX,RTMIN
+SR4:    MOV     RTIMER,DX
+        CALL    RAND
+        AND     AX,63
+        ADD     RTIMER,AX
+        MOV     AL,WAVE
+        ADD     AL,AL
+        MOV     BL,AL
+        MOV     AL,RFBASE
+        SUB     AL,BL
+        JB      SR5
+        CMP     AL,RFMIN
+        JAE     SR6
+SR5:    MOV     AL,RFMIN
+SR6:    MOV     RFIREV,AL
+        RET
+;
+; RAIDST -- a frame of the raider: drift, now and then change course,
+; leave when it has crossed the screen, and fire
+;
+RAIDST: CMP     RAIDR,0
+        JNE     RS0
+        RET
+RS0:    MOV     SI,OFFSET RAIDR
+        CALL    CPYIN
+        CALL    ERASE
+        DEC     RLEFT
+        JNZ     RS1
+        MOV     OACT,0          ;gone
+        JMP     CPYOUT
+RS1:    DEC     RTT
+        JNZ     RS2
+        MOV     RTT,RTURN
+        CALL    RAND
+        AND     AL,3            ;0, 1 level; 2 up; 3 down
+        MOV     DX,0
+        CMP     AL,2
+        JB      RS1A
+        MOV     DX,RVYV
+        JE      RS1A
+        MOV     DX,-RVYV
+RS1A:   MOV     OVY,DX
+RS2:    CALL    INTEG
+        CALL    DRAWO
+        CMP     GSTATE,0
+        JE      RSOUT
+        CMP     SSTATE,0
+        JNE     RSOUT
+        DEC     RFT
+        JNZ     RSOUT
+        MOV     AL,RFIREV
+        MOV     RFT,AL
+        CALL    RFIRE
+RSOUT:  JMP     CPYOUT
+;
+; RFIRE -- a raider shot (OBJ = the raider), aimed at the ship to 1/128
+; of a turn. From wave 2 it aims where the ship will be when the shot
+; gets there, if the ship coasts. A random error of up to AIME
+; steps either way (3 on wave 1, 2 on wave 2, 1 on waves 3 and 4) is
+; gone from wave 5.
+;
+RFIRE:  MOV     SI,OFFSET RSHOTS
+        MOV     CX,NRSHOT
+        CALL    FINDFR
+        JNC     RF0
+        RET
+RF0:    PUSH    SI
+        MOV     AX,WORD PTR SHIPR+R_X
+        SUB     AX,OX
+        MOV     ADX,AX
+        MOV     AX,WORD PTR SHIPR+R_Y
+        SUB     AX,OY
+        MOV     ADY,AX
+        CMP     WAVE,2
+        JB      RFNL
+        MOV     AX,ADX          ;the shot's flight: (|dx|+|dy|)/8 frames,
+        CALL    ABSAX           ;60 at most
+        MOV     DX,AX
+        MOV     AX,ADY
+        CALL    ABSAX
+        ADD     AX,DX
+        SHR     AX,1
+        SHR     AX,1
+        SHR     AX,1
+        CMP     AX,61
+        JB      RFT3
+        MOV     AX,60
+RFT3:   MOV     BX,AX           ;friction: it coasts EFFT[t] frames' worth
+        MOV     AL,EFFT[BX]
+        MOV     LEADT,AL
+        MOV     AX,WORD PTR SHIPR+R_VX   ;where the ship will be then
+        CALL    LEAD
+        ADD     ADX,AX
+        MOV     AX,WORD PTR SHIPR+R_VY
+        CALL    LEAD
+        ADD     ADY,AX
+RFNL:   CALL    ATAN
+        MOV     CL,AL           ;CL = the aim, 0..127
+        MOV     BL,3            ;BL = the error limit
+        CMP     WAVE,2
+        JB      RFE
+        MOV     BL,2
+        CMP     WAVE,3
+        JB      RFE
+        MOV     BL,1
+        CMP     WAVE,5
+        JB      RFE
+        MOV     BL,0
+RFE:    MOV     AL,CL
+        OR      BL,BL
+        JZ      RFH
+        MOV     DL,BL           ;2B+1 choices
+        ADD     DL,DL
+        INC     DL
+        CALL    RAND
+        AND     AL,7FH
+RFM:    CMP     AL,DL           ;AL mod (2B+1)
+        JB      RFM2
+        SUB     AL,DL
+        JMP     RFM
+RFM2:   SUB     AL,BL
+        ADD     AL,CL
+        AND     AL,127
+RFH:    MOV     SPDIR,AL
+        CALL    NCLR
+        MOV     AX,OX
+        MOV     NX,AX
+        MOV     AX,OY
+        MOV     NY,AX
+        MOV     AL,SPDIR
+        XOR     AH,AH
+        MOV     SI,AX
+        SHL     SI,1
+        SHL     SI,1
+        MOV     AX,RSHV[SI]
+        MOV     NVX,AX
+        MOV     AX,RSHV+2[SI]
+        MOV     NVY,AX
+        MOV     NACT,K_RSH
+        MOV     NCOL,RED+BRIGHT
+        MOV     NLIFE,RSHL
+        MOV     NAUX,2
+        POP     DI
+        MOV     SI,OFFSET NEWO
+        JMP     COPY16
+;
+; HITRD -- the raider at SI is hit
+;
+HITRD:  CALL    KILLR
+        MOV     AX,OX
+        MOV     NEWXP,AX
+        MOV     AX,OY
+        MOV     NEWYP,AX
+        MOV     AL,MAGENTA+BRIGHT
+        MOV     CL,8
+        JMP     SPDEB
+;
+; ATAN -- AL = the aim (0 up, 128 a turn, CCW) of ADX,ADY
+;
+ATAN:   MOV     BX,ADX
+        MOV     SGNX,BH
+        OR      BX,BX
+        JNS     AT0
+        NEG     BX              ;BX = |dx|
+AT0:    MOV     CX,ADY
+        MOV     SGNY,CH
+        OR      CX,CX
+        JNS     ATSC
+        NEG     CX              ;CX = |dy|
+ATSC:   MOV     AX,BX           ;halve both until they are below 1024,
+        OR      AX,CX           ;so smaller*64 fits
+        AND     AX,0FC00H
+        JZ      ATSC2
+        SHR     BX,1
+        SHR     CX,1
+        JMP     ATSC
+ATSC2:  XOR     AL,AL
+        CMP     BX,CX
+        JAE     AT1
+        MOV     AL,1            ;|dy| is the larger
+        XCHG    BX,CX
+AT1:    MOV     AYBIG,AL        ;BX = the larger, CX = the smaller
+        OR      BX,BX
+        JZ      ATZERO
+        MOV     AX,CX
+        MOV     CL,6
+        SHL     AX,CL           ;smaller*64 / larger, 0..64
+        XOR     DX,DX
+        DIV     BX
+        MOV     SI,AX
+        MOV     CL,ATN64[SI]    ;CL = the angle from the axis, 0..16
+        MOV     AL,SGNX         ;BL bit 7: subtract it from the base
+        XOR     AL,SGNY
+        AND     AL,80H
+        MOV     BL,AL
+        CMP     AYBIG,0
+        JE      ATB1
+        XOR     BL,80H
+        MOV     DL,32           ;from +Y (32) or -Y (96)
+        CMP     SGNY,0
+        JNS     ATB4
+        MOV     DL,96
+        JMP     ATB4
+ATB1:   MOV     DL,0            ;from +X (0) or -X (64)
+        CMP     SGNX,0
+        JNS     ATB4
+        MOV     DL,64
+ATB4:   MOV     AL,CL
+        TEST    BL,80H
+        JZ      ATPOS
+        NEG     AL
+ATPOS:  ADD     AL,DL
+        SUB     AL,32           ;from +X to the aim's 0, up
+        AND     AL,127
+        RET
+ATZERO: XOR     AL,AL
+        RET
+;
+;
+; ================= collisions =================
+;
+; COLLID -- shots against rocks and the raider; the ship against rocks,
+; the raider and its shots
+;
+COLLID: MOV     SI,OFFSET PSHOTS
+        MOV     CX,NPSHOT
+COLP:   CMP     BYTE PTR [SI],0
+        JE      COLNX
+        PUSH    CX
+        PUSH    SI
+        CALL    SETSXY
+        CALL    SHOTHT
+        POP     SI
+        POP     CX
+COLNX:  ADD     SI,RSZ
+        LOOP    COLP
+        CMP     SSTATE,0
+        JE      COL1
+        RET
+COL1:   CMP     INVUL,0
+        JE      COL2
+        RET
+COL2:   MOV     SI,OFFSET SHIPR
+        CALL    SETSXY
+        MOV     SI,OFFSET ROCKS
+        MOV     CX,NROCKS
+CSLP:   CMP     BYTE PTR [SI],0
+        JE      CSNX
+        MOV     DL,R_AUX[SI]
+        ADD     DL,4
+        XOR     DH,DH
+        CALL    HITT
+        JNC     CSNX
+        CALL    HITROCK
+        JMP     SHIPDIE
+CSNX:   ADD     SI,RSZ
+        LOOP    CSLP
+        MOV     SI,OFFSET RAIDR
+        CMP     BYTE PTR [SI],0
+        JE      CSR
+        MOV     DX,24
+        CALL    HITT
+        JNC     CSR
+        CALL    HITRD
+        JMP     SHIPDIE
+CSR:    MOV     SI,OFFSET RSHOTS
+        MOV     CX,NRSHOT
+CRLP:   CMP     BYTE PTR [SI],0
+        JE      CRNX
+        MOV     DX,10
+        CALL    HITT
+        JNC     CRNX
+        CALL    KILLR
+        JMP     SHIPDIE
+CRNX:   ADD     SI,RSZ
+        LOOP    CRLP
+        RET
+;
+; SHOTHT -- the shot at SI (its X,Y in SX,SY) against the rocks and the
+; raider
+;
+SHOTHT: MOV     SHREC,SI
+        MOV     SI,OFFSET ROCKS
+        MOV     CX,NROCKS
+SHLP:   CMP     BYTE PTR [SI],0
+        JE      SHNX
+        MOV     DL,R_AUX[SI]
+        ADD     DL,2
+        XOR     DH,DH
+        CALL    HITT
+        JNC     SHNX
+        CALL    HITROCK
+        MOV     SI,SHREC
+        JMP     KILLR
+SHNX:   ADD     SI,RSZ
+        LOOP    SHLP
+        MOV     SI,OFFSET RAIDR
+        CMP     BYTE PTR [SI],0
+        JNE     SHR1
+        RET
+SHR1:   MOV     DX,20
+        CALL    HITT
+        JC      SHR2
+        RET
+SHR2:   CALL    HITRD
+        MOV     DX,0300H
+        CALL    ADDPTS
+        MOV     SI,SHREC
+        JMP     KILLR
+;
+; SETSXY -- SX,SY = the X,Y of the record at SI
+;
+SETSXY: MOV     AX,R_X[SI]
+        MOV     SX,AX
+        MOV     AX,R_Y[SI]
+        MOV     SY,AX
+        RET
+;
+; HITT -- CY if the record at SI is within DX pixels of SX,SY on both
+; axes. Keeps SI, CX and DX.
+;
+HITT:   MOV     AX,R_X[SI]
+        SUB     AX,SX
+        JNS     HT1
+        NEG     AX
+HT1:    CMP     AX,DX
+        JAE     HTNO
+        MOV     AX,R_Y[SI]
+        SUB     AX,SY
+        JNS     HT2
+        NEG     AX
+HT2:    CMP     AX,DX           ;(CY if less)
+        RET
+HTNO:   CLC
+        RET
+;
+; KILLR -- erase the record at SI and free it. OBJ keeps its copy.
+;
+KILLR:  CALL    CPYIN
+        CALL    ERASE
+        MOV     OACT,0
+        JMP     CPYOUT
+;
+; ADDPTS -- the score += DX (BCD); a ship more at each 10,000
+;
+ADDPTS: MOV     AH,SCORE+2
+        MOV     AL,SCORE
+        ADD     AL,DL
+        DAA
+        MOV     SCORE,AL
+        MOV     AL,SCORE+1
+        ADC     AL,DH
+        DAA
+        MOV     SCORE+1,AL
+        MOV     AL,SCORE+2
+        ADC     AL,0
+        DAA
+        MOV     SCORE+2,AL
+        CMP     AL,AH
+        JE      ADP1
+        CMP     LIVES,9
+        JAE     ADP0
+        INC     LIVES
+ADP0:   OR      HUDDRT,2
+ADP1:   OR      HUDDRT,1
+        RET
+;
+;
+; ================= moving and drawing objects =================
+;
+; STEPAR -- a frame of every object in the CX records at SI: erase,
+; count down its life, move and draw.
+;
+STEPAR: CMP     BYTE PTR [SI],0
+        JE      STPNX
+        PUSH    CX
+        PUSH    SI
+        CALL    CPYIN
+        CALL    ERASE
+        MOV     AL,OLIFE
+        OR      AL,AL
+        JZ      STPMV
+        DEC     AL
+        MOV     OLIFE,AL
+        JNZ     STPMV
+        MOV     OACT,0          ;its time is up: leave it erased
+        JMP     STPOUT
+STPMV:  CALL    INTEG
+        CALL    DRAWO
+STPOUT: CALL    CPYOUT
+        POP     SI
+        POP     CX
+STPNX:  ADD     SI,RSZ
+        LOOP    STEPAR
+        RET
+;
+; CPYIN -- the record at SI into OBJ; CPYOUT -- back again
+;
+CPYIN:  MOV     RECP,SI
+        MOV     DI,OFFSET OBJ
+        JMP     COPY16
+CPYOUT: MOV     DI,RECP
+        MOV     SI,OFFSET OBJ
+;
+; COPY16 -- 16 bytes from SI to DI. Preserves CX.
+;
+COPY16: PUSH    CX
+        PUSH    DS
+        POP     ES
+        MOV     CX,8
+        REP     MOVSW
+        POP     CX
+        RET
+;
+; NCLR -- clear NEWO, the record being built
+;
+NCLR:   PUSH    CX
+        PUSH    DI
+        PUSH    DS
+        POP     ES
+        MOV     DI,OFFSET NEWO
+        MOV     CX,8
+        XOR     AX,AX
+        REP     STOSW
+        POP     DI
+        POP     CX
+        RET
+;
+; FINDFR -- SI = the first free of the CX records at SI, NC; CY if none
+;
+FINDFR: CMP     BYTE PTR [SI],0
+        JE      FFOK
+        ADD     SI,RSZ
+        LOOP    FINDFR
+        STC
+        RET
+FFOK:   CLC
+        RET
+;
+; PUTNEW -- NEWO into the first free of the CX records at SI (dropped if
+; there is none)
+;
+PUTNEW: CALL    FINDFR
+        JNC     PUTN1
+        RET
+PUTN1:  MOV     DI,SI
+        MOV     SI,OFFSET NEWO
+        JMP     COPY16
+;
+; INTEG -- OBJ moves one frame, wrapping round the screen
+;
+INTEG:  MOV     AX,OVX
+        MOV     BX,OFFSET OXF
+        CALL    ADDAX
+        AND     OX,3FFH         ;X mod 1024
+        MOV     AX,OVY
+        MOV     BX,OFFSET OYF
+        CALL    ADDAX
+        MOV     BX,OFFSET OY
+;
+; WRAPYM -- the Y word at BX, mod 768
+;
+WRAPYM: MOV     AX,[BX]
+        OR      AX,AX
+        JS      WYNEG
+        CMP     AX,768
+        JB      WYX
+        SUB     AX,768
+        MOV     [BX],AX
+WYX:    RET
+WYNEG:  ADD     AX,768
+        MOV     [BX],AX
+        RET
+;
+; ADDAX -- the 16.8 position at BX (fraction first) += AX (8.8)
+;
+ADDAX:  CWD
+        ADD     [BX],AL
+        ADC     1[BX],AH
+        ADC     2[BX],DL
+        RET
+;
+; ERASE -- erase OBJ if it is drawn. DRAWO -- draw it again (XOR: on or
+; off), which flips its DRAWN bit.
+;
+ERASE:  TEST    OACT,DRAWN
+        JNZ     DRAWO
+        RET
+DRAWO:  XOR     OACT,DRAWN
+        INC     NDRAW
+        MOV     SI,OSHP
+        MOV     AL,OCOL
+;
+; DRAWSH -- draw shape SI in colour AL at OBJ's X,Y, and again across the
+; wrap when OBJ is within its radius (+10) of an edge
+;
+DRAWSH: MOV     SHPP,SI
+        CALL    SETCOL
+        MOV     BX,OX
+        MOV     CX,OY
+        CALL    DRAW1
+        MOV     AL,OAUX
+        CMP     AL,4
+        JAE     DSW
+        RET
+DSW:    ADD     AL,10
+        XOR     AH,AH
+        MOV     GRAD,AX
+        MOV     GXF,0
+        MOV     GYF,0
+        MOV     DX,AX           ;X near 0: +1024; near 1023: -1024
+        MOV     AX,OX
+        CMP     AX,DX
+        JAE     DSX2
+        ADD     AX,1024
+        JMP     DSX3
+DSX2:   MOV     BX,AX
+        ADD     BX,DX
+        CMP     BX,1024
+        JB      DSY
+        SUB     AX,1024
+DSX3:   MOV     GX,AX
+        MOV     GXF,1
+DSY:    MOV     DX,GRAD         ;Y near 0: +768; near 767: -768
+        MOV     AX,OY
+        CMP     AX,DX
+        JAE     DSY2
+        ADD     AX,768
+        JMP     DSY3
+DSY2:   MOV     BX,AX
+        ADD     BX,DX
+        CMP     BX,768
+        JB      DSG
+        SUB     AX,768
+DSY3:   MOV     GY,AX
+        MOV     GYF,1
+DSG:    CMP     GXF,0
+        JE      DSG2
+        MOV     BX,GX
+        MOV     CX,OY
+        CALL    DRAW1
+DSG2:   CMP     GYF,0
+        JNE     DSG3
+        RET
+DSG3:   MOV     BX,OX
+        MOV     CX,GY
+        CALL    DRAW1
+        CMP     GXF,0
+        JNE     DSG4
+        RET
+DSG4:   MOV     BX,GX
+        MOV     CX,GY
+;
+; DRAW1 -- shape SHPP (0: a box) at BX,CX: AMOVE to its first vertex,
+; then RPLG with its deltas. The shape is DW x0,y0, n, then the n pairs
+; of deltas; sent with FSEND, a FIFO-load at a time.
+;
+DRAW1:  CALL    CZSTA
+        MOV     SI,SHPP
+        OR      SI,SI
+        JZ      DRBOX
+        LODSW
+        ADD     AX,BX
+        MOV     HDRX,AX
+        LODSW
+        ADD     AX,CX
+        MOV     HDRY,AX
+        MOV     AX,[SI]         ;n
+        SHL     AX,1
+        INC     AX              ;the n word and the deltas
+        MOV     DRN,AX
+        MOV     AH,OPRPLG
+        MOV     AL,CZDM
+        MOV     HDRC,AX
+        PUSH    SI
+        MOV     SI,OFFSET HDR   ;AMOVE X,Y; RPLG
+        MOV     CX,4
+        CALL    FSEND
+        POP     SI
+        MOV     CX,DRN
+        JMP     FSEND
+DRBOX:  MOV     HDRX,BX
+        MOV     HDRY,CX
+        MOV     AH,OPRFRC       ;RFRC BOXSZ,BOXSZ
+        MOV     AL,CZDM
+        MOV     HDRC,AX
+        MOV     HDRP,BOXSZ
+        MOV     HDRP+2,BOXSZ
+        MOV     SI,OFFSET HDR
+        MOV     CX,6
+;
+; FSEND -- send CX words from SI to the ACRTC's write FIFO: wait until
+; it is empty, then put in up to 8 words, its depth, without looking, and
+; again. Much faster than a CZPUTW each. AR must be r00. Preserves BX, DI.
+;
+FSEND:  MOV     DX,ACRSR
+FSW:    IN      AL,DX
+        TEST    AL,SRWFE
+        JZ      FSW
+        MOV     AX,8
+        CMP     CX,AX
+        JAE     FS2
+        MOV     AX,CX
+FS2:    SUB     CX,AX
+        MOV     DX,ACRDAT
+FS3:    PUSH    AX
+        LODSW
+        OUT     DX,AX
+        POP     AX
+        DEC     AX
+        JNZ     FS3
+        OR      CX,CX
+        JNZ     FSEND
+        RET
+;
+; SETCOL -- the drawing colour AL, unless it is already
+;
+SETCOL: CMP     AL,LCOL
+        JE      SCX
+        MOV     LCOL,AL
+        JMP     CZCOL
+SCX:    RET
+;
+;
+; ================= the overlay: score, ships, messages =================
+;
+; OVON1 -- draw on the overlay, in replace mode, bits on; OVOFF1 -- back
+; to the XOR playfield
+;
+OVON1:  CALL    CZOVL
+        MOV     CZDM,0
+        MOV     AL,OVSET
+        CALL    CZCOL
+        MOV     AL,OVCLR
+        JMP     CZCOL0
+OVOFF1: CALL    CZFRM
+        MOV     CZDM,OMEOR+AMCLIP
+        MOV     LCOL,1
+        RET
+;
+; HUDUPD -- redraw what HUDDRT says changed: 1 score, 2 ships, 4 wave,
+; 8 high score
+;
+HUDUPD: CMP     HUDDRT,0
+        JNE     HU0
+        RET
+HU0:    CALL    OVON1
+        MOV     AL,2
+        XOR     BL,BL
+        MOV     CL,TXOPAQ
+        CALL    CZTATR
+        TEST    HUDDRT,1
+        JZ      HU2
+        MOV     BX,24
+        MOV     CX,738
+        CALL    CZTPOS
+        MOV     SI,OFFSET SCORE
+        CALL    BCD6
+        MOV     SI,OFFSET NUMBUF
+        MOV     CL,6
+        CALL    CZTSTR
+HU2:    TEST    HUDDRT,8
+        JZ      HU3
+        MOV     BX,400
+        MOV     CX,738
+        CALL    CZTPOS
+        MOV     SI,OFFSET T_HI
+        MOV     CL,3
+        CALL    CZTSTR
+        MOV     SI,OFFSET HISC
+        CALL    BCD6
+        MOV     SI,OFFSET NUMBUF
+        MOV     CL,6
+        CALL    CZTSTR
+HU3:    TEST    HUDDRT,4
+        JZ      HU4
+        MOV     BX,820
+        MOV     CX,738
+        CALL    CZTPOS
+        MOV     SI,OFFSET T_WAVE
+        MOV     CL,5
+        CALL    CZTSTR
+        MOV     AL,WAVE
+        AAM                     ;AH = tens, AL = ones
+        ADD     AX,3030H
+        MOV     NUMBUF,AH
+        MOV     NUMBUF+1,AL
+        MOV     SI,OFFSET NUMBUF
+        MOV     CL,2
+        CALL    CZTSTR
+HU4:    TEST    HUDDRT,2
+        JZ      HU5
+        CALL    LIVDRW
+HU5:    MOV     HUDDRT,0
+        JMP     OVOFF1
+;
+; LIVDRW -- a small ship for each one left
+;
+LIVDRW: MOV     AL,OVCLR
+        CALL    CZCOL
+        MOV     BX,20
+        MOV     CX,694
+        CALL    CZMOVE
+        MOV     BX,220
+        MOV     CX,730
+        CALL    CZFRCT
+        MOV     AL,OVSET
+        CALL    CZCOL
+        MOV     CL,LIVES
+        XOR     CH,CH
+        JCXZ    LVX
+        MOV     SHPP,OFFSET LIFEIC
+        MOV     BX,32
+LVLP:   PUSH    CX
+        PUSH    BX
+        MOV     CX,712
+        CALL    DRAW1
+        POP     BX
+        ADD     BX,22
+        POP     CX
+        LOOP    LVLP
+LVX:    RET
+;
+; BCD6 -- NUMBUF = the 6-digit BCD number at SI (low byte first)
+;
+BCD6:   ADD     SI,2
+        MOV     DI,OFFSET NUMBUF
+        MOV     CX,3
+BCLP:   MOV     AL,[SI]
+        DEC     SI
+        MOV     AH,AL
+        SHR     AL,1
+        SHR     AL,1
+        SHR     AL,1
+        SHR     AL,1
+        ADD     AL,'0'
+        MOV     [DI],AL
+        INC     DI
+        MOV     AL,AH
+        AND     AL,0FH
+        ADD     AL,'0'
+        MOV     [DI],AL
+        INC     DI
+        LOOP    BCLP
+        RET
+;
+;
+; ================= small helpers =================
+;
+ABSAX:  OR      AX,AX
+        JNS     ABX
+        NEG     AX
+ABX:    RET
+;
+; LEAD -- AX = the 8.8 velocity AX times LEADT frames, in pixels:
+; (AX/4 * LEADT)/64, so it can't overflow
+;
+LEAD:   SAR     AX,1
+        SAR     AX,1
+        MOV     BL,LEADT
+        XOR     BH,BH
+        IMUL    BX
+        MOV     CL,6
+        SAR     AX,CL
+        RET
+;
+; RAND -- 16-bit xorshift (7,9,8): SEED = next value, returned in AX.
+; Preserves everything else.
+;
+RAND:   PUSH    CX
+        PUSH    DX
+        MOV     AX,SEED
+        MOV     DX,AX           ;x ^= x << 7
+        MOV     CL,7
+        SHL     DX,CL
+        XOR     AX,DX
+        MOV     DX,AX           ;x ^= x >> 9
+        MOV     CL,9
+        SHR     DX,CL
+        XOR     AX,DX
+        MOV     DX,AX           ;x ^= x << 8
+        MOV     DH,DL
+        XOR     DL,DL
+        XOR     AX,DX
+        MOV     SEED,AX
+        POP     DX
+        POP     CX
+        RET
+;
+; RANDY -- AX = a random Y, 0..766. Preserves all else.
+;
+RANDY:  PUSH    DX
+        CALL    RAND
+        AND     AX,1FFH         ;0..511
+        MOV     DX,AX
+        CALL    RAND
+        AND     AX,0FFH         ;+0..255
+        ADD     AX,DX
+        POP     DX
+        RET
+;
+;
+; ================= data =================
+;
+        DSEG
+;
+MSGHI   DB      'ROCKFL86 -- W thrust, A/D turn, space fire, P pause, Q quit',CR,LF,'$'
+MSGBYE  DB      'ROCKFL86 over.',CR,LF,'$'
+;
+T_PAUSE DB      'PAUSED'
+T_TITLE DB      'ROCKFALL'
+T_OVER  DB      'GAME OVER'
+T_HELP1 DB      'W THRUST   A LEFT   D RIGHT   SPACE FIRE'
+T_HELP1L EQU    37
+T_HELP2 DB      'SPACE TO PLAY    P PAUSE    Q QUIT'
+T_HELP2L EQU    34
+T_HI    DB      'HI '
+T_WAVE  DB      'WAVE '
+;
+STARC   DB      BLUE+16,WHITE+12,CYAN+14,BLUE+24
+LCOLS   DB      ORANGE+31,ORANGE+24,ORANGE+28,YELLOW+22
+MCOLS   DB      RED+31,RED+24,MAGENTA+24,RED+28
+SCOLS   DB      YELLOW+31,YELLOW+22,WHITE+24,GREEN+24
+SHPTBS  DW      ROCKLT,ROCKMT,ROCKST    ;by size: large, medium, small
+COLTBS  DW      LCOLS,MCOLS,SCOLS
+AUXTB   DB      36,22,13                ;radii
+;
+        INCLUDE RFTAB.INC
+;
+SEED    DW      0ACE1H
+LCOL    DB      1               ;the colour last set (1: none, never used)
+HISC    DB      0,0,0           ;high score, BCD, low byte first
+;
+FRAMEC  RW      1
+GSTATE  RB      1               ;0 title/game over, 1 playing
+SSTATE  RB      1               ;0 ship flying, 1 lost (DEADT counting)
+DEADT   RB      1
+LIVES   RB      1
+WAVE    RB      1
+WQUOTA  RB      1               ;large rocks still to come this wave
+MINBIG  RB      1               ;large and medium rocks kept in play
+TOPT    RB      1               ;frames to the next one
+PRESS   RB      1
+PRESSC  RW      1
+NDRAW   RB      1
+KCNT    RB      1
+KTHR    RB      1               ;hold counts
+KLEFT   RB      1
+KRIGHT  RB      1
+KFIRE   RB      1
+FCOOL   RB      1
+HEAD    RB      1               ;0..31, 0 up, CCW
+THRON   RB      1
+INVUL   RB      1
+FLSHP   RW      1               ;the flame shape drawn, 0 none
+SCORE   RB      3               ;BCD, low byte first
+HUDDRT  RB      1
+NUMBUF  RB      6
+RLEFT   RW      1               ;raider: frames left to cross
+RTT     RB      1               ;frames to its next turn
+RFT     RB      1               ;frames to its next shot
+RFIREV  RB      1               ;frames between its shots
+RTIMER  RW      1               ;frames to the next raider
+SHPP    RW      1               ;DRAWSH/DRAW1
+DRN     RW      1
+HDR     DW      8000H           ;AMOVE
+HDRX    RW      1
+HDRY    RW      1
+HDRC    RW      1               ;RPLG, or RFRC
+HDRP    RW      2
+GRAD    RW      1
+GXF     RB      1
+GYF     RB      1
+GX      RW      1
+GY      RW      1
+RECP    RW      1               ;CPYIN's record
+SX      RW      1               ;HITT's point
+SY      RW      1
+SHREC   RW      1
+NEWXP   RW      1               ;NEWROCK, SPDEB: where
+NEWYP   RW      1
+SPDIR   RB      1               ;NEWROCK, RFIRE: which way
+NRSZ    RB      1
+NRK     RB      1
+NRV     RB      1
+SPSTEP  RB      1               ;HITROCK
+SPSZ    RB      1
+SPCNT   RB      1
+LEADT   RB      1               ;RFIRE
+DCOL    RB      1
+DEBN    RB      1
+ADX     RW      1               ;ATAN
+ADY     RW      1
+SGNX    RB      1
+SGNY    RB      1
+AYBIG   RB      1
+;
+; OBJ -- the record being worked on (CPYIN/CPYOUT): 16 bytes, laid out
+; as R_ACT.. (checked in the listing: no padding between the fields)
+;
+OBJ     RB      0
+OACT    RB      1
+OXF     RB      1
+OX      RW      1
+OYF     RB      1
+OY      RW      1
+OVX     RW      1
+OVY     RW      1
+OSHP    RW      1
+OCOL    RB      1
+OLIFE   RB      1
+OAUX    RB      1
+;
+; NEWO -- a record being built (NCLR, then PUTNEW or COPY16)
+;
+NEWO    RB      0
+NACT    RB      1
+NXF     RB      1
+NX      RW      1
+NYF     RB      1
+NY      RW      1
+NVX     RW      1
+NVY     RW      1
+NSHP    RW      1
+NCOL    RB      1
+NLIFE   RB      1
+NAUX    RB      1
+;
+ARRBEG  RB      0
+SHIPR   RB      RSZ
+RAIDR   RB      RSZ
+RSHOTS  RB      RSZ*NRSHOT      ;straight after RAIDR (CLEARCK)
+PSHOTS  RB      RSZ*NPSHOT
+ROCKS   RB      RSZ*NROCKS
+DEBR    RB      RSZ*NDEBR
+ARREND  RB      0
+STK     RB      256             ;the program's own stack
+STKTOP  RB      0
+;
+        END
