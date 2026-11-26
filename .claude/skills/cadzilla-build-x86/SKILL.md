@@ -149,3 +149,17 @@ board_get {id: "cad0"}
 - The emulators model none of the real chip's hangs (the `acrtc-*` notes).
   Nothing in this toolchain has run on the real board yet. The real Altair
   is an 8080 machine.
+
+## Drawing: the cz86gfx library
+
+`software/x86/cz86gfx` is czgfx ported to 8086 (README beside it). A project pins
+it in `cz86gfx.version` (a release, or `dev` for the library's own `build/`), has
+`INCLUDE CZ86GFX.INC` in its `.A86`, and links `CZ86GFX.L86[S]` in its `.SUB`
+(`LINK86 PROG,PRINT,CZ86GFX.L86[S]`). `software/x86/demo86` is the example.
+- RASM86 has no macros: call the routines directly. X = BX, Y = CX, colour = AL,
+  tables at DS:SI.
+- An `INCLUDE` file must end in a Ctrl-Z byte or RASM86 hangs.
+- `EXTRN name:BYTE/WORD` data must be declared inside a `DSEG` block, or RASM86
+  addresses it through CS (a `CS:` prefix in the listing): the symptom is a
+  variable that reads back wrong.
+- Build the library first (`software/x86/cz86gfx/build.sh`) when a project pins `dev`.

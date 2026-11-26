@@ -1,0 +1,178 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; CZMODE.A86 -- cz86gfx: drawing mode, CL0/CCMP, the area, reading back
+; (the CP, a pixel)
+;
+; The drawing mode byte CZDM (in CZCORE) is the low byte of every
+; drawing command: AREA (bits 7-5), COL (4-3), OPM (2-0), with the
+; values OM..., CM... and AM... of CZ86GFX.INC. These routines change
+; one field and keep the others.
+;
+        INCLUDE CZ86GFX.INC
+;
+        PUBLIC  CZOPM, CZCMOD, CZAMOD, CZCOL0, CZCCMP
+        PUBLIC  CZAMIN, CZAMAX, CZAFUL, CZGCP, CZRDOT, CZRDY
+        EXTRN   CZWPR:NEAR, CZPUTW:NEAR, CZWAIT:NEAR, CZABT:NEAR, CZRDW:NEAR
+;
+        DSEG                    ;(an EXTRN takes the segment it is in)
+        EXTRN   CZDM:BYTE, CZXMAX:WORD, CZYMAX:WORD
+        CSEG
+;
+; CZOPM -- operation mode AL (OM...: 0-7)
+; CZCMOD -- color mode AL (CM...: 00H, 08H, 10H, 18H)
+; CZAMOD -- area mode AL (AM...: 00H, 20H .. 0E0H)
+; Clobber AX.
+;
+CZOPM:  MOV     AH,0F8H         ;keep AREA and COL
+        JMP     SETF
+CZCMOD: MOV     AH,0E7H         ;keep AREA and OPM
+        JMP     SETF
+CZAMOD: MOV     AH,1FH          ;keep COL and OPM
+SETF:   PUSH    BX              ;AL = the new field, AH = the rest
+        MOV     BL,AH
+        NOT     AH
+        AND     AL,AH
+        MOV     AH,CZDM
+        AND     AH,BL
+        OR      AL,AH
+        MOV     CZDM,AL
+        POP     BX
+        RET
+;
+; CZCOL0 -- set CL0 to palette index AL (the color of a pattern's 0 bits)
+; CZCCMP -- set CCMP to palette index AL (the OMEQ/OMNE compare color)
+; As CZCOL, the index goes in both bytes: two pixels per word at 8 bpp.
+; Clobber AX.
+;
+CZCOL0: MOV     AH,00H          ;WPR CL0
+        JMP     WPRC
+CZCCMP: MOV     AH,02H          ;WPR CCMP
+WPRC:   PUSH    BX
+        MOV     BH,AL
+        MOV     BL,AL
+        MOV     AL,AH
+        CALL    CZWPR
+        POP     BX
+        RET
+;
+; CZAMIN -- area low corner: X min = BX, Y min = CX
+; CZAMAX -- area high corner: X max = BX, Y max = CX
+; Both corners are inside the area. Clobber AX.
+;
+CZAMIN: MOV     AL,08H          ;WPR XMIN
+        CALL    CZWPR
+        XCHG    BX,CX
+        MOV     AL,09H          ;WPR YMIN
+        CALL    CZWPR
+        XCHG    BX,CX
+        RET
+CZAMAX: MOV     AL,0AH          ;WPR XMAX
+        CALL    CZWPR
+        XCHG    BX,CX
+        MOV     AL,0BH          ;WPR YMAX
+        CALL    CZWPR
+        XCHG    BX,CX
+        RET
+;
+; CZAFUL -- the area is the whole screen, 0,0 .. CZXMAX,CZYMAX
+;
+CZAFUL: PUSH    BX
+        PUSH    CX
+        XOR     BX,BX
+        XOR     CX,CX
+        CALL    CZAMIN
+        MOV     CX,CZYMAX
+        MOV     BX,CZXMAX
+        CALL    CZAMAX
+        POP     CX
+        POP     BX
+        RET
+;
+; CZRDY -- make the read side safe to use. After a command cut short by
+; an AREA stop mode (AMSTOP, AMSTPI) the real HD63484 answers no RPR or
+; RD until it is aborted: RFR never sets. Nor does it set ARD then, so
+; there is no telling: wait for the queue to end, then always abort
+; (CZABT). With both FIFOs empty that loses nothing, and keeps the CP,
+; the drawing parameters and the pixel depth; it clears ARD and CER, so
+; a caller tests those after its own wait, first. altairsim and pascal100
+; don't model the dead read side. Every RPR and RD in the library comes
+; after this. Preserves all registers but the flags.
+;
+CZRDY:  PUSH    AX
+        CALL    CZWAIT
+        CALL    CZABT
+        POP     AX
+        RET
+;
+; CZGCP -- read the drawing pointer back: BX = X, CX = Y (RPR CPX, CPY
+; through the read FIFO), after CZRDY, so ARD is clear after it.
+; Clobbers AX, DX.
+;
+CZGCP:  CALL    CZRDY
+        MOV     AX,0C12H        ;RPR CPX
+        CALL    CZPUTW
+        CALL    CZRDW
+        MOV     BX,AX
+        MOV     AX,0C13H        ;RPR CPY
+        CALL    CZPUTW
+        CALL    CZRDW
+        MOV     CX,AX
+        RET
+;
+; CZRDOT -- read the pixel at X = BX, Y = CX: AL = its palette index, NC;
+; or CF set (AL = 0) if X,Y is off the screen. RD reads the word at RWP:
+; word address (CZYMAX-Y) * words per raster + X/2, even X in the low
+; byte. RWP is that address shifted left 4: Pr0C = 40H (the base screen)
+; + address bits 19-12, Pr0D = the rest shifted left 4. Leaves RWP past
+; the word. Calls CZRDY first. Preserves BX, CX, SI, DI; clobbers AH, DX.
+;
+CZRDOT: CALL    CZRDY
+        PUSH    BX
+        PUSH    CX
+        PUSH    SI
+        PUSH    DI
+        MOV     DI,BX           ;DI = X
+        MOV     AX,CZYMAX       ;rows from the top: CZYMAX - Y
+        SUB     AX,CX
+        JB      RDOFF
+        MOV     SI,AX
+        MOV     AX,CZXMAX       ;X <= CZXMAX?
+        CMP     AX,BX
+        JB      RDOFF
+        INC     AX              ;words per raster = (CZXMAX+1)/2
+        SHR     AX,1
+        MUL     SI              ;DX:AX = rows * words per raster
+        MOV     SI,DI
+        SHR     SI,1
+        ADD     AX,SI           ;+ X/2: the word address
+        ADC     DX,0
+        MOV     CL,4            ;shifted left 4
+RDSH:   SHL     AX,1
+        RCL     DX,1
+        DEC     CL
+        JNZ     RDSH
+        PUSH    AX              ;Pr0D: the low 16 bits
+        MOV     BH,40H          ;Pr0C: the base screen, bits 19-12
+        MOV     BL,DL
+        MOV     AL,0CH
+        CALL    CZWPR
+        POP     BX
+        MOV     AL,0DH
+        CALL    CZWPR
+        MOV     AX,OPRD*100H    ;RD: the word to the read FIFO
+        CALL    CZPUTW
+        CALL    CZRDW           ;AH = the odd pixel, AL = the even one
+        TEST    DI,1            ;(NC)
+        JZ      RDX
+        MOV     AL,AH
+        JMP     RDX
+RDOFF:  XOR     AL,AL
+        STC
+RDX:    POP     DI
+        POP     SI
+        POP     CX
+        POP     BX
+        RET
+;
+        END

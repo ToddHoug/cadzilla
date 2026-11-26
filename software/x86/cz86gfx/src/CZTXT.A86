@@ -1,0 +1,254 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; CZTXT.A86 -- cz86gfx: text
+;
+; Each character is drawn with the ACRTC's PTN command: its glyph is
+; unpacked into the pattern RAM, one pattern row per glyph row, and PTN
+; draws the character cell at the pen. So the pattern zoom scales text
+; (1-16 times), PTN's direction turns it in 45-degree steps, and the
+; drawing mode applies (OMEOR text, clipped text). The color mode is
+; CMCL1, so a glyph's 0 bits leave the screen alone, or with TXOPAQ
+; CMSEL, so they draw the cell's background in CL0. Text is in CL1
+; (CZCOL); on the overlay, OVSET. After a string the drawing mode is
+; back as it was, and the pattern RAM as CZINIT leaves it (CZPDEF).
+;
+; A font is a descriptor in the data group, the font module's PUBLIC
+; (CZF8 in CZFNT8.A86, CZF11 in CZFN11.A86) -- naming it is what links
+; it in:
+;       DB      cell width, cell height (each 16 at most)
+;       DB      glyph width (8 at most), glyph rows stored
+;       DB      bytes a character
+;       DB      ...     the glyphs of 20H-7EH, each bit-packed: rows from
+;                       the bottom, each row's columns from the left, bits
+;                       taken from bit 0 of each byte up. Rows above the
+;                       stored ones are blank.
+; tools/mkfont.py writes the font modules.
+;
+; This module is the core a program that draws strings needs, and no
+; more: choosing the font, drawing a string, and the text state. Setting
+; the pen and attributes, single characters and new lines are in
+; CZTXL.A86; a program may instead store the pen, scale and direction
+; into CZTST itself (offsets below).
+;
+        INCLUDE CZ86GFX.INC
+;
+        PUBLIC  CZTFNT, CZTSTR, CZTST
+        EXTRN   CZPSCN:NEAR, CZPUTW:NEAR, CZWPR:NEAR, CZMOVE:NEAR
+        EXTRN   CZPTN:NEAR, CZPDEF:NEAR, CZPUTC:NEAR
+;
+        DSEG                    ;(an EXTRN takes the segment it is in)
+        EXTRN   CZDM:BYTE
+        CSEG
+;
+; CZTFNT -- use the font whose descriptor is at DS:SI. Preserves all but AL.
+;
+CZTFNT: PUSH    BX
+        PUSH    CX
+        PUSH    SI
+        MOV     BX,OFFSET FCW
+        MOV     CX,5
+TFLP:   MOV     AL,[SI]
+        MOV     [BX],AL
+        INC     SI
+        INC     BX
+        LOOP    TFLP
+        MOV     FDAT,SI         ;the glyphs follow the descriptor
+        POP     SI
+        POP     CX
+        POP     BX
+        RET
+;
+; CZTSTR -- draw the CL characters at DS:SI from the pen on, moving it
+; one cell (times the scale) along the direction each time. A character
+; outside 20H-7EH is a blank. Returns CF, drawing nothing, if no font
+; has been chosen (CZTFNT). Preserves BX, CX, SI, DI; clobbers AX, DX.
+;
+CZTSTR: PUSH    BX
+        PUSH    CX
+        PUSH    SI
+        PUSH    DI
+        MOV     TPTR,SI
+        MOV     TLEN,CL
+        CMP     FDAT,0
+        JNE     TS0
+        STC
+        JMP     TSX             ;no font
+TS0:    CMP     CL,0
+        JNE     TS00
+        CLC
+        JMP     TSX             ;nothing to draw
+TS00:   MOV     AL,CZDM         ;the color mode: CMCL1, CMSEL if opaque
+        MOV     TDM,AL
+        AND     AL,0FFH-CMPRAM
+        TEST    TFLG,TXOPAQ
+        JNZ     TS1
+        OR      AL,CMCL1
+TS1:    MOV     CZDM,AL
+        MOV     AL,FCW          ;the scan window: the cell, zoomed
+        DEC     AL
+        MOV     TSCN+2,AL
+        MOV     AL,FCH
+        DEC     AL
+        MOV     TSCN+3,AL
+        MOV     AL,TSCL
+        DEC     AL
+        MOV     TSCN+4,AL
+        MOV     TSCN+5,AL
+        MOV     SI,OFFSET TSCN
+        CALL    CZPSCN
+        MOV     AL,FCW          ;PTN's size: the cell times the scale
+        MUL     TSCL
+        MOV     CX,AX           ;CX = the pen's step
+        DEC     AL
+        MOV     TSIZE,AL
+        MOV     AL,FCH
+        MUL     TSCL
+        DEC     AL
+        MOV     TSIZEH,AL
+        MOV     BL,TDIR         ;the step along the direction
+        XOR     BH,BH
+        SHL     BX,1
+        MOV     AL,DIRTAB[BX]
+        CALL    TSTEP
+        MOV     TDX,AX
+        MOV     BL,TDIR
+        XOR     BH,BH
+        SHL     BX,1
+        MOV     AL,DIRTAB+1[BX]
+        CALL    TSTEP
+        MOV     TDY,AX
+;
+TSCH:   MOV     SI,TPTR         ;the next character
+        LODSB
+        MOV     TPTR,SI
+        CMP     AL,' '
+        JB      TSC0
+        CMP     AL,7FH
+        JB      TSC1
+TSC0:   MOV     AL,' '
+TSC1:   SUB     AL,' '          ;its glyph: FDAT + n * bytes each
+        MOV     BL,FBPC
+        MUL     BL
+        ADD     AX,FDAT
+        MOV     SI,AX
+        CALL    UNPK            ;into the pattern RAM
+        XOR     BX,BX           ;the pattern pointer at 0,0
+        MOV     AL,5
+        CALL    CZWPR
+        MOV     CX,TY
+        MOV     BX,CZTST
+        CALL    CZMOVE
+        MOV     BL,TSIZE
+        MOV     BH,TSIZEH
+        MOV     AL,TDIR
+        CALL    CZPTN
+        MOV     AX,TDX          ;the pen on
+        ADD     CZTST,AX
+        MOV     AX,TDY
+        ADD     TY,AX
+        DEC     TLEN
+        JZ      TSEND
+        JMP     TSCH
+TSEND:  MOV     AL,TDM          ;put things back
+        MOV     CZDM,AL
+        CALL    CZPDEF
+        CLC
+TSX:    POP     DI
+        POP     SI
+        POP     CX
+        POP     BX
+        RET
+;
+; TSTEP -- AX = CX * the sign AL (-1, 0, 1)
+;
+TSTEP:  OR      AL,AL
+        JZ      TST0
+        MOV     AX,CX
+        JNS     TSTX            ;(MOV leaves the flags of OR AL,AL)
+        NEG     AX
+TSTX:   RET
+TST0:   XOR     AX,AX
+        RET
+;
+; UNPK -- unpack the glyph at DS:SI straight into the pattern RAM (WPTN
+; from row 0): the glyph's rows, then blank ones up to the cell height
+;
+UNPK:   MOV     AX,1800H        ;WPTN PRA=0
+        CALL    CZPUTC
+        MOV     AL,FCH          ;n: the cell's rows, in words (WPTN
+        XOR     AH,AH           ;counts words: CZINIT, DPCOM)
+        CALL    CZPUTW
+        MOV     BL,1            ;the bit reader: empty
+        MOV     CH,FGR
+UROW:   MOV     CL,FGW          ;a row: bit c of DL is column c
+        XOR     DL,DL
+        MOV     BH,1
+UCOL:   CALL    GETB
+        JNC     UC1
+        OR      DL,BH
+UC1:    SHL     BH,1
+        DEC     CL
+        JNZ     UCOL
+        MOV     AL,DL
+        XOR     AH,AH
+        CALL    CZPUTW
+        DEC     CH
+        JNZ     UROW
+        MOV     AL,FCH          ;the blank rows above
+        SUB     AL,FGR
+        JZ      UEND
+        MOV     CL,AL
+        XOR     AX,AX
+UBLK:   CALL    CZPUTW
+        DEC     CL
+        JNZ     UBLK
+UEND:   RET
+;
+; GETB -- CF = the glyph's next bit. BL holds what is left of the
+; current byte above a marker bit; when only the marker is left, the
+; next byte is read from [SI].
+;
+GETB:   CMP     BL,1
+        JNE     GB1
+        LODSB
+        STC
+        RCR     AL,1
+        MOV     BL,AL
+        RET
+GB1:    SHR     BL,1
+        RET
+;
+        DSEG
+;
+; CZTST -- the text state, at these offsets: CZTXL.A86 sets and reads
+; it, and a program may store the pen, scale and direction directly.
+;
+CZTST   DW      0               ;+0  the pen
+TY      DW      0               ;+2
+LSX     DW      0               ;+4  the start of the line
+LSY     DW      0               ;+6
+TSCL    DB      1               ;+8  the scale
+TDIR    DB      0               ;+9  the direction
+TFLG    DB      0               ;+10 the flags
+FCW     DB      0               ;+11 the font: cell width
+FCH     DB      0               ;+12 cell height
+FGW     DB      0               ;+13 glyph width
+FGR     DB      0               ;+14 glyph rows stored
+FBPC    DB      0               ;+15 bytes a character
+FDAT    DW      0               ;+16 the glyphs (0: no font chosen)
+;
+; dx, dy for each direction, 45 degrees apart counter-clockwise
+;
+DIRTAB  DB      1,0, 1,1, 0,1, -1,1, -1,0, -1,-1, 0,-1, 1,-1
+;
+TSCN    DB      0,0,0,0,0,0     ;CZPSCN: columns, rows 0 to the cell's,
+TSIZE   DB      0               ;the zoom; PTN's size: width-1,
+TSIZEH  DB      0               ;height-1
+TDX     DW      0
+TDY     DW      0
+TPTR    DW      0
+TLEN    DB      0
+TDM     DB      0
+;
+        END

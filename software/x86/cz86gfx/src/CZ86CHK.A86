@@ -1,0 +1,123 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; CZ86CHK.A86 -- cz86gfx link check: references every entry point of the
+; library, so a missing PUBLIC or an undefined external fails the build
+; (CZ86GFX.SUB links it against the new CZ86GFX.L86). Never run.
+;
+        INCLUDE CZ86GFX.INC
+;
+        EXTRN   CZWREG:NEAR, CZPUTW:NEAR, CZWAIT:NEAR
+        EXTRN   CZXY:NEAR, CZXYM:NEAR, CZCMD:NEAR, CZWPR:NEAR
+        EXTRN   CZSEND:NEAR, CZRTAB:NEAR, CZABT:NEAR
+        EXTRN   CZPUTC:NEAR, CZSTA:NEAR, CZSTM:NEAR
+;
+        EXTRN   CZPALD:NEAR, CZPALS:NEAR
+        EXTRN   CZCOL:NEAR, CZMOVE:NEAR, CZLINE:NEAR, CZRECT:NEAR
+        EXTRN   CZFRCT:NEAR, CZDOT:NEAR, CZRMOV:NEAR, CZRLIN:NEAR
+        EXTRN   CZRRCT:NEAR, CZRFRC:NEAR
+        EXTRN   CZINIT:NEAR, CZCLS:NEAR, CZOCLS:NEAR, CZPDEF:NEAR
+;
+        EXTRN   CZRDW:NEAR, CZPLL:NEAR, CZPLG:NEAR
+        EXTRN   CZOPM:NEAR, CZCMOD:NEAR, CZAMOD:NEAR, CZCOL0:NEAR
+        EXTRN   CZCCMP:NEAR, CZAMIN:NEAR, CZAMAX:NEAR, CZAFUL:NEAR
+        EXTRN   CZGCP:NEAR, CZRDOT:NEAR, CZRDY:NEAR
+;
+        EXTRN   CZSTAT:NEAR, CZLPAT:NEAR, CZLSTY:NEAR, CZPTN:NEAR, CZPSCN:NEAR
+        EXTRN   CZPANT:NEAR, CZFLOD:NEAR, CZGCPY:NEAR
+;
+        EXTRN   CZCRCL:NEAR, CZELPS:NEAR, CZARC:NEAR
+;
+        EXTRN   CZOVON:NEAR, CZOVOF:NEAR, CZOPAL:NEAR, CZOVL:NEAR, CZFRM:NEAR
+        EXTRN   CZTFNT:NEAR, CZTSTR:NEAR, CZTPOS:NEAR, CZTATR:NEAR
+        EXTRN   CZTCHR:NEAR, CZTNL:NEAR
+;
+        DSEG                    ;(an EXTRN takes the segment it is in)
+        EXTRN   CZDM:BYTE, CZCCR:BYTE, CZSTF:BYTE
+        EXTRN   CZM640:BYTE, CZM800:BYTE, CZM1K:BYTE
+        EXTRN   CZXMAX:WORD, CZYMAX:WORD, CZMREG:BYTE, CZDPB:WORD
+        EXTRN   CZTST:WORD, CZF8:BYTE, CZF11:BYTE
+        CSEG
+START:  CALL    CZWREG
+        CALL    CZPUTW
+        CALL    CZWAIT
+        CALL    CZXY
+        CALL    CZXYM
+        CALL    CZCMD
+        CALL    CZWPR
+        CALL    CZSEND
+        CALL    CZRTAB
+        CALL    CZABT
+        CALL    CZPUTC
+        CALL    CZSTA
+        CALL    CZSTM
+        CALL    CZPALD
+        CALL    CZPALS
+        CALL    CZCOL
+        CALL    CZMOVE
+        CALL    CZLINE
+        CALL    CZRECT
+        CALL    CZFRCT
+        CALL    CZDOT
+        CALL    CZRMOV
+        CALL    CZRLIN
+        CALL    CZRRCT
+        CALL    CZRFRC
+        CALL    CZINIT
+        CALL    CZCLS
+        CALL    CZOCLS
+        CALL    CZPDEF
+        CALL    CZOVON
+        CALL    CZOVOF
+        CALL    CZOPAL
+        CALL    CZOVL
+        CALL    CZFRM
+        CALL    CZTFNT
+        CALL    CZTSTR
+        CALL    CZTPOS
+        CALL    CZTATR
+        CALL    CZTCHR
+        CALL    CZTNL
+        MOV     SI,OFFSET CZF8
+        MOV     SI,OFFSET CZF11
+        MOV     SI,OFFSET CZTST
+        CALL    CZCRCL
+        CALL    CZELPS
+        CALL    CZARC
+        CALL    CZSTAT
+        CALL    CZLPAT
+        CALL    CZLSTY
+        CALL    CZPTN
+        CALL    CZPSCN
+        CALL    CZPANT
+        CALL    CZFLOD
+        CALL    CZGCPY
+        CALL    CZRDW
+        CALL    CZPLL
+        CALL    CZPLG
+        CALL    CZOPM
+        CALL    CZCMOD
+        CALL    CZAMOD
+        CALL    CZCOL0
+        CALL    CZCCMP
+        CALL    CZAMIN
+        CALL    CZAMAX
+        CALL    CZAFUL
+        CALL    CZGCP
+        CALL    CZRDOT
+        CALL    CZRDY
+        MOV     SI,OFFSET CZM640
+        MOV     SI,OFFSET CZM800
+        MOV     SI,OFFSET CZM1K
+        MOV     AX,CZXMAX
+        MOV     AX,CZYMAX
+        MOV     AL,CZMREG
+        MOV     AX,CZDPB
+        MOV     AL,CZDM
+        MOV     AL,CZCCR
+        MOV     AL,CZSTF
+        MOV     CL,0            ;BDOS function 0, system reset
+        MOV     DL,0
+        INT     224
+;
+        END

@@ -1,0 +1,109 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; CZTXL.A86 -- cz86gfx: the text pen, attributes, characters and lines
+;
+; The text calls around CZTXT.A86's core (CZTFNT, CZTSTR), kept apart
+; so that a program that only draws strings doesn't carry them. They
+; work on CZTXT's text state, CZTST.
+;
+        INCLUDE CZ86GFX.INC
+;
+        PUBLIC  CZTPOS, CZTATR, CZTCHR, CZTNL
+        EXTRN   CZTSTR:NEAR
+;
+        DSEG                    ;(an EXTRN takes the segment it is in)
+        EXTRN   CZTST:WORD
+        CSEG
+;
+; CZTPOS -- put the pen at X = BX, Y = CX: the bottom-left corner of the
+; next character's cell. It is also the start of the line, for CZTNL.
+;
+CZTPOS: PUSH    SI
+        MOV     SI,OFFSET CZTST
+        MOV     [SI],BX         ;+0 the pen
+        MOV     4[SI],BX        ;+4 the start of the line
+        MOV     2[SI],CX
+        MOV     6[SI],CX
+        POP     SI
+        RET
+;
+; CZTATR -- AL = scale (1-16), BL = direction (0-7: rows 45 degrees
+; apart, counter-clockwise from +X), CL = flags (TXOPAQ)
+;
+CZTATR: PUSH    SI
+        MOV     SI,OFFSET CZTST
+        OR      AL,AL
+        JNZ     TA1
+        INC     AL              ;(scale 0 is 1)
+TA1:    MOV     8[SI],AL
+        MOV     AL,BL
+        AND     AL,7
+        MOV     9[SI],AL
+        MOV     10[SI],CL
+        POP     SI
+        RET
+;
+; CZTCHR -- draw the character AL at the pen and move the pen on.
+; Returns CF if no font has been chosen. Preserves BX, CX, SI, DI.
+;
+CZTCHR: PUSH    CX
+        PUSH    SI
+        MOV     CBUF,AL
+        MOV     SI,OFFSET CBUF
+        MOV     CL,1
+        CALL    CZTSTR
+        POP     SI
+        POP     CX
+        RET
+;
+; CZTNL -- a new line: the start of the line moves one line on -- the
+; cell height times the scale, 90 degrees clockwise from the text's
+; direction (down, for ordinary text) -- and the pen goes there.
+; Preserves BX, CX, SI, DI; clobbers AX, DX.
+;
+CZTNL:  PUSH    BX
+        PUSH    CX
+        PUSH    SI
+        MOV     SI,OFFSET CZTST
+        MOV     AL,12[SI]       ;the cell height
+        MOV     BL,8[SI]        ;times the scale
+        MUL     BL
+        MOV     CX,AX           ;CX = the line's step
+        MOV     BL,9[SI]        ;the direction, turned 90 degrees
+        ADD     BL,6            ;clockwise
+        AND     BL,7
+        XOR     BH,BH
+        SHL     BX,1            ;BX = its offset in DIRT
+        MOV     DL,DIRT[BX]     ;dx
+        MOV     DH,DIRT+1[BX]   ;dy
+        MOV     AX,4[SI]        ;the start of the line: X
+        CALL    NLADD
+        MOV     4[SI],AX
+        MOV     [SI],AX
+        MOV     DL,DH
+        MOV     AX,6[SI]        ;and Y
+        CALL    NLADD
+        MOV     6[SI],AX
+        MOV     2[SI],AX
+        POP     SI
+        POP     CX
+        POP     BX
+        RET
+;
+; NLADD -- AX += CX times the sign DL (-1, 0, 1)
+;
+NLADD:  OR      DL,DL
+        JZ      NLAX
+        JS      NLAN
+        ADD     AX,CX
+        RET
+NLAN:   SUB     AX,CX
+NLAX:   RET
+;
+        DSEG
+;
+DIRT    DB      1,0, 1,1, 0,1, -1,1, -1,0, -1,-1, 0,-1, 1,-1
+CBUF    DB      0
+;
+        END

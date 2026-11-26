@@ -13,7 +13,8 @@ software/
   rmac/    DRI RMAC + LINK         rhello  ddcz
   z88dk/   z88dk z80asm            cz88gfx (library)  zhello  z88demo
   zcc/     z88dk zcc (C)           chello  cgfxdemo  cgsxdemo  dxfview
-  x86/     DRI RASM86 + LINK86     hello86              (8086, CP/M-86)
+  x86/     DRI RASM86 + LINK86     hello86, demo86,     (8086, CP/M-86)
+                                   cz86gfx (library)
 ```
 
 The directory names are the values of the `--toolchain` option used to create
@@ -149,6 +150,8 @@ software/x86/<name>/build.sh --verify        # both, and check the .CMDs match
 | Project | What it is |
 |---|---|
 | `hello86` | A two-module hello program that also reads the ACRTC status: the starting point for x86 projects |
+| `cz86gfx` | The x86 graphics library, czgfx ported to 8086 (host-built `CZ86GFX.L86`, no program; see its README) |
+| `demo86` | Draws with cz86gfx on the 16-bit bus: lines, shapes, text, the overlay, and a pixel read-back |
 
 ## What's in a project
 

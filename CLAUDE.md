@@ -37,8 +37,9 @@ board and can be assembled/run on real S100/Altair bus hardware or altairsim emu
     shapes, HUD on the overlay, its own FIFO-load ACRTC sender), czflick
     (the display-flicker test matrix: drawing x host bus activity)
   - `zcc/`: chello, cgfxdemo, cgsxdemo, dxfview
-  - `x86/`: hello86 (8086 CP/M-86 programs for the board's 16-bit side,
-    run on pascal100; see "Software toolchains")
+  - `x86/`: hello86, demo86, cz86gfx (8086 CP/M-86 programs for the board's
+    16-bit side, run on pascal100, and the cz86gfx library; see "Software
+    toolchains")
 
   Each shared library lives with the toolchain that builds it. `rmac/ddcz`
   links czgfx, and the zcc projects use cz88gfx. A project name is unique
@@ -70,6 +71,23 @@ board and can be assembled/run on real S100/Altair bus hardware or altairsim emu
     czgfx change reaches a project only when its pin moves.
 
   See `software/m80/czgfx/README.md`.
+- `software/x86/cz86gfx/` — cz86gfx, czgfx ported to 8086 for RASM86 + LINK86:
+  the same routine names, but called directly (RASM86 has no macros, so there
+  is no `G...` layer) with X in BX, Y in CX, colour in AL, tables at DS:SI.
+  All port access is in `CZPORT.A86`, with the ACRTC FIFO and registers on
+  word `OUT DX,AX`. It has none of czgfx's revision A board workarounds (the AR
+  reset after Bt453 writes); the chip workarounds are all in.
+  - `build.sh` builds it on the host in DOSBox into the gitignored
+    `build/CZ86GFX.L86` and links the check `CZ86CHK`; `tools/release.sh`
+    snapshots `CZ86GFX.L86` + `CZ86GFX.INC` into `releases/<ver>/`
+    (`CZ86VER` in `CZ86GFX.INC`). No release has been made yet.
+  - An x86 project pins a release (or `dev`) in its tracked `cz86gfx.version`;
+    `dosbuild.py` and the cdos build put its two files beside the sources.
+    The `.SUB` links `CZ86GFX.L86[S]` and the `.A86` has `INCLUDE CZ86GFX.INC`.
+  - RASM86 rules it taught: an INCLUDE file must end in Ctrl-Z, and an EXTRN
+    of data must sit inside a `DSEG` block (else the assembler addresses it
+    through CS).
+  - `software/x86/demo86/` is the example consumer.
 - `software/z88dk/cz88gfx/` — cz88gfx, czgfx ported to z88dk's z80asm: the same
   8080 routines, names and macros, but independent of czgfx (no shared
   files). From 1.1 it also has C bindings for zcc: `cz88gfx.h` and the
@@ -221,7 +239,8 @@ Software toolchains (`tools/altairsim/README.md`):
     build. These tools need CP/M-86 Plus BDOS calls: never run them on CP/M-86
     1.1, where RASM86 reads 128 bytes per 1K and halts the CPU. About 50 s.
 
-  (`hello86`; skill `cadzilla-build-x86`; `tools/dos86/README.md`.)
+  (`hello86`, `demo86`, and the cz86gfx library; skill `cadzilla-build-x86`;
+  `tools/dos86/README.md`.)
 - New projects: skill `new-cadzilla-project`
   (`--toolchain asm|m80|z88dk|zcc|rmac|x86`, `--cpu 8080|8085|z80` for
   z88dk and zcc, `--mode WxH`).

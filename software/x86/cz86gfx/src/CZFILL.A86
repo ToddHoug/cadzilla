@@ -1,0 +1,180 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; CZFILL.A86 -- cz86gfx: PAINT and graphic copy
+;
+; PAINT fills from CP out to an edge color, in the current color,
+; pattern and drawing mode; pixels already in CL0 or CL1 are edges too
+; (the chip's own rule). AGCPY/RGCPY copy a block of pixels to CP,
+; turned or mirrored on the way.
+;
+; The real chip keeps only four pending seeds (resume points) of a
+; PAINT. It hands the rest to the host through the read FIFO, three
+; words each: X, Y, PP (the pattern pointer, Pr05). Then it stalls
+; until they are read (PAINT-4, Figure C34-6). So CZPANT and CZFLOD
+; don't return until the whole fill is done: they drain the read FIFO
+; onto a stack of seeds, and PAINT again from each one. altairsim's
+; and pascal100's PAINT has no seed limit, so there the stack stays
+; empty.
+;
+; The chip also counts a pixel already in CL0 or CL1 as an edge: that
+; is how it knows what it has painted. In any color mode but CMSEL the
+; pixels it paints needn't be either (CMPRAM's tile colors, the pixels
+; CMCL1 and CMCL0 leave alone), so it re-seeds them forever. So both
+; refuse to PAINT except in CMSEL; and, as a last resort for any other
+; endless case, both give up at PMAXT seeds, aborting the chip.
+;
+        INCLUDE CZ86GFX.INC
+;
+        PUBLIC  CZPANT, CZFLOD, CZGCPY
+        EXTRN   CZPUTW:NEAR, CZSEND:NEAR, CZWPR:NEAR, CZCMD:NEAR, CZXY:NEAR
+        EXTRN   CZGCP:NEAR, CZRDW:NEAR, CZABT:NEAR, CZPUTC:NEAR, CZSTM:NEAR
+        EXTRN   CZSTAT:NEAR
+;
+PMAX    EQU     32              ;seeds the stack holds
+PMAXT   EQU     4096            ;seeds in all before giving up
+;
+        DSEG                    ;(an EXTRN takes the segment it is in)
+        EXTRN   CZDM:BYTE
+        CSEG
+;
+; CZPANT -- paint the area round CP, bounded by pixels of color AL
+; (EDG = AL, PAINT E=0)
+; CZFLOD -- paint the region of color AL round CP: its edge is every
+; other color (EDG = AL, PAINT E=1)
+;
+; Both wait for the fill to end, then leave CP where it started and the
+; pattern pointer as it was. NC; or CF if
+;   - the color mode isn't CMSEL: nothing is painted;
+;   - more than PMAX seeds were pending at once: the parts they lead to
+;     stay unpainted;
+;   - PMAXT seeds came back in all: the chip is aborted (CP, parameters
+;     and pixel depth kept) and the fill left part done.
+; The read FIFO must be empty when they start. Preserve BX, CX, SI, DI;
+; clobber AX, DX.
+;
+CZPANT: MOV     AH,OPPANT
+        JMP     PAINT
+CZFLOD: MOV     AH,OPPANT+1
+PAINT:  PUSH    BX
+        PUSH    CX
+        PUSH    SI
+        PUSH    DI
+        TEST    CZDM,18H        ;CMSEL only
+        JZ      PCMS
+        STC                     ;refused: nothing sent
+        JMP     PRET
+PCMS:   MOV     PCMD,AH
+        PUSH    AX
+        CALL    CZGCP           ;the start point
+        MOV     PX0,BX
+        MOV     PY0,CX
+        MOV     AX,0C05H        ;RPR PP
+        CALL    CZPUTW
+        CALL    CZRDW
+        MOV     PP0,AX
+        POP     AX
+        MOV     BH,AL           ;EDG, the color in both bytes
+        MOV     BL,AL
+        MOV     AL,03H
+        CALL    CZWPR
+        MOV     PSP,OFFSET PSTK
+        MOV     PTOT,0
+        MOV     PCNT,0
+        MOV     POVF,0
+PGO:    MOV     AL,PCMD
+        CALL    CZCMD
+PDRN:   CALL    CZSTAT          ;seeds coming, or the PAINT done?
+        TEST    AL,SRRFR
+        JNZ     PSEED
+        AND     AL,SRWFE+SRCED
+        CMP     AL,SRWFE+SRCED
+        JNE     PDRN
+        MOV     AL,PCNT         ;done: any seeds left?
+        OR      AL,AL
+        JZ      PEND
+        DEC     AL
+        MOV     PCNT,AL
+        SUB     PSP,6           ;pop X, Y, PP
+        MOV     SI,PSP
+        MOV     BX,4[SI]       ;WPR PP, AMOVE X,Y, PAINT
+        MOV     AL,05H
+        CALL    CZWPR
+        MOV     CX,2[SI]
+        MOV     BX,[SI]
+        MOV     AL,OPMOVE
+        CALL    CZXY
+        JMP     PGO
+PSEED:  INC     PTOT            ;a seed: too many in all?
+        CMP     PTOT,PMAXT
+        JAE     PRUN
+        MOV     AL,PCNT         ;no: X, Y, PP
+        CMP     AL,PMAX
+        JAE     PFULL
+        INC     AL
+        MOV     PCNT,AL
+        MOV     SI,PSP
+        CALL    CZRDW
+        MOV     [SI],AX
+        CALL    CZRDW
+        MOV     2[SI],AX
+        CALL    CZRDW
+        MOV     4[SI],AX
+        ADD     SI,6
+        MOV     PSP,SI
+        JMP     PDRN
+PFULL:  MOV     POVF,AL         ;no room: read it and drop it
+        CALL    CZRDW
+        CALL    CZRDW
+        CALL    CZRDW
+        JMP     PDRN
+PRUN:   CALL    CZABT           ;endless: stop it, and drop the stack
+        MOV     POVF,1
+        MOV     PCNT,0
+PEND:   MOV     BX,PP0          ;put PP and CP back
+        MOV     AL,05H
+        CALL    CZWPR
+        MOV     CX,PY0
+        MOV     BX,PX0
+        MOV     AL,OPMOVE
+        CALL    CZXY
+        MOV     AL,POVF         ;CF if seeds were dropped
+        ADD     AL,0FFH
+PRET:   POP     DI
+        POP     SI
+        POP     CX
+        POP     BX
+        RET
+;
+; CZGCPY -- copy pixels to CP: AL = transform (0-7, CPNORM..CPATRN),
+; +10H for RGCPY; DS:SI = table Xs,Ys,DX,DY: the source corner (relative
+; to CP for RGCPY) and the extent to the opposite corner. The source
+; corner lands on CP. The drawing mode applies without its color mode,
+; which must be 00 in a copy. Returns SI just past the table. Preserves
+; BX, CX; clobbers AX.
+;
+CZGCPY: AND     AL,17H          ;DSD, and bit 12: RGCPY
+        OR      AL,OPAGCP
+        MOV     AH,AL
+        MOV     AL,CZDM
+        AND     AL,0E7H         ;COL = 00
+        PUSH    CX
+        CALL    CZPUTC
+        MOV     CX,4
+        CALL    CZSEND
+        POP     CX
+        JMP     CZSTM           ;(a stop mode cuts a copy short too)
+;
+        DSEG
+;
+PCMD    DB      0               ;the PAINT command's high byte
+PX0     DW      0               ;the start point and PP
+PY0     DW      0
+PP0     DW      0
+PCNT    DB      0               ;seeds on the stack
+PTOT    DW      0               ;seeds in all
+POVF    DB      0               ;nonzero once one was dropped
+PSP     DW      0               ;the stack's top
+PSTK    RS      PMAX*6          ;X, Y, PP each
+;
+        END

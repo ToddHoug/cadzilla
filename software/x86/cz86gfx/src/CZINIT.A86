@@ -1,0 +1,399 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; CZINIT.A86 -- cz86gfx: board setup and screen clear
+;
+; CZINIT programs the MODE register, the ACRTC control registers, the
+; Bt453 palette and the ACRTC drawing parameters for one display mode,
+; then clears the screen and the overlay. The mode is given as a
+; descriptor (DS:SI):
+;
+;   CZM640  640x480  (VESA 640x480@60, 25.175 MHz, interleaved access)
+;   CZM800  800x600  (VESA 800x600@60, 40 MHz)
+;   CZM1K   1024x768 (1024x768@60 from 64 MHz, the board's default strap)
+;
+; The monitor must be strapped for the same mode (cad0 `mode` in the
+; project's machine file) -- the board doesn't reject a mismatch, it just
+; shows the picture in the wrong place. All are 8 bpp, one base screen
+; at frame buffer word 0, with the drawing origin at the bottom-left
+; pixel (Y up). 640x480 uses interleaved access, for drawing speed; the
+; others single access.
+;
+; A descriptor is:
+;   DB  MODE register value (its AMODE bit also picks OMR's access
+;       mode: ACM=10 interleaved when set, ACM=00 single when clear)
+;   DW  mode control register table (CZRTAB format; it also sets MWR0,
+;       the overlay's CHR screen)
+;   DW  mode drawing parameters: DPMLEN FIFO words (ADR limits, the
+;       frame's ORG), then 3 more: the overlay's ORG (CZOVL)
+;   DW  X max, Y max, words per raster - 1
+;
+; The overlay (CZOVL) is drawn through the upper screen (DN 0), made a
+; CHR screen one bit per frame pixel: MW = words per raster / 8, and its
+; ORG on the overlay word of the frame's own ORG pixel, ORG/8. It is
+; never displayed (DCR keeps SE0 off): the board shows the overlay
+; alongside the frame's own display fetches instead.
+;
+; The tables are in the data group: DS must be the program's data
+; segment, as CZINIT's SI is a DS offset.
+;
+        INCLUDE CZ86GFX.INC
+;
+        PUBLIC  CZINIT, CZM640, CZM800, CZM1K, CZXMAX, CZYMAX, CZCLS, CZPDEF
+        PUBLIC  CZOCLS, CZMREG, CZDPB
+        EXTRN   CZRTAB:NEAR, CZSEND:NEAR, CZPUTW:NEAR, CZPALD:NEAR
+        EXTRN   CZWAIT:NEAR, CZWREG:NEAR
+;
+DPMLEN  EQU     7               ;words in a mode drawing parameter block
+CLSN    EQU     5               ;words in CLSTAB
+OCLN    EQU     6               ;words in OCLTAB
+DPPN    EQU     24              ;words in DPCOM's pattern part
+DPCN    EQU     42              ;words in all of DPCOM
+;
+        DSEG                    ;(an EXTRN takes the segment it is in)
+        EXTRN   CZDM:BYTE, CZCCR:BYTE, CZSTF:BYTE
+        CSEG
+;
+; CZINIT -- set up the board for the mode descriptor at DS:SI and clear
+; the screen to color 0. The drawing mode, colors, pattern RAM and area
+; go back to their defaults; the overlay is cleared and hidden, overlay
+; color 2 is white, and drawing is on the frame. Returns when the clears
+; are done. Clobbers all registers.
+;
+CZINIT: XOR     AL,AL           ;drawing mode: replace, CMSEL, no area
+        MOV     CZDM,AL
+        MOV     CZSTF,AL        ;(RPRE aborts)
+        MOV     CZCCR,03H       ;CCR: 8 bpp (RPRE sets it)
+        LODSB                   ;MODE: sync polarity, access mode;
+        MOV     CZMREG,AL       ;OLEN (overlay hidden), OLSEL 0
+        MOV     DX,MODEREG
+        OUT     DX,AL
+        AND     AL,MDAMOD       ;OMR low byte: RAM=1, GAI=011 +8, and
+        JZ      INSGL           ;ACM to match AMODE
+        MOV     AL,08H          ;ACM=10 interleaved
+INSGL:  OR      AL,0B0H
+        MOV     OMRLO,AL
+        LODSW                   ;AX = mode control register table
+        MOV     DI,AX
+        PUSH    SI
+        MOV     SI,OFFSET RPRE  ;abort, 8 bpp, display stopped and off
+        CALL    CZRTAB
+        MOV     AH,80H          ;OMR: still stopped, this mode's ACM
+        CALL    WOMR
+        MOV     SI,DI
+        CALL    CZRTAB          ;timing for this mode
+        MOV     SI,OFFSET RPOST ;everything else
+        CALL    CZRTAB
+        MOV     AH,0C0H         ;OMR: STR=1 - start, display running
+        CALL    WOMR            ;(leaves AR = r00 for the FIFO)
+        CALL    CZPALD          ;Bt453 default palette
+        MOV     SI,OFFSET DPCOM ;drawing parameters common to all modes
+        MOV     CX,DPCN
+        CALL    CZSEND
+        POP     SI
+        LODSW                   ;AX = mode drawing parameters
+        PUSH    SI
+        MOV     CZDPB,AX        ;(the ORGs in it: CZOVL)
+        MOV     SI,AX
+        MOV     CX,DPMLEN
+        CALL    CZSEND
+        POP     SI
+        LODSW                   ;screen size
+        MOV     CZXMAX,AX
+        LODSW
+        MOV     CZYMAX,AX
+        LODSW
+        MOV     WMAX,AX
+        MOV     DX,DACADR       ;Bt453 overlay color 2 (the one the board
+        MOV     AL,2            ;shows): white
+        OUT     DX,AL
+        MOV     DX,DACOVL
+        MOV     AL,0FFH
+        OUT     DX,AL
+        OUT     DX,AL
+        OUT     DX,AL
+        CALL    CZOCLS
+        XOR     AL,AL
+        CALL    CZCLS
+        JMP     CZWAIT          ;and wait for both CLRs: on the real chip,
+                                ;commands queued behind them when another
+                                ;program ran first end in a command error
+                                ;and a stalled FIFO
+;
+; CZCLS -- clear the whole base screen to palette index AL.
+; Clobbers AX, DX.
+;
+CZCLS:  PUSH    BX
+        PUSH    CX
+        PUSH    SI
+        MOV     BL,AL
+        MOV     SI,OFFSET CLSTAB        ;RWP: base screen, top raster; CLR op
+        MOV     CX,CLSN
+        CALL    CZSEND
+        MOV     AH,BL           ;fill data: color in both pixels
+        MOV     AL,BL
+        CALL    CZPUTW
+        MOV     AX,WMAX         ;width in words - 1
+        CALL    CZPUTW
+        CALL    NEGYM           ;-(height - 1): downward from the top
+        CALL    CZPUTW
+        POP     SI
+        POP     CX
+        POP     BX
+        RET
+;
+; CZOCLS -- clear the whole overlay to 0: CLR on the upper screen, the
+; overlay's CHR screen, so the words go to the overlay SRAM. Works
+; whether drawing is on the frame or the overlay (CLR goes by RWP's
+; screen, not ORG's, and doesn't care about GBM). Clobbers AX, DX.
+;
+CZOCLS: PUSH    CX
+        PUSH    SI
+        MOV     SI,OFFSET OCLTAB        ;RWP: upper screen, top raster; CLR 0
+        MOV     CX,OCLN
+        CALL    CZSEND
+        MOV     AX,WMAX         ;overlay width in words - 1:
+        INC     AX              ;(WMAX+1)/8 - 1
+        MOV     CL,3
+        SHR     AX,CL
+        DEC     AX
+        CALL    CZPUTW
+        CALL    NEGYM           ;-(height - 1)
+        CALL    CZPUTW
+        POP     SI
+        POP     CX
+        RET
+;
+; WOMR -- write OMR: AH = its high byte, the low byte from OMRLO.
+; Clobbers AX, BL.
+;
+WOMR:   MOV     AL,OMRLO
+        MOV     BL,04H
+        JMP     CZWREG
+;
+; NEGYM -- AX = -CZYMAX
+;
+NEGYM:  MOV     AX,CZYMAX
+        NEG     AX
+        RET
+;
+; CZPDEF -- the pattern RAM, scan window and pointer back as CZINIT
+; leaves them: all ones, 0..15 x 0..15, no zoom, at 0,0 (the first part
+; of DPCOM). Clobbers AX, DX.
+;
+CZPDEF: PUSH    CX
+        PUSH    SI
+        MOV     SI,OFFSET DPCOM
+        MOV     CX,DPPN
+        CALL    CZSEND
+        POP     SI
+        POP     CX
+        RET
+;
+        DSEG
+;
+CLSTAB  DW      080CH,4000H     ;RWP: base screen, address 0 (top raster)
+        DW      080DH,0000H
+        DW      5800H           ;CLR (data, width, height follow)
+;
+OCLTAB  DW      080CH,0000H     ;RWP: upper screen (the overlay), word 0
+        DW      080DH,0000H
+        DW      5800H,0000H     ;CLR, data 0 (width, height follow)
+;
+; Screen size of the current mode (CZINIT sets them)
+;
+CZXMAX  DW      639
+CZYMAX  DW      479
+WMAX    DW      319
+;
+; CZMREG -- the MODE register's value: it is write-only, so this copy
+; is the only record (CZOVL sets OLEN in it)
+; CZDPB -- the current mode's drawing parameter block (CZOVL finds the
+; frame's ORG at +8 and the overlay's at +14)
+;
+CZMREG  DB      03H
+CZDPB   DW      D640
+OMRLO   DB      0B0H            ;OMR low byte for the current mode
+;
+; ---- mode descriptors ----
+;
+CZM640  DB      07H             ;MODE: HSPOL=VSPOL=1 (negative),
+                                ;AMODE=1 interleaved
+        DW      R640
+        DW      D640
+        DW      639,479,319
+;
+CZM800  DB      00H             ;MODE: HSPOL=VSPOL=0 (positive), single
+        DW      R800
+        DW      D800
+        DW      799,599,399
+;
+CZM1K   DB      03H             ;MODE: HSPOL=VSPOL=1 (negative), single
+        DW      R1K
+        DW      D1K
+        DW      1023,767,511
+;
+; ---- control registers: DB register / DW value, 0FFH ends ----
+;
+RPRE    DB      02H             ;CCR: ABT - abort, flush FIFOs
+        DW      8300H
+        DB      02H             ;CCR: GBM=011 8 bpp, no interrupts
+        DW      0300H
+        DB      04H             ;OMR: M/S=1, STR=0 (stopped), RAM=1
+        DW      80B0H           ;  static RAM, GAI=011 +8 (CZINIT then
+                                ;  sets the mode's ACM: OMRLO)
+        DB      06H             ;DCR: all screens off while programming
+        DW      0000H
+        DB      0FFH
+;
+; Timing, as measured on the real chip (docs/design/video-timing-test.md),
+; which differs from the manual in two ways:
+; - it stretches a front porch shorter than 5 memory cycles, where the
+;   front porch is HC+1 - HSW - (HDS+1) - (HDW+1);
+; - single access makes HDW+2 fetches a line, the first one cycle before
+;   ~DISP1, and the board shows every fetch: HDW = fetches - 2. Interleaved
+;   access fetches every second cycle, starting 2 cycles before ~DISP1,
+;   again one more than ~DISP1 covers: HDW+1 = 2 * (fetches - 1).
+; A single access memory cycle is 16 pixels (8 words, GAI +8).
+;
+; 640x480 is interleaved (MODE AMODE=1, OMR ACM=10), so its horizontal
+; registers count 8-pixel memory cycles, and it needs the 25.175 MHz
+; oscillator: AMODE=1 with the 64 MHz one gives a 16 MHz 2CLK, twice the
+; HD63484-8's rating.
+;
+R640    DB      82H             ;HSR: HC=99 (100 cycles), HSW=12
+        DW      630CH
+        DB      84H             ;HDR: HDS=3, HDW=77: 40 fetches (every
+        DW      034DH           ;  second cycle) = 640 px
+        DB      86H             ;VSR: VC=525 rasters
+        DW      020DH
+        DB      88H             ;VDR: VDS=32, VSW=2
+        DW      2002H
+        DB      8AH             ;SP1: base screen 480 rasters
+        DW      01E0H
+        DB      0CAH            ;MWR1: graphic, 320 words per raster
+        DW      0140H
+        DB      0C2H            ;MWR0: the overlay's CHR screen, 40 words
+        DW      8028H
+        DB      0FFH
+;
+; 800x600: 40 MHz, single access
+;
+R800    DB      82H             ;HSR: HC=65 (66 cycles), HSW=7
+        DW      4107H
+        DB      84H             ;HDR: HDS=4, HDW=48: the chip fetches
+        DW      0430H           ;  HDW+2 = 50 fetches = 800 px
+        DB      86H             ;VSR: VC=628 rasters
+        DW      0274H
+        DB      88H             ;VDR: VDS=22, VSW=4
+        DW      1604H
+        DB      8AH             ;SP1: base screen 600 rasters
+        DW      0258H
+        DB      0CAH            ;MWR1: graphic, 400 words per raster
+        DW      0190H
+        DB      0C2H            ;MWR0: the overlay's CHR screen, 50 words
+        DW      8032H
+        DB      0FFH
+;
+; 1024x768: 64 MHz (65 MHz parts are hard to find), single access
+;
+R1K     DB      82H             ;HSR: HC=83 (84 cycles), HSW=6
+        DW      5306H
+        DB      84H             ;HDR: HDS=8, HDW=62: the chip fetches
+        DW      083EH           ;  HDW+2 = 64 fetches = 1024 px
+        DB      86H             ;VSR: VC=806 rasters
+        DW      0326H
+        DB      88H             ;VDR: VDS=28, VSW=6
+        DW      1C06H
+        DB      8AH             ;SP1: base screen 768 rasters
+        DW      0300H
+        DB      0CAH            ;MWR1: graphic, 512 words per raster
+        DW      0200H
+        DB      0C2H            ;MWR0: the overlay's CHR screen, 64 words
+        DW      8040H
+        DB      0FFH
+;
+RPOST   DB      8CH             ;SP0: upper screen (disabled)
+        DW      0000H
+        DB      8EH             ;SP2: lower screen (disabled)
+        DW      0000H
+        DB      90H             ;BCR: no blink
+        DW      0000H
+        DB      92H             ;HWR: window (disabled)
+        DW      0000H
+        DB      94H             ;VWS
+        DW      0000H
+        DB      96H             ;VWW
+        DW      0000H
+        DB      98H             ;GCR: graphic cursor (not supported)
+        DW      0000H
+        DB      9AH
+        DW      0000H
+        DB      9CH
+        DW      0000H
+        DB      0C8H            ;RAR1: base screen raster address
+        DW      0000H
+        DB      0CCH            ;SAR1: start address = 0 (high nibble)
+        DW      0000H
+        DB      0CEH            ;SAR1: start address = 0 (low word)
+        DW      0000H
+        DB      0E0H            ;BCUR1/2: block cursors (not supported)
+        DW      0000H
+        DB      0E2H
+        DW      0000H
+        DB      0E4H
+        DW      0000H
+        DB      0E6H
+        DW      0000H
+        DB      0E8H            ;CDR: cursor definition
+        DW      0000H
+        DB      0EAH            ;ZFR: no zoom (not supported)
+        DW      0000H
+        DB      06H             ;DCR: SE1 - base screen displayed
+        DW      4000H
+        DB      0FFH            ;(then CZINIT starts the display: OMR)
+;
+; ---- drawing parameters, streamed through the FIFO as words ----
+;
+; (*) WPTN's n counts WORDS, on the 8-bit bus too. The manual's WPTN-1
+; says bytes, but the real HD63484 takes n words (as WPTN-2's own example
+; does): with n = 32 it took the 16 words after the pattern as pattern too.
+;
+DPCOM   DW      1800H,16        ;WPTN PRA=0, n=16 words (*)
+        DW      0FFFFH,0FFFFH,0FFFFH,0FFFFH     ;pattern RAM all ones
+        DW      0FFFFH,0FFFFH,0FFFFH,0FFFFH
+        DW      0FFFFH,0FFFFH,0FFFFH,0FFFFH
+        DW      0FFFFH,0FFFFH,0FFFFH,0FFFFH
+        DW      0805H,0000H     ;PRC: PPY=PPX=0, zoom counts 0
+        DW      0806H,0000H     ;PRC: PSY=PSX=0
+        DW      0807H,0F0F0H    ;PRC: PEY=PEX=15, no pattern zoom
+        DW      0800H,0000H     ;CL0 = 0
+        DW      0801H,0FFFFH    ;CL1 = 0FFH (bright white)
+        DW      0802H,0000H     ;CCMP
+        DW      0803H,0000H     ;EDG
+        DW      0804H,0FFFFH    ;MASK: all bits
+        DW      0808H,0         ;ADR XMIN
+        DW      0809H,0         ;ADR YMIN
+        DW      080CH,4000H     ;RWP: base screen, address 0 (top raster)
+        DW      080DH,0000H
+;
+; Per mode: ADR XMAX/YMAX, and ORG at the bottom-left pixel, i.e. word
+; address (height-1)*words per raster, DPD=0; then the overlay's ORG,
+; on screen 0 at (height-1)*(words per raster/8), DPD=0.
+;
+D640    DW      080AH,639       ;ADR XMAX
+        DW      080BH,479       ;ADR YMAX
+        DW      0400H,4025H,6C00H ;ORG: 256C0H = 479*320
+        DW      0400H,0004H,0AD80H ;overlay ORG: DN 0, 4AD8H = 479*40
+;
+D800    DW      080AH,799       ;ADR XMAX
+        DW      080BH,599       ;ADR YMAX
+        DW      0400H,403AH,7F00H ;ORG: 3A7F0H = 599*400
+        DW      0400H,0007H,4FE0H ;overlay ORG: DN 0, 74FEH = 599*50
+;
+D1K     DW      080AH,1023      ;ADR XMAX
+        DW      080BH,767       ;ADR YMAX
+        DW      0400H,405FH,0E000H ;ORG: 5FE00H = 767*512
+        DW      0400H,000BH,0FC00H ;overlay ORG: DN 0, 0BFC0H = 767*64
+;
+        END

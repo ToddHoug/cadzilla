@@ -1,0 +1,144 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; DEMO86.A86 -- cz86gfx demo for CP/M-86: the first program to draw on the
+; board's 16-bit side. 1024x768 (cad0 mode, machine.toml).
+;
+; Build: software/x86/demo86/build.sh (cadzilla-build-x86 skill). DEMO86.SUB
+; links the cz86gfx release pinned in cz86gfx.version. Run: A>DEMO86 on the
+; project's cadzilla86 machine (pascal100).
+;
+; Draws a border, a diagonal, a filled square, a circle, an ellipse, a
+; polygon and text on the frame, a box and text on the overlay, then reads
+; a pixel of the filled square back and prints it (05H expected).
+;
+        INCLUDE CZ86GFX.INC
+;
+        EXTRN   PRINT:NEAR, PHEX:NEAR
+        EXTRN   CZINIT:NEAR, CZCOL:NEAR, CZMOVE:NEAR, CZLINE:NEAR
+        EXTRN   CZRECT:NEAR, CZFRCT:NEAR, CZCRCL:NEAR, CZELPS:NEAR
+        EXTRN   CZPLG:NEAR, CZTFNT:NEAR, CZTATR:NEAR, CZTPOS:NEAR
+        EXTRN   CZTSTR:NEAR, CZOVL:NEAR, CZFRM:NEAR, CZOVON:NEAR
+        EXTRN   CZWAIT:NEAR, CZRDOT:NEAR
+;
+BDOS    EQU     224
+CR      EQU     0DH
+LF      EQU     0AH
+;
+        DSEG                    ;(an EXTRN takes the segment it is in)
+        EXTRN   CZM1K:BYTE, CZF8:BYTE, CZF11:BYTE
+        CSEG
+START:  MOV     SI,OFFSET CZM1K
+        CALL    CZINIT
+;
+        MOV     AL,WHITE+BRIGHT         ;a border round the screen
+        CALL    CZCOL
+        XOR     BX,BX
+        XOR     CX,CX
+        CALL    CZMOVE
+        MOV     BX,1023
+        MOV     CX,767
+        CALL    CZRECT
+;
+        MOV     AL,RED+BRIGHT           ;a diagonal
+        CALL    CZCOL
+        XOR     BX,BX
+        XOR     CX,CX
+        CALL    CZMOVE
+        MOV     BX,1023
+        MOV     CX,767
+        CALL    CZLINE
+;
+        MOV     AL,5                    ;a filled square, color 5
+        CALL    CZCOL
+        MOV     BX,100
+        MOV     CX,100
+        CALL    CZMOVE
+        MOV     BX,200
+        MOV     CX,200
+        CALL    CZFRCT
+;
+        MOV     AL,GREEN+BRIGHT         ;a circle ...
+        CALL    CZCOL
+        MOV     BX,512
+        MOV     CX,384
+        CALL    CZMOVE
+        MOV     BX,150
+        CALL    CZCRCL
+        MOV     AL,YELLOW+BRIGHT        ;... and an ellipse round the same point
+        CALL    CZCOL
+        MOV     BX,300
+        MOV     CX,100
+        CALL    CZELPS
+;
+        MOV     AL,CYAN+BRIGHT          ;a polygon
+        CALL    CZCOL
+        MOV     SI,OFFSET PTS
+        CALL    CZPLG
+;
+        MOV     SI,OFFSET CZF11         ;text, scale 2
+        CALL    CZTFNT
+        MOV     AL,WHITE+BRIGHT
+        CALL    CZCOL
+        MOV     AL,2
+        XOR     BL,BL
+        XOR     CL,CL
+        CALL    CZTATR
+        MOV     BX,100
+        MOV     CX,650
+        CALL    CZTPOS
+        MOV     SI,OFFSET TXT
+        MOV     CL,TXTLEN
+        CALL    CZTSTR
+;
+        CALL    CZOVL                   ;the overlay: a box and text
+        MOV     AL,OVSET
+        CALL    CZCOL
+        MOV     BX,40
+        MOV     CX,40
+        CALL    CZMOVE
+        MOV     BX,984
+        MOV     CX,727
+        CALL    CZRECT
+        MOV     SI,OFFSET CZF8
+        CALL    CZTFNT
+        MOV     AL,1
+        XOR     BL,BL
+        XOR     CL,CL
+        CALL    CZTATR
+        MOV     BX,60
+        MOV     CX,700
+        CALL    CZTPOS
+        MOV     SI,OFFSET OVT
+        MOV     CL,OVTLEN
+        CALL    CZTSTR
+        CALL    CZFRM
+        CALL    CZOVON
+        CALL    CZWAIT
+;
+        MOV     DX,OFFSET PXMSG         ;read a pixel of the square back
+        CALL    PRINT
+        MOV     BX,150
+        MOV     CX,150
+        CALL    CZRDOT
+        CALL    PHEX
+        MOV     DX,OFFSET HCRLF
+        CALL    PRINT
+        MOV     CL,0                    ;function 0, system reset
+        MOV     DL,0
+        INT     BDOS
+;
+        DSEG
+PTS     DW      4                       ;a quadrilateral
+        DW      700,100
+        DW      900,100
+        DW      800,250
+        DW      700,250
+TXT     DB      'cz86gfx on the 16-bit bus'
+TXTLEN  EQU     25
+OVT     DB      'overlay'
+OVTLEN  EQU     7
+PXMSG   DB      'pixel at 150,150: $'
+HCRLF   DB      'H',CR,LF,'$'
+;
+        END

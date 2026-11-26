@@ -1,0 +1,411 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; CZCURV.A86 -- cz86gfx: circles, ellipses and arcs
+;
+; The ACRTC's curve commands, drawn in the current drawing mode. The
+; chip takes a size as 13 bits (up to 8191) and a coordinate as 13 bits
+; signed. A circle or ellipse is centred on CP and leaves CP there; an
+; arc starts at CP and leaves CP on its end point, which it doesn't
+; draw.
+;
+; ELPS and the elliptical arcs have one more limit (manual, ELPS-3):
+; with la, lb and ldX the bit lengths of a, b and dX (the X semi-axis),
+; la+ldX <= 13 and lb+ldX <= 13. Past it the real chip never ends the
+; command (CED stays clear). CZELPS keeps to it or draws a polygon;
+; CZARC fits a and b to it or refuses.
+;
+; The 8086 has MUL, so the 32-bit helpers of czgfx's CZCURV are mostly
+; DX:AX here; the algorithms are the same.
+;
+        INCLUDE CZ86GFX.INC
+;
+        PUBLIC  CZCRCL, CZELPS, CZARC
+        EXTRN   CZPUTW:NEAR, CZSEND:NEAR, CZCMD:NEAR, CZXY:NEAR, CZGCP:NEAR
+;
+        CSEG
+;
+; CZCRCL -- circle of radius BX centred on CP. Clobbers AX.
+;
+CZCRCL: MOV     AL,OPCRCL
+        CALL    CZCMD
+        MOV     AX,BX
+        JMP     CZPUTW
+;
+; CZELPS -- ellipse centred on CP with semi-axes BX (along X) and CX
+; (along Y). Preserves BX, CX, SI, DI; clobbers AX, DX.
+;
+; ELPS doesn't take the Y semi-axis: it takes a and b with
+; a : b = dX^2 : dY^2, and dX. So a = BX^2 and b = CX^2, halved
+; together until both fit 13 - (the bits of dX). That keeps the ratio
+; to within the bits shifted out; if they cost a pixel or more of dY
+; (ry*(a+b) > 2ab), or the X semi-axis is 4096 or more, the ellipse is
+; drawn as a polygon instead, within a pixel of the curve: 64 sides,
+; 128 if a semi-axis is 64 or more, 256 if one is 512 or more.
+;
+CZELPS: PUSH    BX
+        PUSH    CX
+        PUSH    SI
+        PUSH    DI
+        MOV     ERX,BX
+        MOV     ERY,CX
+        MOV     AX,BX
+        CALL    BITLEN          ;AL = bits of dX
+        CMP     AL,13
+        JB      EL0
+        JMP     EPOLY           ;a and b can't have a bit left
+EL0:    NEG     AL              ;ELIM = 13 - AL
+        ADD     AL,13
+        MOV     ELIM,AL
+        MOV     AX,ERX          ;ESQA = rx^2
+        MUL     AX
+        MOV     ESQA,AX
+        MOV     ESQA2,DX
+        MOV     AX,ERY          ;ESQB = ry^2
+        MUL     AX
+        MOV     ESQB,AX
+        MOV     ESQB2,DX
+ELFIT:  MOV     AX,ESQA         ;both within ELIM bits yet?
+        MOV     DX,ESQA2
+        CALL    BIT32
+        MOV     CH,AL
+        MOV     AX,ESQB
+        MOV     DX,ESQB2
+        CALL    BIT32
+        CMP     AL,CH
+        JAE     EL1
+        MOV     AL,CH           ;AL = the longer
+EL1:    CMP     AL,ELIM
+        JBE     EFOK
+        SHR     ESQA2,1         ;no: halve both
+        RCR     ESQA,1
+        SHR     ESQB2,1
+        RCR     ESQB,1
+        JMP     ELFIT
+EFOK:   MOV     AX,ESQA         ;a and b now fit 13 bits
+        OR      AX,AX
+        JZ      EPOLY           ;a ratio shifted out
+        MOV     BX,ESQB
+        OR      BX,BX
+        JZ      EPOLY
+        ADD     AX,BX           ;EP1 = ry * (a+b)
+        MUL     ERY
+        MOV     SI,AX
+        MOV     DI,DX
+        MOV     AX,ESQA         ;EP2 = 2a * b
+        SHL     AX,1
+        MUL     ESQB
+        CMP     DI,DX           ;EP1 > EP2: dY a pixel or more out
+        JA      EPOLY
+        JB      EL2
+        CMP     SI,AX
+        JA      EPOLY
+EL2:    MOV     AL,OPELPS
+        CALL    CZCMD
+        MOV     AX,ESQA
+        CALL    CZPUTW          ;a
+        MOV     AX,ESQB
+        CALL    CZPUTW          ;b
+        MOV     AX,ERX
+        CALL    CZPUTW          ;dX
+EDONE:  POP     DI
+        POP     SI
+        POP     CX
+        POP     BX
+        RET
+;
+; The polygon: RMOVE to (rx,0), then RPLG through the points at
+; angles k*pi/128 (k = EIDX, in steps of ESTEP) to close back there,
+; and RMOVE back to the centre. A point is (rx cos, ry sin), the
+; cosines from COSTAB's quarter wave: k = 64q + j, quadrant q, j = 0-63.
+;
+EPOLY:  MOV     AX,ERX          ;a semi-axis 512 or more?
+        OR      AX,ERY
+        MOV     DL,1            ;yes: 256 sides, 255 points after Ps
+        MOV     BX,255
+        TEST    AX,0FE00H
+        JNZ     EPST
+        MOV     DL,2            ;64 or more: 128, 127 after Ps
+        MOV     BX,127
+        TEST    AX,0FFC0H
+        JNZ     EPST
+        MOV     DL,4            ;no: 64, 63 after Ps
+        MOV     BX,63
+EPST:   MOV     ESTEP,DL
+        MOV     EIDX,DL
+        PUSH    BX
+        MOV     EPY,0
+        MOV     BX,ERX
+        MOV     EPX,BX
+        XOR     CX,CX
+        MOV     AL,OPRMOV       ;CP = Ps = (rx,0)
+        CALL    CZXY
+        MOV     AL,OPRPLG
+        CALL    CZCMD
+        POP     AX
+        CALL    CZPUTW          ;n
+EPLP:   MOV     AL,EIDX
+        MOV     AH,AL
+        AND     AL,63
+        MOV     EJD,AL          ;j
+        MOV     CL,6
+        SHR     AH,CL
+        MOV     EQD,AH          ;q
+        TEST    AH,1            ;cos: T(j), q even; T(64-j), q odd
+        JZ      EPC
+        MOV     AL,64
+        SUB     AL,EJD
+EPC:    CALL    TABLE
+        MOV     BX,ERX
+        CALL    SCALE
+        MOV     CL,EQD          ;negative in q = 1, 2
+        DEC     CL
+        CMP     CL,2
+        JAE     EPC1
+        NEG     AX
+EPC1:   MOV     BX,OFFSET EPX
+        CALL    DELTA           ;dX
+        MOV     AL,EJD          ;sin: T(64-j), q even; T(j), q odd
+        TEST    EQD,1
+        JNZ     EPS
+        MOV     AL,64
+        SUB     AL,EJD
+EPS:    CALL    TABLE
+        MOV     BX,ERY
+        CALL    SCALE
+        CMP     EQD,2           ;negative in q = 2, 3
+        JB      EPS1
+        NEG     AX
+EPS1:   MOV     BX,OFFSET EPY
+        CALL    DELTA           ;dY
+        MOV     AL,ESTEP
+        ADD     EIDX,AL
+        JC      EPEND           ;(until k reaches 256)
+        JMP     EPLP
+EPEND:  MOV     BX,ERX          ;RPLG left CP on Ps: back to the centre
+        NEG     BX
+        XOR     CX,CX
+        MOV     AL,OPRMOV
+        CALL    CZXY
+        JMP     EDONE
+;
+; TABLE -- AX = COSTAB entry AL. Preserves BX.
+;
+TABLE:  PUSH    BX
+        MOV     BL,AL
+        XOR     BH,BH
+        SHL     BX,1
+        MOV     AX,COSTAB[BX]
+        POP     BX
+        RET
+;
+; SCALE -- AX = BX * AX / 8000H, rounded (AX a COSTAB entry). Clobbers DX.
+;
+SCALE:  MUL     BX
+        ADD     AX,4000H        ;to round
+        ADC     DX,0
+        SHL     AX,1            ;DX:AX >> 15
+        RCL     DX,1
+        MOV     AX,DX
+        RET
+;
+; DELTA -- send AX minus the word at [BX] (CZPUTW), then store AX there.
+; Clobbers DX.
+;
+DELTA:  MOV     DX,AX
+        SUB     AX,[BX]
+        MOV     [BX],DX
+        JMP     CZPUTW
+;
+; BITLEN -- AL = the bit length of AX (0 for 0). Clobbers AX, CL.
+;
+BITLEN: XOR     CL,CL
+BLLP:   OR      AX,AX
+        JZ      BLEND
+        INC     CL
+        SHR     AX,1
+        JMP     BLLP
+BLEND:  MOV     AL,CL
+        RET
+;
+; BIT32 -- AL = the bit length of DX:AX (0 for 0). Clobbers AX.
+; Preserves CX.
+;
+BIT32:  PUSH    CX
+        OR      DX,DX
+        JNZ     B32H
+        CALL    BITLEN
+        POP     CX
+        RET
+B32H:   MOV     AX,DX
+        CALL    BITLEN
+        ADD     AL,16
+        POP     CX
+        RET
+;
+; ABSAX -- AX = |AX|
+;
+ABSAX:  OR      AX,AX
+        JNS     ABSX
+        NEG     AX
+ABSX:   RET
+;
+; NOT0 -- AX = 1 if it was 0
+;
+NOT0:   OR      AX,AX
+        JNZ     N0X
+        INC     AX
+N0X:    RET
+;
+; CZARC -- arc from CP. AL = command high byte: OPAARC, OPRARC, OPAEAR
+; or OPREAR, +DIRCW for clockwise. DS:SI = its parameter table: Xc,Yc,
+; Xe,Ye, preceded by a,b for the elliptical ones (a : b = rx^2 : ry^2).
+; Returns SI just past the table, NC; or, for an elliptical arc too big
+; to draw, CF and nothing drawn (CP unchanged).
+;
+; An elliptical arc's X semi-axis is dX = sqrt(u^2 + v^2 * a/b), u,v
+; being CP less the centre. So S = |u| + |v|*r, r the least with
+; r^2 * b >= a, is at least dX. With S under 4096, a and b are halved
+; together until both fit 13 - (the bits of S), as for ELPS: the ratio
+; can be coarser than the one asked for. Preserves BX, CX, DI;
+; clobbers AX, DX.
+;
+CZARC:  PUSH    BX
+        PUSH    CX
+        PUSH    DI
+        TEST    AL,08H          ;elliptical?
+        JNZ     EARC
+        CALL    CZCMD           ;circular: the command and 4 words
+        MOV     CX,4
+        CALL    CZSEND
+        CLC
+ARCRET: POP     DI
+        POP     CX
+        POP     BX
+        RET
+EARC:   MOV     EOP,AL
+        MOV     ETBL,SI
+        LODSW                   ;EA = a, EB = b, at least 1
+        CALL    NOT0
+        MOV     EA,AX
+        LODSW
+        CALL    NOT0
+        MOV     EB,AX
+        TEST    EOP,04H         ;relative?
+        JZ      EAABS
+        LODSW                   ;yes: u = -dXc, v = -dYc
+        NEG     AX
+        MOV     EU,AX
+        LODSW
+        NEG     AX
+        MOV     EV,AX
+        JMP     EAR
+EAABS:  PUSH    SI              ;no: u = CPX - Xc, v = CPY - Yc
+        CALL    CZGCP
+        MOV     EU,BX
+        MOV     EV,CX
+        POP     SI
+        LODSW
+        SUB     EU,AX
+        LODSW
+        SUB     EV,AX
+EAR:    MOV     DI,1            ;r: AX = r^2 * b, DX = r * b, CX = b
+        MOV     CX,EB
+        MOV     AX,CX
+        MOV     DX,CX
+EARLP:  CMP     AX,EA           ;r^2 * b >= a yet?
+        JAE     EARDN
+        ADD     AX,DX           ;no: (r+1)^2 b = r^2 b + 2rb + b
+        JC      EARR            ;(past 16 bits: past a too)
+        ADD     AX,DX
+        JC      EARR
+        ADD     AX,CX
+        JC      EARR
+        ADD     DX,CX
+        INC     DI
+        JMP     EARLP
+EARR:   INC     DI
+EARDN:  MOV     ER,DI
+        MOV     AX,EV           ;ES = |u| + |v| * r
+        CALL    ABSAX
+        MUL     DI
+        MOV     BX,EU
+        OR      BX,BX
+        JNS     EAS0
+        NEG     BX
+EAS0:   ADD     AX,BX
+        ADC     DX,0
+        CALL    BIT32
+        CMP     AL,13
+        JAE     EREF            ;dX 4096 or more
+        NEG     AL              ;ELIM = 13 - bits of S
+        ADD     AL,13
+        MOV     ELIM,AL
+EAFIT:  MOV     AX,EA           ;a and b within ELIM bits yet?
+        CALL    BITLEN
+        MOV     CH,AL
+        MOV     AX,EB
+        CALL    BITLEN
+        CMP     AL,CH
+        JAE     EAF1
+        MOV     AL,CH
+EAF1:   CMP     AL,ELIM
+        JBE     EAOK
+        SHR     EA,1            ;no: halve both
+        SHR     EB,1
+        JMP     EAFIT
+EAOK:   MOV     AL,EOP
+        CALL    CZCMD
+        MOV     AX,EA
+        CALL    NOT0
+        CALL    CZPUTW          ;a
+        MOV     AX,EB
+        CALL    NOT0
+        CALL    CZPUTW          ;b
+        MOV     SI,ETBL
+        ADD     SI,4
+        MOV     CX,4
+        CALL    CZSEND          ;Xc,Yc,Xe,Ye
+        CLC
+        JMP     ARCRET
+EREF:   MOV     SI,ETBL         ;refused: SI past the table, CF
+        ADD     SI,12
+        STC
+        JMP     ARCRET
+;
+        DSEG
+;
+; COSTAB -- cos(j*pi/128) * 8000H, j = 0-64
+;
+COSTAB  DW      8000H,7FF6H,7FD9H,7FA7H,7F62H,7F0AH,7E9DH,7E1EH
+        DW      7D8AH,7CE4H,7C2AH,7B5DH,7A7DH,798AH,7885H,776CH
+        DW      7642H,7505H,73B6H,7255H,70E3H,6F5FH,6DCAH,6C24H
+        DW      6A6EH,68A7H,66D0H,64E9H,62F2H,60ECH,5ED7H,5CB4H
+        DW      5A82H,5843H,55F6H,539BH,5134H,4EC0H,4C40H,49B4H
+        DW      471DH,447BH,41CEH,3F17H,3C57H,398DH,36BAH,33DFH
+        DW      30FCH,2E11H,2B1FH,2827H,2528H,2224H,1F1AH,1C0CH
+        DW      18F9H,15E2H,12C8H,0FABH,0C8CH,096BH,0648H,0324H
+        DW      0000H
+;
+ERX     DW      0               ;CZELPS: rx, ry
+ERY     DW      0
+ELIM    DB      0               ;the bits a and b may have
+ESQA    DW      0               ;rx^2 (low word), then a
+ESQA2   DW      0               ;(high word)
+ESQB    DW      0               ;ry^2, then b
+ESQB2   DW      0
+ESTEP   DB      0               ;polygon: step in k, 1, 2 or 4
+EIDX    DB      0               ;k
+EJD     DB      0               ;j
+EQD     DB      0               ;q
+EPX     DW      0               ;the last point, from the centre
+EPY     DW      0
+EOP     DB      0               ;CZARC: the command
+ETBL    DW      0               ;its table
+EA      DW      0               ;a, b
+EB      DW      0
+EU      DW      0               ;u, v: CP less the centre
+EV      DW      0
+ER      DW      0               ;r
+;
+        END

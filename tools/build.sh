@@ -120,6 +120,11 @@ if [ "$REL" = "software/z88dk/cz88gfx" ]; then
   exec software/z88dk/cz88gfx/tools/build.sh
 fi
 
+# cz86gfx: a host-built library (DOSBox only), no pascal100 machine of its own.
+if [ "$REL" = "software/x86/cz86gfx" ]; then
+  exec tools/dos86/dosbuild.py software/x86/cz86gfx
+fi
+
 # The x86 toolchain: pascal100's machines, the build on its host, then
 # p100session.py for the pascal100 side.
 if [ "$TC" = x86 ]; then

@@ -17,6 +17,8 @@ The project:
                    line, which writes a CP/M-86 .CMD (LINKEXE, a DOS .EXE, can't
                    run on the cadzilla86 machine). Its name is the program's.
   src/*.A86        the modules (8.3 names, UPPERCASE), and any INCLUDE files
+  cz86gfx.version optional: pins the cz86gfx library (a release, or 'dev'); its
+                   CZ86GFX.INC and CZ86GFX.L86 are put beside the sources
   cpmbuild.conf    optional, as for the CP/M toolchains: name, submit (another
                    .SUB), binary, text, put
 
@@ -44,7 +46,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "pascal100" / "scripts"))
 from dosrun import DosRunError, run  # noqa: E402
 from p100session import (BuildError, SetupError, remove_stale,  # noqa: E402
-                         x86_errors, x86_project)
+                         x86_errors, x86_pin, x86_project)
 
 
 def transcript(text):
@@ -69,6 +71,8 @@ def build(proj):
         for f in src.iterdir():
             if f.is_file():
                 shutil.copy(f, tmp / f.name.upper())
+        for f in x86_pin(proj):         # the pinned cz86gfx: CZ86GFX.INC, CZ86GFX.L86
+            shutil.copy(f, tmp / f.name)
         for d in conf.get("put", "").split():
             for f in (proj / d).iterdir():
                 if f.is_file():

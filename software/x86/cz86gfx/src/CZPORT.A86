@@ -1,0 +1,90 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; CZPORT.A86 -- cz86gfx: every ACRTC port access of the 16-bit bus
+;
+; The only module that does IN/OUT to the ACRTC's address/status port
+; (70H, byte) and data port (72H, word OUT DX,AX with host_bus = "16").
+; A byte-bus (host_bus = "8") variant is a swap of this one module.
+; Everything else is built on these three routines.
+;
+; Not yet settled for a real board: czgfx and cz88gfx keep the opcode
+; fetched after an ACRTC IN/OUT on the right side of A1 (CZPORT, 8080).
+; The 8086's prefetch queue makes that a different question; re-test
+; after the first real-board run.
+;
+        INCLUDE CZ86GFX.INC
+;
+        PUBLIC  CZWREG, CZPUTW, CZWAIT, CZRDW, CZSTAT
+;
+        CSEG
+;
+; CZWREG -- write a 16-bit ACRTC control register.
+; BL = register address (even), AX = value. One word OUT does the whole
+; register. Leaves AR = r00, so the FIFO (CZPUTW) can be used straight
+; afterwards. Clobbers AX.
+;
+CZWREG: PUSH    DX
+        PUSH    AX
+        MOV     DX,ACRSR
+        MOV     AL,BL
+        OUT     DX,AL
+        POP     AX
+        MOV     DX,ACRDAT
+        OUT     DX,AX
+        MOV     DX,ACRSR
+        XOR     AL,AL
+        OUT     DX,AL
+        POP     DX
+        RET
+;
+; CZPUTW -- write the word in AX to the write FIFO. AR must be r00
+; (CZINIT and CZWREG leave it there). Waits for WFR. Preserves AX, DX.
+;
+CZPUTW: PUSH    DX
+        PUSH    AX
+        MOV     DX,ACRSR
+PUTW1:  IN      AL,DX
+        TEST    AL,SRWFR
+        JZ      PUTW1
+        POP     AX
+        MOV     DX,ACRDAT
+        OUT     DX,AX
+        POP     DX
+        RET
+;
+; CZWAIT -- wait until the write FIFO is empty and the last command has
+; ended. Returns AL = status register, ZF set if no command error.
+;
+CZWAIT: PUSH    DX
+        MOV     DX,ACRSR
+WAIT1:  IN      AL,DX
+        TEST    AL,SRWFE
+        JZ      WAIT1
+        TEST    AL,SRCED
+        JZ      WAIT1
+        TEST    AL,SRCER
+        POP     DX
+        RET
+;
+; CZRDW -- AX = the next word from the read FIFO (one word IN AX,DX; the
+; first byte the FIFO holds, the high one, comes back in AH). AR must be
+; r00. Waits for RFR. Clobbers AX, DX.
+;
+CZRDW:  MOV     DX,ACRSR
+RDW1:   IN      AL,DX
+        TEST    AL,SRRFR
+        JZ      RDW1
+        MOV     DX,ACRDAT
+        IN      AX,DX
+        RET
+;
+; CZSTAT -- AL = the ACRTC status register. Preserves all but AL.
+;
+CZSTAT: PUSH    DX
+        MOV     DX,ACRSR
+        IN      AL,DX
+        POP     DX
+        RET
+;
+        END

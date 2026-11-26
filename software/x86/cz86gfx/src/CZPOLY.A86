@@ -1,0 +1,56 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; CZPOLY.A86 -- cz86gfx: polylines and polygons
+;
+; Both take a point table at DS:SI:
+;
+;       DW      n               ;number of points, n >= 2
+;       DW      X0,Y0           ;start point (AMOVE here first)
+;       DW      X1,Y1 .. Xn-1,Yn-1
+;
+; Both preserve BX, CX and DI, return SI just past the table, and draw
+; in the current drawing mode (CZDM). Clobber AX, DX.
+;
+        INCLUDE CZ86GFX.INC
+;
+        PUBLIC  CZPLL, CZPLG
+        EXTRN   CZPUTW:NEAR, CZXY:NEAR, CZSEND:NEAR, CZCMD:NEAR
+;
+        CSEG
+;
+; CZPLL -- open polyline X0,Y0 .. Xn-1,Yn-1 (CP = the last point)
+;
+CZPLL:  MOV     AL,OPAPLL
+        JMP     POLY
+;
+; CZPLG -- closed polygon: as CZPLL, then back to X0,Y0
+;
+CZPLG:  MOV     AL,OPAPLG
+;
+POLY:   PUSH    BX
+        PUSH    CX
+        PUSH    DI
+        MOV     DL,AL           ;DL = command high byte
+        LODSW                   ;AX = n
+        DEC     AX              ;points after the start
+        MOV     DI,AX
+        LODSW                   ;X0
+        MOV     BX,AX
+        LODSW                   ;Y0
+        MOV     CX,AX
+        MOV     AL,OPMOVE
+        CALL    CZXY
+        MOV     AL,DL           ;command word, with the drawing mode
+        CALL    CZCMD
+        MOV     AX,DI           ;parameter: n-1 points
+        CALL    CZPUTW
+        MOV     CX,DI           ;2(n-1) words of points
+        SHL     CX,1
+        CALL    CZSEND
+        POP     DI
+        POP     CX
+        POP     BX
+        RET
+;
+        END

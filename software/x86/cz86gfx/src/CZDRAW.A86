@@ -1,0 +1,63 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; CZDRAW.A86 -- cz86gfx: basic drawing primitives
+;
+; Color, move, line, rectangle, filled rectangle and dot, in absolute
+; (X = BX, Y = CX) and relative (dX = BX, dY = CX, from the current
+; drawing pointer, CP) forms. Every entry preserves BX and CX.
+; Everything but the moves is drawn in the current drawing mode (CZDM).
+;
+; The ACRTC does not draw a line's end point, so a closed shape drawn
+; from lines lights each corner exactly once.
+;
+        INCLUDE CZ86GFX.INC
+;
+        PUBLIC  CZCOL, CZMOVE, CZLINE, CZRECT, CZFRCT, CZDOT
+        PUBLIC  CZRMOV, CZRLIN, CZRRCT, CZRFRC
+        EXTRN   CZPUTW:NEAR, CZXY:NEAR, CZXYM:NEAR, CZCMD:NEAR, CZPUTC:NEAR
+;
+        CSEG
+;
+; CZCOL -- set the drawing color to palette index AL (WPR CL1). With
+; CZINIT's pattern RAM, all ones, every pixel draws with CL1. At 8 bpp
+; the index is replicated into both bytes of the color register.
+; Clobbers AH.
+;
+CZCOL:  PUSH    AX
+        MOV     AX,0801H        ;WPR CL1
+        CALL    CZPUTC
+        POP     AX
+        MOV     AH,AL
+        JMP     CZPUTW
+;
+; Absolute: X = BX, Y = CX
+;
+CZMOVE: MOV     AL,OPMOVE       ;CP = X,Y
+        JMP     CZXY
+CZLINE: MOV     AL,OPLINE       ;line CP to X,Y; CP = X,Y
+        JMP     CZXYM
+CZRECT: MOV     AL,OPRECT       ;rectangle, corners CP and X,Y
+        JMP     CZXYM
+CZFRCT: MOV     AL,OPFRCT       ;filled rectangle, corners CP and X,Y
+        JMP     CZXYM
+;
+; Relative: dX = BX, dY = CX
+;
+CZRMOV: MOV     AL,OPRMOV
+        JMP     CZXY
+CZRLIN: MOV     AL,OPRLIN
+        JMP     CZXYM
+CZRRCT: MOV     AL,OPRRCT
+        JMP     CZXYM
+CZRFRC: MOV     AL,OPRFRC
+        JMP     CZXYM
+;
+; CZDOT -- set the pixel at X = BX, Y = CX (CP = X,Y)
+;
+CZDOT:  MOV     AL,OPMOVE
+        CALL    CZXY
+        MOV     AL,OPDOT
+        JMP     CZCMD
+;
+        END

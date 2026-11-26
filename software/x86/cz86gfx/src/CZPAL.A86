@@ -1,0 +1,98 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; CZPAL.A86 -- cz86gfx: Bt453 color palette
+;
+; The default palette is 8 hues x 32 brightness levels:
+; index = hue*32 + level, hues ORANGE BLUE GREEN CYAN RED MAGENTA
+; YELLOW WHITE (CZ86GFX.INC), level 0 = black .. 31 = BRIGHT.
+;
+; Unlike czgfx 1.6, nothing here puts the ACRTC's AR back to r00 after a
+; Bt453 address write: that was a revision A board workaround.
+;
+        INCLUDE CZ86GFX.INC
+;
+        PUBLIC  CZPALD, CZPALS
+;
+        CSEG
+;
+; CZPALD -- load all 256 Bt453 palette entries with the default palette.
+; Clobbers AX, DX; preserves the rest.
+;
+CZPALD: PUSH    BX
+        PUSH    CX
+        PUSH    SI
+        MOV     DX,DACADR
+        XOR     AL,AL           ;address 0, resets color phase to red
+        OUT     DX,AL
+        MOV     SI,OFFSET HUETAB
+        MOV     CH,8            ;hues
+PALH:   MOV     BX,OFFSET LEVTAB
+        MOV     CL,32           ;levels per hue
+PALL:   MOV     AH,[BX]
+        PUSH    SI
+        CALL    CHAN            ;red
+        CALL    CHAN            ;green
+        CALL    CHAN            ;blue
+        POP     SI
+        INC     BX
+        DEC     CL
+        JNZ     PALL
+        ADD     SI,3            ;next hue
+        DEC     CH
+        JNZ     PALH
+        POP     SI
+        POP     CX
+        POP     BX
+        RET
+;
+; CHAN -- write one color component. [SI] = channel code (0 off, 1 full,
+; 2 half), AH = intensity. SI += 1.
+;
+CHAN:   MOV     AL,[SI]
+        INC     SI
+        OR      AL,AL
+        JZ      CHOUT           ;off: AL = 0
+        CMP     AL,2
+        MOV     AL,AH
+        JNE     CHOUT           ;full
+        SHR     AL,1            ;half
+CHOUT:  MOV     DX,DACPAL
+        OUT     DX,AL
+        RET
+;
+; CZPALS -- set palette entry AL to red BL, green BH, blue CL.
+; Clobbers AX, DX.
+;
+CZPALS: MOV     DX,DACADR
+        OUT     DX,AL           ;address, resets color phase to red
+        MOV     DX,DACPAL
+        MOV     AL,BL
+        OUT     DX,AL
+        MOV     AL,BH
+        OUT     DX,AL
+        MOV     AL,CL
+        OUT     DX,AL
+        RET
+;
+        DSEG
+;
+; Channel codes R,G,B for each hue (index order)
+;
+HUETAB  DB      1,2,0           ;0 orange
+        DB      0,0,1           ;1 blue
+        DB      0,1,0           ;2 green
+        DB      0,1,1           ;3 cyan
+        DB      1,0,0           ;4 red
+        DB      1,0,1           ;5 magenta
+        DB      1,1,0           ;6 yellow
+        DB      1,1,1           ;7 white
+;
+; Linear brightness ramp: level*255/31
+;
+LEVTAB  DB      0,8,16,25,33,41,49,58
+        DB      66,74,82,90,99,107,115,123
+        DB      132,140,148,156,165,173,181,189
+        DB      197,206,214,222,230,239,247,255
+;
+        END

@@ -241,6 +241,33 @@ def x86_project(proj, name_arg=None):
     return tc, name, script, conf, lines, objs, binary, text
 
 
+def x86_pin(proj):
+    """The cz86gfx files a project's cz86gfx.version pins: [CZ86GFX.INC, CZ86GFX.L86],
+    or [] if it has no pin. '1.6' is software/x86/cz86gfx/releases/1.6/; 'dev' is the
+    library's own src/ and build/ (tools/build.sh software/x86/cz86gfx first)."""
+    pin = Path(proj).resolve() / "cz86gfx.version"
+    if not pin.is_file():
+        return []
+    ver = ""
+    for raw in pin.read_text().splitlines():
+        ver = raw.split("#", 1)[0].strip()
+        if ver:
+            break
+    lib = Path(__file__).resolve().parents[3] / "software" / "x86" / "cz86gfx"
+    if ver == "dev":
+        files = [lib / "src" / "CZ86GFX.INC", lib / "build" / "CZ86GFX.L86"]
+    elif re.fullmatch(r"[0-9]+\.[0-9]+", ver):
+        files = [lib / "releases" / ver / "CZ86GFX.INC", lib / "releases" / ver / "CZ86GFX.L86"]
+    else:
+        raise SetupError(f"{pin}: '{ver}' is not a release number or 'dev'")
+    for f in files:
+        if not f.is_file():
+            have = " ".join(sorted(d.name for d in (lib / "releases").glob("*"))) or "none"
+            raise SetupError(f"{pin} pins '{ver}', but there is no {f} (releases: {have}; "
+                             "for dev, run software/x86/cz86gfx/build.sh)")
+    return files
+
+
 def x86_errors(transcript, prompts):
     return scan(transcript, prompts=prompts, errors=X86_ERRORS)
 
@@ -280,6 +307,13 @@ def cdos_build(proj, name, conf, lines, objs, binary, text, log, verbose):
         for d in conf.get("put", "").split():
             s.hostdir(proj / d)
             s.cmd("R *.*", 300)
+        pin = x86_pin(proj)
+        if pin:
+            with tempfile.TemporaryDirectory(prefix="cz86pin-") as tmp:
+                for f in pin:
+                    shutil.copy(f, Path(tmp) / f.name)
+                s.hostdir(Path(tmp))
+                s.cmd("R *.*", 300)
         for line in lines:
             s.cmd(line, 600)
         failed = x86_errors(s.transcript, ("0A>", "0C>"))

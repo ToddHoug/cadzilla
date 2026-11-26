@@ -161,14 +161,15 @@ fi
 
 # ---- build -------------------------------------------------------------------
 
-# The libraries first: cz88gfx, then czgfx (whose build disk only czgfx's own
+# The libraries first: cz88gfx, cz86gfx, then czgfx (whose build disk only czgfx's own
 # work/ and a `dev` pin use -- the other projects build against releases).
 PROJECTS=()
 [ -d software/z88dk/cz88gfx ] && PROJECTS+=(software/z88dk/cz88gfx)
+[ -d software/x86/cz86gfx ] && PROJECTS+=(software/x86/cz86gfx)
 [ -d software/m80/czgfx ] && PROJECTS+=(software/m80/czgfx)
 for p in software/*/*/; do
   p="${p%/}"
-  case "$p" in software/z88dk/cz88gfx|software/m80/czgfx) continue ;; esac
+  case "$p" in software/z88dk/cz88gfx|software/x86/cz86gfx|software/m80/czgfx) continue ;; esac
   [ -d "$p/src" ] && PROJECTS+=("$p")
 done
 
@@ -180,6 +181,13 @@ for p in "${PROJECTS[@]}"; do
     software/z88dk/*|software/zcc/*)
       if [ "$Z88DK" -eq 0 ]; then
         echo "== $p: skipped (no z88dk)"
+        RESULTS+=("skipped  $p")
+        continue
+      fi
+      ;;
+    software/x86/cz86gfx)
+      if [ "$HAVE_DOSBOX" -eq 0 ]; then
+        echo "== $p: skipped (no DOSBox)"
         RESULTS+=("skipped  $p")
         continue
       fi

@@ -1,0 +1,155 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; CZCORE.A86 -- cz86gfx: command sending, stop modes, abort
+;
+; The ACRTC's command words, parameter registers and the drawing mode
+; byte, built on CZPORT. Port of czgfx's CZCORE.MAC; see CZ86GFX.INC for
+; the register conventions (X = BX, Y = CX, command byte = AL).
+;
+        INCLUDE CZ86GFX.INC
+;
+        EXTRN   CZWREG:NEAR, CZPUTW:NEAR, CZWAIT:NEAR
+        PUBLIC  CZXY, CZXYM, CZCMD, CZWPR, CZSEND, CZRTAB, CZABT
+        PUBLIC  CZPUTC, CZSTA, CZSTM
+        PUBLIC  CZDM, CZCCR, CZSTF
+;
+        CSEG
+;
+; Stop modes. Once AMSTOP or AMSTPI (AREA 001, 101) has cut a command
+; short, the real HD63484 ignores everything after it -- commands, WPRs,
+; RPRs -- until it is aborted, and sets no ARD to say so. So a drawing
+; command sent in a stop mode sets CZSTF (CZSTM), and the start of the
+; next command waits for it to end and aborts (CZSTA), which keeps the CP
+; and the drawing parameters. Every command word goes out through CZCMD,
+; CZXY, CZWPR or CZPUTC, which call CZSTA first.
+;
+; CZSTA -- if CZSTF, wait for the drawing to end, then CZABT (which
+; clears CZSTF). Preserves all registers and the flags.
+;
+CZSTA:  PUSHF
+        CMP     CZSTF,0
+        JE      STA1
+        PUSH    AX
+        CALL    CZWAIT
+        CALL    CZABT
+        POP     AX
+STA1:   POPF
+        RET
+;
+; CZSTM -- set CZSTF if the drawing mode's AREA is a stop mode.
+; Clobbers AL.
+;
+CZSTM:  MOV     AL,CZDM
+        AND     AL,60H          ;AREA bits 1-0 = 01: 001 or 101
+        CMP     AL,20H
+        JNE     STM1
+        MOV     CZSTF,0FFH
+STM1:   RET
+;
+; CZPUTC -- CZPUTW for a command word: CZSTA first. AX = the word.
+;
+CZPUTC: CALL    CZSTA
+        JMP     CZPUTW
+;
+; CZXY -- send graphic command AL (command high byte) with parameters
+; X = BX, Y = CX. Clobbers AX.
+;
+CZXY:   CALL    CZSTA
+        MOV     AH,AL
+        XOR     AL,AL
+        CALL    CZPUTW
+        MOV     AX,BX
+        CALL    CZPUTW
+        MOV     AX,CX
+        JMP     CZPUTW
+;
+; CZCMD -- send the drawing command with high byte AL and the current
+; drawing mode (CZDM) as its low byte. Clobbers AX.
+;
+CZCMD:  CALL    CZSTA
+        MOV     AH,AL
+        MOV     AL,CZDM
+        CALL    CZPUTW
+        JMP     CZSTM
+;
+; CZXYM -- as CZXY, the command carrying the drawing mode
+;
+CZXYM:  CALL    CZCMD
+        MOV     AX,BX
+        CALL    CZPUTW
+        MOV     AX,CX
+        JMP     CZPUTW
+;
+; CZWPR -- write drawing parameter register AL (WPR: 0 CL0, 1 CL1,
+; 2 CCMP, 3 EDG, 4 MASK, 5-7 PRC, 8-0BH area, 0CH-0DH RWP) with BX.
+; Clobbers AX.
+;
+CZWPR:  CALL    CZSTA
+        MOV     AH,08H
+        CALL    CZPUTW
+        MOV     AX,BX
+        JMP     CZPUTW
+;
+; CZSEND -- send CX words from the table at DS:SI to the FIFO (CX > 0).
+; Returns SI past the table, CX = 0. Clobbers AX.
+;
+CZSEND: LODSW
+        CALL    CZPUTW
+        LOOP    CZSEND
+        RET
+;
+; CZRTAB -- load ACRTC control registers from the table at DS:SI.
+; Entries: DB register / DW value; DB 0FFH ends. Returns SI past it.
+; Clobbers AX.
+;
+CZRTAB: PUSH    BX
+RTLOOP: LODSB
+        CMP     AL,0FFH
+        JE      RTDONE
+        MOV     BL,AL
+        LODSW
+        CALL    CZWREG
+        JMP     RTLOOP
+RTDONE: POP     BX
+        RET
+;
+; CZABT -- abort: stop drawing, flush the FIFOs and clear a command
+; error and ARD (CCR ABT), keeping the pixel depth (CZCCR) and no
+; interrupts. The CP and the drawing parameters are kept. Preserves all
+; registers.
+;
+CZABT:  PUSH    AX
+        PUSH    BX
+        MOV     BL,02H
+        MOV     AH,CZCCR
+        OR      AH,80H          ;ABT
+        XOR     AL,AL
+        CALL    CZWREG
+        MOV     AH,CZCCR
+        XOR     AL,AL
+        CALL    CZWREG
+        MOV     CZSTF,0         ;no stop pending now
+        POP     BX
+        POP     AX
+        RET
+;
+        DSEG
+;
+; CZDM -- the drawing mode, AREA (bits 7-5) COL (4-3) OPM (2-0), the low
+; byte of every drawing command. CZINIT sets 0 (replace, CMSEL, no area
+; checking); CZMODE's routines change it.
+;
+CZDM    DB      0
+;
+; CZCCR -- CCR's high byte as the library last set it: 03H (GBM=011, 8
+; bpp, the frame) or 00H (1 bpp, the overlay). CZINIT, CZOVL and CZFRM
+; keep it.
+;
+CZCCR   DB      03H
+;
+; CZSTF -- nonzero once a command has gone out in a stop mode
+;
+CZSTF   DB      0
+;
+        END

@@ -1,0 +1,109 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; CZPAT.A86 -- cz86gfx: the pattern RAM
+;
+; Loading the ACRTC's 16-word pattern RAM (WPTN), a one-row line style,
+; and PTN, which draws the pattern RAM itself as a small picture. The
+; scan window and pointer (PRC, Pr05-07) are set with CZWPR or at run
+; time with CZPSCN; CZPDEF (in CZINIT) puts all of it back. See
+; CZ86GFX.INC for the pattern layout.
+;
+        INCLUDE CZ86GFX.INC
+;
+        PUBLIC  CZLPAT, CZLSTY, CZPTN, CZPSCN
+        EXTRN   CZPUTW:NEAR, CZSEND:NEAR, CZWPR:NEAR, CZCMD:NEAR, CZPUTC:NEAR
+;
+        CSEG
+;
+; CZLPAT -- load the pattern RAM from word AL (0-15) with the table at
+; DS:SI: DW n (1-16), then n words. Returns SI just past the table.
+; Preserves BX and CX; clobbers AX.
+;
+CZLPAT: AND     AL,0FH          ;WPTN, PRA = AL
+        MOV     AH,18H
+        PUSH    CX
+        CALL    CZPUTC
+        LODSW                   ;AX = n
+        MOV     CX,AX
+        CALL    CZPUTW          ;n: WPTN counts words (CZINIT, DPCOM)
+        CALL    CZSEND
+        POP     CX
+        RET
+;
+; CZLSTY -- line style: pattern row 0 = BX (bit 0 first), scan window
+; columns 0-15 of row 0 only, each bit drawn AL+1 times (AL = 0-15),
+; pointer at the start. Preserves BX, CX; clobbers AX, DX.
+;
+CZLSTY: PUSH    BX
+        AND     AL,0FH          ;DL = Pr07 low: PEX=15, PZX=AL
+        OR      AL,0F0H
+        MOV     DL,AL
+        MOV     AX,1800H        ;WPTN PRA=0, 1 word: row 0
+        CALL    CZPUTC
+        MOV     AX,1
+        CALL    CZPUTW
+        MOV     AX,BX
+        CALL    CZPUTW
+        MOV     BH,0            ;Pr07: PEY=0, PZY=0 -- one row
+        MOV     BL,DL
+        MOV     AL,07H
+        CALL    CZWPR
+        XOR     BX,BX           ;Pr06: PSY=PSX=0
+        MOV     AL,06H
+        CALL    CZWPR
+        MOV     AL,05H          ;Pr05: pointer 0,0, zoom counters 0
+        CALL    CZWPR
+        POP     BX
+        RET
+;
+; CZPSCN -- the scan window and zoom, with the pointer at its start, at
+; run time: DS:SI = a 6-byte table x0,y0,x1,y1 (0-15), zx,zy (0-15: each
+; bit drawn zx+1 times across, zy+1 up). Returns SI past the table.
+; Preserves BX, CX; clobbers AX, DX.
+;
+CZPSCN: PUSH    BX
+        PUSH    CX
+        CALL    PSXY            ;BX = y0*1000H + x0*10H
+        MOV     AL,06H          ;Pr06: the window's start
+        CALL    CZWPR
+        PUSH    BX
+        CALL    PSXY            ;BX = y1*1000H + x1*10H, + the zooms
+        LODSB
+        AND     AL,0FH
+        OR      BL,AL
+        LODSB
+        AND     AL,0FH
+        OR      BH,AL
+        MOV     AL,07H          ;Pr07: its end and the zoom
+        CALL    CZWPR
+        POP     BX
+        MOV     AL,05H          ;Pr05: the pointer at the start
+        CALL    CZWPR
+        POP     CX
+        POP     BX
+        RET
+;
+; PSXY -- BX = the nibbles at [SI], [SI+1] as y*1000H + x*10H; SI += 2
+;
+PSXY:   LODSB
+        AND     AL,0FH
+        MOV     CL,4
+        SHL     AL,CL
+        MOV     BL,AL
+        LODSB
+        AND     AL,0FH
+        SHL     AL,CL
+        MOV     BH,AL
+        RET
+;
+; CZPTN -- draw the pattern RAM as a picture at CP: BX = size, BH =
+; height-1, BL = width-1 (SZ); AL = direction (0-7, +PTSLNT)
+;
+CZPTN:  AND     AL,0FH
+        OR      AL,OPPTN
+        CALL    CZCMD
+        MOV     AX,BX
+        JMP     CZPUTW
+;
+        END
