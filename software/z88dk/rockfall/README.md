@@ -120,9 +120,11 @@ Measured in altairsim under `work/cadzilla-real.toml` (2 MHz,
 tuning block at the top of `ROCKFALL.Z88` is per frame, so a real board that
 draws at a different rate needs those numbers tuned again.
 
-## Not tested yet
+## On the real board
 
-- It has run in altairsim only. The real Altair is an 8080 at 2 MHz, which is
-  what this targets, but it hasn't been played on boards A or B.
+- It has been run on the real Altair, an 8080 at 2 MHz, with both board A
+  and board B.
+- The frame rate above is the altairsim figure, not a measurement from a
+  board.
 - altairsim doesn't model the real chip's hangs. ROCKFALL avoids all the
   known ones: it uses no PAINT, no ELPS or arcs, and no AREA stop modes.
