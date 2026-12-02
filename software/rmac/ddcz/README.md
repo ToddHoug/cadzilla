@@ -28,7 +28,7 @@ The machine's cad0 `mode` strap must match the driver that opens. The
 board doesn't refuse a mismatch; the picture just lands in the wrong
 place. GSX programs normally open workstation 1, so list the driver
 matching the strap first in `ASSIGN.SYS`. GDOS reserves room for the
-first driver listed, but all three are the same size (11.2 KB, 2BC4H).
+first driver listed, but all three are the same size (11.3 KB, 2C39H).
 
 ## Building
 
@@ -101,7 +101,7 @@ machine (`cpm3-fdcplus-8mb`, a non-banked CP/M 3 for the FDC+ 8MB drives,
   console. Even with no driver, a non-banked CP/M 3 here leaves too little.
 
 So DR Draw needs a banked CP/M 3 with a TPA near 61K. Even then there are
-only about 0.7K to spare with this 11.2K driver. DR Draw was built for a
+only about 0.6K to spare with this 11.3K driver. DR Draw was built for a
 driver of about 7K, like its own `DDXTEK`. To run it, this driver would also
 have to shrink to about 7K, or keep most of its code in another bank behind a
 small resident stub.
