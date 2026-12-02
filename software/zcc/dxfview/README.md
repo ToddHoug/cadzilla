@@ -86,14 +86,17 @@ perspective, and produces 2D integer vectors:
   uses k = 2 and holds the 2000 pixels around the view.
 - **Lines** are clipped to the virtual screen and stored as vertices. A
   polyline costs one vertex per corner.
-- **Circles and arcs** of a 2D view are stored as circles and arcs, for
-  the ACRTC to draw. In a 3D view they are stored as short lines.
+- **Circles and arcs** of a 2D view are stored as circles and arcs, for the
+  ACRTC to draw (arcs with cz88gfx 1.7 or later: "On the real board",
+  below). In a 3D view, or partly off the list, they are stored as short
+  lines.
 - **Text** is stored with its height, direction and the end of its
   baseline.
 
 The list lives in the CADzilla's own frame memory, past the 1024x768
 picture, from word address 60000H. That leaves 1.25 MB that is never
-displayed: SHUTTLE's list takes 32 KB, COLUMBIA's 8 KB. The regen writes it
+displayed: SHUTTLE's list (a perspective view, so its arcs are lines) takes
+32 KB, COLUMBIA's 8 KB (11 KB with its arcs as lines). The regen writes it
 256 words at a time with the ACRTC's DWT command, run by the CPU (no DMA
 controller is needed).
 
@@ -113,7 +116,8 @@ then go through `DLRUN.Z88`, an 8080 loop:
   that reaches the screen goes to the ACRTC, whose area clip cuts it, as
   long as both ends are within 1024 pixels of the screen. Only a line beyond
   that is clipped in C.
-- **Drawing:** AMOVE and ALINE go straight into the ACRTC's FIFO.
+- **Drawing:** AMOVE and ALINE go into the ACRTC's FIFO through cz88gfx's
+  `CZPUTW`.
 
 A regen is needed only for these:
 - zooming in further than k steps past the regen's zoom;
@@ -136,12 +140,14 @@ A regen is needed only for these:
 ### Memory
 
 This CP/M's BDOS is at CE06H, and the CCP at C600H, so a `.COM` must end
-below C600H to load at all. DXFVIEW is about 47 KB. Above it, the heap holds
-the layer table (64 layers), the block table (96 blocks) and a pool of about
-1 KB for their names. Below the BDOS is 2.25 KB of stack: SHUTTLE uses under
+below C600H to load at all. DXFVIEW is about 48 KB. Above it, the heap holds
+the layer table (48 layers), the block table (64 blocks) and a pool of
+768 bytes for their names. Below the BDOS is 2.25 KB of stack: SHUTTLE uses under
 2 KB of it. (Moving to cz88gfx 1.6 made the program 1.2 KB bigger, so the
-tables went down from 96 layers and 160 blocks, and the stack from 2.5 KB;
-the sample drawings use at most 8 layers and 11 blocks.) Nothing else of the drawing is in RAM: the file is read
+tables went down from 96 layers and 160 blocks, and the stack from 2.5 KB.
+cz88gfx 1.7's arc fix added 1 KB more, and they went down again from 64
+layers and 96 blocks. The sample drawings use at most 8 layers and 11
+blocks.) Nothing else of the drawing is in RAM: the file is read
 from the disk, and the display list is in video memory. The DXF reader's
 512-byte buffer is used again for the display-list chunks during a redraw.
 
@@ -194,6 +200,85 @@ A0>DXFVIEW SHUTTLE
 To check a view without a screen, take an altairsim `snapshot` and render
 it with `tools/altairsim/scripts/cadzilla_png.py`. The display list is in
 the same snapshot, in frame memory from byte C0000H.
+
+The project's `build.sh` also runs `tools/chkio.py` on the linked program
+(see "On the real board"). `tools/setup.sh` and `tools/demodisk.py` call
+`tools/build.sh` directly, so they skip it.
+
+## On the real board
+
+DXFVIEW was first run on the real Altair (2 MHz 8080, 62K CP/M) on
+2026-12-01. TEST and COLUMBIA, with zoom to x32, pan and fit, ran after
+three fixes, none of which altairsim could show, because it models none of
+these faults. That run drew arcs as lines. The AARC build on cz88gfx 1.7
+(below) passed the same tests on board B later that day: TEST, and
+COLUMBIA at fit, x2 to x32 (x32 a regen), a pan and a fit regen, every
+arc drawn and none left running.
+
+### The regen's DWT and the BIOS
+
+The first run hung in the regen's first DWT, with status 8CH: a command
+error, and the write FIFO full. The cause is the board's stale-status race:
+an IN or OUT whose next opcode fetch has a low address byte of 70H–77H
+makes a spurious access to the ACRTC or the Bt453, and that disturbs the
+ACRTC's address register (AR). This CP/M's BIOS has five such instructions:
+
+| Address | Instruction | Next fetch | Role |
+|---|---|---|---|
+| E06EH | `OUT 11H` | E070H | console output |
+| E074H | `IN 12H` | E076H | console status |
+| E174H | `IN 08H` | E176H | disk |
+| FF6FH | `IN 08H` | FF71H | disk, the byte loop |
+| FF75H | `IN 0AH` | FF77H | disk, the byte loop |
+
+A regen reads the disk between DWTs, so AR is wrong when the next DWT starts.
+`dwt()` in `src/dlist.c` therefore calls `cz_abort()` first: CZABT writes
+the command control register and leaves AR at r00. It then waits for the chip to be idle, waits for FIFO
+room before every word, and waits for the end. Each wait gives up after
+about 5 s: the regen then stops and prints `DXFVIEW: the display list write
+failed, status xxH`, rather than hanging. A redraw starts with
+`cz_abort()` too.
+
+This race hits every program that uses the disk or the console between
+ACRTC commands, not just DXFVIEW. cz88gfx and czgfx don't guard against it.
+
+### The port rules in DXFVIEW's own code
+
+`src/DLRUN.Z88` used to send to the FIFO and read DRD data with inline IN
+and OUT instructions, which broke the board's A1 rule. Now all of its I/O
+goes through cz88gfx (`CZPUTW`, `CZRDW`, `CZABT`), except `dl_sr`, the
+status read. `dl_sr` has four copies 6 bytes apart. On its first call it
+picks one whose next fetch is safe, whatever the link address.
+`tools/chkio.py` checks the linked program: no other I/O in DLRUN, and
+every IN/OUT in cz88gfx's CZPORT followed by a safe fetch. (cz88gfx's `CZRSR` sits on
+a bad address in this link. It is used only by CZFILL, which DXFVIEW
+doesn't link.)
+
+### Arcs
+
+With the regen fixed, COLUMBIA's redraw hung with status 00H: the write
+FIFO was full and the command running never ended. Counting the 8 FIFO words
+back from where the redraw stopped picked out an AARC: a 264° arc of
+radius 8 whose end point was half a pixel outside its circle. The screen
+showed a small full circle where that arc should be: the chip goes round
+and round and never sees the end point.
+
+ARCTEST (`software/zcc/arctest`, `docs/design/aarc-hang-test.md`) then
+found the rule on board B: an AARC whose end point is on or inside the
+circle through the start point always ends, and only one outside it can
+hang. (A second hang, after arcs were split into pieces of at most 90°,
+was blamed at the time on a 53° piece with its end point on the circle.
+That piece ends on re-test, so the hang was most likely another arc,
+picked out wrongly by the FIFO count.) For a while DXFVIEW drew arcs as
+short lines.
+
+cz88gfx 1.7 moves an end point that is outside the circle onto or inside
+it, along its ray, before it sends the AARC. With it, DXFVIEW stores an
+arc as one `DL_ARC` record again, and the redraw sends it with `cz_rarc`,
+relative to the start point it has just moved to. That's the relative
+form, so cz88gfx needn't read the current point back, which would wait for
+everything queued before the arc. Full circles use CRCL, which has given no
+trouble.
 
 ## sccz80 traps met here
 

@@ -4,13 +4,17 @@
 ; DLRUN.Z88 -- DXFVIEW's display list redraw, the inner loop of dlist.c.
 ; Zilog mnemonics, but only instructions the 8080 has.
 ;
+; unsigned char dl_sr(void)
+;   L = the ACRTC's status register, for dlist.c's DWT (see "The board's
+;   port rules" below).
+;
 ; void dl_load(unsigned int chunk) __z88dk_fastcall
 ;   Read dl_lcnt words of chunk HL of the display list, from word dl_lofs
 ;   of it -- frame word 60000H + chunk * 256 + dl_lofs -- into rd_buf from
 ;   word dl_lofs on (dxfread.c's buffer, idle during a redraw): DRD under
 ;   program control. The ACRTC must be idle first (DRD's words would queue
 ;   behind drawing, and the abort that ends a DRD flushes the FIFOs), so it
-;   waits for that.
+;   waits for that, then aborts to empty the read FIFO.
 ;
 ; void dl_prep(void)
 ;   Set the shifts up for dl_run and dl_tx/dl_ty, from dl_sx and dl_sy.
@@ -35,6 +39,17 @@
 ;   A record's x (or y) on the screen: as a vertex's, by the same shift
 ;   (sccz80's >> on a negative int is not arithmetic, so C can't).
 ;
+; The board's port rules (cz88gfx's CZPORT.Z88; tools/chkio.py checks
+; them in the linked program). On the real board an ACRTC access goes wrong when the opcode
+; fetched right after its IN or OUT has the wrong A1 (after port 70H it
+; must be 0, after 72H 1), and any IN or OUT whose next fetch has a low
+; address byte of 70H-77H makes a spurious access to the board. So every
+; ACRTC access here goes through cz88gfx's own routines (CZPUTW, CZRDW,
+; CZWPR, CZWAIT, CZABT), which keep the A1 rule wherever the linker puts
+; them. The one exception is dl_sr's IN: it has copies, and the first call
+; picks one whose next fetch keeps both rules, so it is right at any
+; address too.
+;
 ; The shifts. An arithmetic shift right by s (0-15) is done as the 24-bit
 ; sign:H:L shifted LEFT by 8-s, keeping its top 16 bits: ADD HL,HL and an
 ; RLA a bit, against four instructions and a loop a bit to the right. For
@@ -44,7 +59,7 @@
         INCLUDE "CZ88GFX.INC"
 ;
         SECTION code_user
-        PUBLIC  _dl_load, _dl_prep, _dl_run, _dl_tx, _dl_ty
+        PUBLIC  _dl_sr, _dl_load, _dl_prep, _dl_run, _dl_tx, _dl_ty
         EXTERN  _rd_buf, _dl_ptr, _dl_end, _dl_cx2, _dl_cy, _dl_sx, _dl_sy
         EXTERN  _dl_px, _dl_py, _dl_pc, _dl_cpok, _dl_x0, _dl_y0, _dl_cx
         EXTERN  _dl_lofs, _dl_lcnt
@@ -57,16 +72,9 @@ GUARDF  EQU     10H             ;outcode flag: outside the guard band
 LDLH    EQU     6CH             ;LD L,H
 LDHC    EQU     61H             ;LD H,C
 
-; Write HL to the write FIFO, high byte first (CZPUTW, in line)
+; Write HL to the write FIFO, high byte first
 MACRO   PUTW
-        LOCAL   w
-w:      in      a,(ACRSR)
-        and     SRWFR
-        jp      z,w
-        ld      a,h
-        out     (ACRDAT),a
-        ld      a,l
-        out     (ACRDAT),a
+        call    CZPUTW
 ENDM
 
 ; HL >>= the shift that dl_prep set at pre/sh (sign into C first)
@@ -80,15 +88,58 @@ pre:    nop                     ;LD L,H / LD H,C for a shift of 8 or more
 sh:     call    lsh0
 ENDM
 
+; dl_sr: through srvec, which first points at srpick.
+_dl_sr: ld      hl,(srvec)
+        jp      (hl)
+srvec:  defw    srpick
+
+; Pick the first copy below whose IN is followed by a fetch (at copy + 2)
+; with A1 = 0 and a low byte outside 70H-77H. Copies are 6 bytes apart,
+; so every other one has A1 = 0, and no two of those (12 apart) can both
+; be in that 8-byte range: of the four, one always passes.
+srpick: ld      hl,srcopy
+        ld      b,4
+sp_try: ld      a,l
+        add     a,2
+        ld      c,a
+        and     2
+        jp      nz,sp_next      ;A1 = 1
+        ld      a,c
+        and     0F8H
+        cp      70H
+        jp      z,sp_next       ;70H-77H
+        ld      (srvec),hl
+        jp      (hl)
+sp_next:
+        ld      de,6
+        add     hl,de
+        dec     b
+        jp      nz,sp_try
+        ld      hl,srcopy       ;(never: one of the four passes)
+        ld      (srvec),hl
+        jp      (hl)
+srcopy: in      a,(ACRSR)
+        ld      l,a
+        ld      h,0
+        ret
+        in      a,(ACRSR)
+        ld      l,a
+        ld      h,0
+        ret
+        in      a,(ACRSR)
+        ld      l,a
+        ld      h,0
+        ret
+        in      a,(ACRSR)
+        ld      l,a
+        ld      h,0
+        ret
+
 _dl_load:
         push    hl
         call    CZWAIT
-dl_lrf: in      a,(ACRSR)       ;the read FIFO must be empty
-        and     SRRFR
-        jp      z,dl_lst
-        in      a,(ACRDAT)
-        jp      dl_lrf
-dl_lst: pop     hl              ;HL = chunk
+        call    CZABT           ;the read FIFO must be empty
+        pop     hl              ;HL = chunk
         push    hl
         ld      a,h             ;Pr0C: base screen, address bits 19-12
         add     a,a             ;= 60H + chunk / 16
@@ -136,7 +187,7 @@ dl_lst: pop     hl              ;HL = chunk
         call    CZPUTW
         ld      hl,0            ;AY: one row
         call    CZPUTW
-        ld      hl,(_dl_lofs)   ;to rd_buf + 2 * dl_lofs
+        ld      hl,(_dl_lofs)   ;DE = rd_buf + 2 * dl_lofs
         add     hl,hl
         ld      de,_rd_buf
         add     hl,de
@@ -144,18 +195,13 @@ dl_lst: pop     hl              ;HL = chunk
         ld      hl,(_dl_lcnt)
         ld      b,h
         ld      c,l
+dl_lw:  call    CZRDW           ;HL = the next word
         ex      de,hl
-dl_lw:  in      a,(ACRSR)       ;a word ready: its high byte, then its low
-        and     SRRFR
-        jp      z,dl_lw
-        in      a,(ACRDAT)
+        ld      (hl),e
         inc     hl
-        ld      (hl),a
-        dec     hl
-        in      a,(ACRDAT)
-        ld      (hl),a
+        ld      (hl),d
         inc     hl
-        inc     hl
+        ex      de,hl
         dec     bc
         ld      a,b
         or      c

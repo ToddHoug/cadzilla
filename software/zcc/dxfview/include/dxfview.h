@@ -41,8 +41,8 @@ extern unsigned char rd_buf[];  /* its 512-byte buffer (a redraw's, too) */
 /* ---- dxfscan.c ---- */
 
 /* 96 and 160 before cz88gfx 1.6, which is 1.2 KB bigger and took that heap */
-#define LAYMAX  64
-#define BLKMAX  96
+#define LAYMAX  48
+#define BLKMAX  64
 #define LF_FROZEN 1             /* LAYER group 70, bit 0 */
 
 struct layer {
@@ -114,6 +114,8 @@ void r_text(XF *t, float x, float y, float z, float h, float rot, char *s);
 
 extern unsigned int dl_nchunks; /* the list's size, in chunks */
 extern unsigned char dl_clipped; /* the regen left something out */
+extern unsigned char dl_err;    /* the regen's write to the board failed, */
+extern unsigned char dl_errsr;  /*   leaving this status register */
 
 void dl_reset(void);            /* start a list */
 void dl_finish(void);           /* end it */

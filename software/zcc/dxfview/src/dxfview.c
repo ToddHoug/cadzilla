@@ -224,6 +224,17 @@ static void regen(void)
     prs("Regenerating");
     walk_all();
     prs("\n");
+    if (dl_err) {                       /* (dlist.c's dwt) */
+        char h[4];
+
+        h[0] = "0123456789ABCDEF"[dl_errsr >> 4];
+        h[1] = "0123456789ABCDEF"[dl_errsr & 15];
+        h[2] = 'H';
+        h[3] = 0;
+        prs("DXFVIEW: the display list write failed, status ");
+        prs(h);
+        prs("\n");
+    }
     dlok = !aborted;
     dlmode = mode;
     dlk = k;
@@ -304,6 +315,7 @@ int main(void)
                 aborted = 1;            /* (can't happen) */
         }
         if (!aborted) {
+            cz_abort();             /* AR = r00 after the BIOS (dlist.c's dwt) */
             cz_cls(0);
             dl_show(vx, vy, sh);
             if (cz_wait() & CZ_SR_CER)
@@ -356,6 +368,7 @@ int main(void)
         prs("\n");
     }
     dxf_close();
+    cz_abort();
     cz_cls(0);
     return 0;
 }

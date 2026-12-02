@@ -88,6 +88,7 @@ static int lvx, lvy;            /*   the last vertex, */
 static unsigned char fresh;     /*   and a new chunk since it */
 static unsigned char sh;        /* the redraw's shift */
 
+extern unsigned char dl_sr(void);   /* the status register */
 extern void dl_load(unsigned int chunk) __z88dk_fastcall;
 extern void dl_prep(void);
 extern int dl_run(void);
@@ -96,17 +97,71 @@ extern int dl_ty(int y) __z88dk_fastcall;
 
 /* ---- writing (a regen) ---- */
 
+unsigned char dl_err, dl_errsr;  /* a DWT failed; the status it left */
+static unsigned char sr;        /* the status last read */
+
+/* Wait until all of mask m is set in the status register, giving up after
+ * about 5 s (65536 polls at 2 MHz): 0 = it never was. */
+static unsigned char until(unsigned char m)
+{
+    unsigned int i = 0;
+
+    do {
+        sr = dl_sr();
+        if ((sr & m) == m)
+            return 1;
+    } while (--i);
+    return 0;
+}
+
 /* Write n words at w to word ofs of chunk dl_nchunks: DWT under program
- * control, at RWP = base screen, word 60000H + chunk * 256 + ofs. */
+ * control, at RWP = base screen, word 60000H + chunk * 256 + ofs.
+ *
+ * On the real board, a regen reads the disk between DWTs, and the BIOS's
+ * disk and console-status loops each have an IN whose next fetch is at
+ * xx70H-77H (FF6FH, FF75H, E074H, E174H in the 62K BIOS): the board's
+ * stale-status race turns each into a spurious ACRTC or Bt453 access, which
+ * can leave the ACRTC's AR off r00. CZPUTW's words then go into a register
+ * instead of the FIFO: DWTs that end without writing, or a command error
+ * with the CPU waiting in CZPUTW for good (2026-12-01). So each DWT starts
+ * with an abort (CZABT leaves AR = r00 and clears anything stray), waits
+ * for the chip to be idle, checks for room before each word, and waits for
+ * the DWT to end, all with a time limit. altairsim models none of this. A
+ * failure stops the regen (dl_err) instead of hanging. */
 static void dwt(unsigned int ofs, unsigned int *w, unsigned int n)
 {
-    cz_wpr(0x0C, 0x4000 | (0x60 + (dl_nchunks >> 4)));
-    cz_wpr(0x0D, (((dl_nchunks & 0x0F) << 8) | ofs) << 4);
-    cz_putw(0x2800);                /* DWT AX, AY */
-    cz_putw(n - 1);
-    cz_putw(0);
-    while (n--)
+    unsigned int c[7];
+    unsigned char i;
+
+    if (dl_err)
+        return;
+    cz_abort();                     /* AR = r00, and nothing stray queued */
+    c[0] = 0x080C;                  /* WPR RWP: base screen, bits 19-12 */
+    c[1] = 0x4000 | (0x60 + (dl_nchunks >> 4));
+    c[2] = 0x080D;                  /* WPR RWP: bits 11-0, shifted left 4 */
+    c[3] = (((dl_nchunks & 0x0F) << 8) | ofs) << 4;
+    c[4] = 0x2800;                  /* DWT AX, AY */
+    c[5] = n - 1;
+    c[6] = 0;
+    if (!until(CZ_SR_WFE | CZ_SR_CED))
+        goto fail;
+    for (i = 0; i < 7; i++) {
+        if (!until(CZ_SR_WFR))
+            goto fail;
+        cz_putw(c[i]);
+    }
+    while (n--) {
+        if (!until(CZ_SR_WFR))
+            goto fail;
         cz_putw(*w++);
+    }
+    if (until(CZ_SR_WFE | CZ_SR_CED) && !(sr & CZ_SR_CER))
+        return;
+fail:
+    dl_err = 1;
+    dl_errsr = sr;
+    cz_abort();
+    aborted = 1;                    /* the regen stops */
 }
 
 static void flush(void)
@@ -184,6 +239,7 @@ static void rec(unsigned char op, unsigned char arg, unsigned int n)
 void dl_reset(void)
 {
     nw = 0;
+    dl_err = 0;
     dl_nchunks = 0;
     dl_clipped = 0;
     dl_col = -1;
@@ -391,8 +447,12 @@ static unsigned char record(void)
             return 1;
         if (x1 == x2 && y1 == y2)
             return 1;               /* less than a pixel */
-        cz_move(x1, y1);            /* (as DL_CIRCLE: the ACRTC draws it) */
-        cz_arc(x, y, x2, y2, arg);
+        /* (as DL_CIRCLE: the ACRTC draws it.) Relative to the CP just set,
+         * so cz88gfx needn't read it back: an end point outside the circle
+         * can hang the real chip, and cz88gfx 1.7 moves one onto it
+         * (README, "Arcs"); it refuses one on the centre, drawing nothing */
+        cz_move(x1, y1);
+        cz_rarc(x - x1, y - y1, x2 - x1, y2 - y1, arg);
         return 1;
     case DL_TEXT:
         x = dl_tx(p[2]);
