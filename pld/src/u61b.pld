@@ -37,7 +37,8 @@ Device   G16V8MA ;
  *
  * Polarity: pins declared with '!' are active-low; write their equations
  * in active-true terms (e.g. X = ... asserts the pin LOW).
- * Pin/net assignments taken from the KiCad schematic, 11/13/26.
+ * Pin/net assignments taken from the KiCad schematic, 11/13/26, and
+ * checked against the revision B schematic of 11/30/26.
  *************************************************************************/
 
 /* ---- Inputs ---- */

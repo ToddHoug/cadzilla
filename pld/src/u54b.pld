@@ -31,7 +31,8 @@ Device   G16V8AS ;
  *
  * Speed grade: GAL16V8-15 (15 ns) or faster.
  *
- * Pin/net assignments taken from the KiCad schematic, 11/13/26.
+ * Pin/net assignments taken from the KiCad schematic, 11/13/26, and
+ * checked against the revision B schematic of 11/30/26.
  *************************************************************************/
 
 /* ---- Inputs ---- */

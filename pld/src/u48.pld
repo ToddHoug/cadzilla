@@ -26,8 +26,8 @@ Device   G16V8MS ;
  * pin 2 for combinatorial use.
  *
  * Speed grade: GAL16V8-7 (7.5 ns) required. PCLK is a combinatorial
- * copy of the 65 MHz dot clock, and the registered outputs must settle
- * well within one PCLK.
+ * copy of the dot clock (64 MHz at 1024x768), and the registered
+ * outputs must settle well within one PCLK.
  *
  * PCLK (12) is a combinatorial, non-inverted copy of CXCLK taken from
  * pin 2, not a registered output. Routing it through the GAL gives it
@@ -55,17 +55,16 @@ Device   G16V8MS ;
  * the 74F676 serial-in zeros, shown before the falling PCLK edge that
  * loads the word, and the rightmost pixel was blanked.
  *
- * Race on revision 1 boards: the Bt453 latches BLANK on the same rising
+ * Race on revision A boards: the Bt453 latches BLANK on the same rising
  * PCLK edge that changes it. That works only because PCLK, loaded by the
  * nine 74F676s and the Bt453, reaches the Bt453 later than the lightly
  * loaded BLANK does (measured on board B; good at 640x480 and 1024x768).
  * The margin is that skew less the Bt453 setup time, and is not designed
  * in. Inverting PCLK here would move the race to PLOAD at the 74F676s.
  *
- * Revision 2 boards: the Bt453 CLOCK will come from the oscillator
- * through a single inverter, not from PCLK. The Bt453 then latches on the
- * edge that shifts the 74F676s, so BLANK gets half a PCLK of setup and
- * hold and the pixels a full PCLK. These equations stay as they are.
+ * Revision B boards use u48b.pld: there the Bt453 CLOCK is U60's
+ * DACPCLK, an inverted CXCLK, so the Bt453 latches on the edge that
+ * shifts the 74F676s, and pin 3 is MODE register bit 5.
  *   AMODE = 0 (single):      2CLK = PCLK/8, memory cycle = 16 PCLK,
  *                            count = TWOCLK:PCLK4:PCLK2 (0..7 per half).
  *   AMODE = 1 (interleaved): 2CLK = PCLK/4, memory cycle = 8 PCLK,
@@ -78,7 +77,7 @@ Device   G16V8MS ;
  *
  * FETCH capture: ~AS is a pulse in the address half, so FETCH is set at
  * any clock edge that sees it. ~AS must be low for one PCLK + 5 ns
- * (20 ns at 65 MHz, 30 ns at 40 MHz, 45 ns at 25.175 MHz interleaved).
+ * (21 ns at 64 MHz, 30 ns at 40 MHz, 45 ns at 25.175 MHz interleaved).
  * The datasheet minimum is 30 ns; the manual's figures show ~AS low for
  * about the first 2CLK-low phase, so check it on hardware at 25.175 MHz.
  * FETCH is cleared in the data half if ~DRAW or ~HSYNC is low (both have

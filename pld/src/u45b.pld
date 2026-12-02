@@ -35,7 +35,7 @@ Device   G16V8MA ;
  *       Bt453 section). DONE no longer sets on the Bt453 ports.
  *
  * Complex mode (G16V8MA): RDY and ~SIXTN are open-collector S-100 bus
- * lines, so those outputs are only driven while asserted, using .OE
+ * lines (RDY through jumper J1, to pRDY or XRDY), so those outputs are only driven while asserted, using .OE
  * product terms, and DONE and CRT_CS need their pins' feedback. Each output enable is a single product term.
  * Pins 1 and 11 are ordinary inputs; pins 12 and 19 have no feedback.
  *
@@ -53,7 +53,8 @@ Device   G16V8MA ;
  *
  * Polarity: pins declared with '!' are active-low; write their equations
  * in active-true terms (e.g. X = ... asserts the pin LOW).
- * Pin/net assignments taken from the KiCad schematic, 11/13/26.
+ * Pin/net assignments taken from the KiCad schematic, 11/13/26, and
+ * checked against the revision B schematic of 11/30/26.
  *************************************************************************/
 
 /* ---- Inputs ---- */
@@ -72,7 +73,7 @@ PIN 11 = IODEC     ; /* latched board I/O decode from U60 pin 15                
 PIN 12 = !SIXTN    ; /* net ~{SIXTN} - S-100 ~SIXTN (P1 pin 60)                 */
 PIN 13 = !CRT_CS   ; /* net ~{CRT_CS} - ACRTC ~CS (U1 pin 4)                    */
 PIN 14 = CRT_RW    ; /* net CRT_R/~{W} - ACRTC R/~W (U1 pin 3); 1 = read        */
-PIN 15 = RDY       ; /* S-100 RDY (P1 pin 72)                                   */
+PIN 15 = RDY       ; /* J1 pin 2: jumper to pRDY (P1 pin 72) or XRDY (P1 pin 3) */
 PIN 16 = DONE      ; /* internal state, no net: the ACRTC has answered          */
 PIN 17 = !DAC_WR   ; /* net ~{DAC_WR} - Bt453 ~WR (U47 pin 28)                  */
 PIN 18 = !DAC_RD   ; /* net ~{DAC_RD} - Bt453 ~RD (U47 pin 27)                  */
