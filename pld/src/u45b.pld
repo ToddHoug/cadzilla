@@ -1,0 +1,214 @@
+Name     U45B ;
+PartNo   00 ;
+Date     11/23/26 ;
+Revision 03 ;
+Designer Todd Houg ;
+Company  CADzilla ;
+Assembly CADzilla S-100 ACRTC board, rev B ;
+Location U45 ;
+Device   G16V8MA ;
+
+/* SPDX-License-Identifier: CERN-OHL-P-2.0 */
+/* Copyright (C) 2026 Todd Houg */
+
+/*************************************************************************
+ * U45 - GAL16V8, sheet "S100 Interface" (revision B boards)
+ *
+ * Strobes for the ACRTC (U1 HD63484) and Bt453 RAMDAC (U47) register
+ * ports, plus the RDY wait-state and ~SIXTN 16-bit acknowledge bus
+ * responses.
+ *
+ * IODEC comes from U60: the board's address in an I/O cycle, latched for
+ * the whole bus cycle. It does not move when the address and status
+ * change at the end of the cycle. It stays set into T1 and T2 of the next
+ * bus cycle, usually an opcode fetch, with that cycle's address under
+ * it, until U60's latch reopens. So every output that decodes the live
+ * address SA2-SA0 under IODEC must also be cut off by something else in
+ * that window: the live strobes (CRT_CS, DAC_RD, DAC_WR), the live status
+ * (DAC_CS) or DONE (RDY, DAC_CS).
+ *
+ * Revision history:
+ *   01  first rev B version.
+ *   02  DONE sets on any non-ACRTC port and when the status shows no I/O,
+ *       so RDY is not pulled after IODEC outlives its cycle.
+ *   03  the Bt453 is selected only inside a real Bt453 access (see the
+ *       Bt453 section). DONE no longer sets on the Bt453 ports.
+ *
+ * Complex mode (G16V8MA): RDY and ~SIXTN are open-collector S-100 bus
+ * lines, so those outputs are only driven while asserted, using .OE
+ * product terms, and DONE and CRT_CS need their pins' feedback. Each output enable is a single product term.
+ * Pins 1 and 11 are ordinary inputs; pins 12 and 19 have no feedback.
+ *
+ * Pin 16 is an internal state bit with no net (DONE). It is the only
+ * spare state: every other pin with feedback drives a net, and pins 12
+ * and 19 have none. The ACRTC's RS comes from U46 (B_SA1).
+ *
+ * Compile with no minimization (cupl -m0): the last product term of
+ * DONE is logically redundant and only covers the hazard as CS ends, so
+ * a minimizer would remove it.
+ *
+ * Speed grade: GAL16V8-15 (15 ns) or faster.
+ *
+ * ~DTACK (pin 9) is pulled up by R1 (10K).
+ *
+ * Polarity: pins declared with '!' are active-low; write their equations
+ * in active-true terms (e.g. X = ... asserts the pin LOW).
+ * Pin/net assignments taken from the KiCad schematic, 11/13/26.
+ *************************************************************************/
+
+/* ---- Inputs ---- */
+PIN 1  = SA2       ; /* S-100 A2 (P1 pin 81)                                    */
+PIN 2  = SA1       ; /* S-100 A1 (P1 pin 80)                                    */
+PIN 3  = SA0       ; /* S-100 A0 (P1 pin 79)                                    */
+PIN 4  = !pWR      ; /* net p~{WR} - S-100 p~WR (P1 pin 77)                     */
+PIN 5  = pDBIN     ; /* S-100 pDBIN (P1 pin 78)                                 */
+PIN 6  = sOUT      ; /* S-100 sOUT (P1 pin 45)                                  */
+PIN 7  = sINP      ; /* S-100 sINP (P1 pin 46)                                  */
+PIN 8  = !SXTRQ    ; /* net ~{SXTRQ} - S-100 ~SXTRQ (P1 pin 58)                 */
+PIN 9  = !DTACK    ; /* net ~{DTACK} - ACRTC ~DTACK (U1 pin 10), R1 pull-up     */
+PIN 11 = IODEC     ; /* latched board I/O decode from U60 pin 15                */
+
+/* ---- Outputs ---- */
+PIN 12 = !SIXTN    ; /* net ~{SIXTN} - S-100 ~SIXTN (P1 pin 60)                 */
+PIN 13 = !CRT_CS   ; /* net ~{CRT_CS} - ACRTC ~CS (U1 pin 4)                    */
+PIN 14 = CRT_RW    ; /* net CRT_R/~{W} - ACRTC R/~W (U1 pin 3); 1 = read        */
+PIN 15 = RDY       ; /* S-100 RDY (P1 pin 72)                                   */
+PIN 16 = DONE      ; /* internal state, no net: the ACRTC has answered          */
+PIN 17 = !DAC_WR   ; /* net ~{DAC_WR} - Bt453 ~WR (U47 pin 28)                  */
+PIN 18 = !DAC_RD   ; /* net ~{DAC_RD} - Bt453 ~RD (U47 pin 27)                  */
+PIN 19 = !DAC_CS   ; /* net ~{DAC_CS} - Bt453 ~CS (U47 pin 26)                  */
+/* PIN 10 = GND, PIN 20 = +5V */
+
+/* ---- Equations ---- */
+
+ACR     = !SA2 & !SA0 ;                    /* ACRTC: +0 (RS=0), +2 (RS=1) */
+
+/* ACRTC. CS is only active inside pDBIN or p~WR. R/W follows the status
+ * and RS (from U46) the address, and both are stable well before the
+ * strobe starts and for the bus hold time after it ends: 50 ns after
+ * pDBIN, 0.2 of a clock cycle after p~WR (IEEE 696 Table 8). CS ends one
+ * GAL delay after the strobe, inside that hold, and so does the write
+ * data, which the ACRTC latches on CS's trailing edge. */
+CRT_CS    = IODEC & ACR & sINP & pDBIN
+          # IODEC & ACR & sOUT & pWR ;
+CRT_RW    = !sOUT ;
+CRT_CS.OE = 'b'1 ;
+CRT_RW.OE = 'b'1 ;
+
+/* RDY is open collector: pulled low (wait) from the moment IODEC rises,
+ * before the strobes, until the ACRTC answers with ~DTACK inside CS, and
+ * not driven at any other time. It is never driven high. An 8080 only
+ * asserts p~WR in its wait states, so the wait must be asked for before
+ * the strobe.
+ *
+ * DONE remembers the answer once CS has ended and ~DTACK has gone back
+ * high, so that RDY is not pulled low again while IODEC is still held
+ * after the strobe. (The RDY pin's own feedback cannot hold it: while the
+ * pin is not driven it reads the bus.) ~DTACK releases RDY at once; DONE
+ * sets one GAL delay later, long before ~DTACK goes away. DONE clears
+ * between accesses when IODEC falls, and also when a new CS starts
+ * without ~DTACK. Its last term covers the hazard as CS ends.
+ *
+ * Revision 02: IODEC is latched, but ACR is the live address, so IODEC
+ * also stays set into the next bus cycle with a new address under it.
+ * DONE now also sets, so that RDY is not pulled:
+ *   - on a port that isn't the ACRTC's (+1, +3, +4..+7). Without this,
+ *     an access there followed by a fetch at +0 or +2 (A2 = A0 = 0) pulled
+ *     RDY low until U60's latch reopened in T2 of that fetch.
+ *   - when IODEC is set but the live status shows no I/O. If the status
+ *     reached U60 after its latch closed, the stale sINP/sOUT of the cycle
+ *     before was latched into IODEC for a fetch at +0 or +2: RDY was then
+ *     held low with no strobe, so no ~DTACK came, and the CPU waited for
+ *     ever. Now RDY lets go one GAL delay after the status changes.
+ * In a real access IODEC can't rise before the status this GAL sees,
+ * because IODEC comes from it through U61 and U60. The hold terms no
+ * longer need ACR, so DONE set on another port holds while IODEC does.
+ *
+ * Revision 03: DONE also blocks the Bt453 (see below), so it must stay
+ * clear through a Bt453 access and its CS hold. It now sets at once only
+ * on +1 and +3 (MODE, unused). After a Bt453 access it sets when the
+ * status changes, by the third term. The cost: a Bt453 access followed
+ * by a fetch at +0 or +2 pulls RDY low from the address change until one
+ * GAL delay after the status changes, as the stale-status case above
+ * already does. On the Altair 8800c that is about 20 ns (the address
+ * leads the status by that much, scope 11/23/26) plus two GAL delays,
+ * early in T1, while the CPU samples READY only in T2. DONE is the only
+ * spare state bit, so it can't both stay clear for the Bt453's CS hold
+ * and set as soon as the address leaves the Bt453. */
+DONE      = CRT_CS & DTACK
+          # IODEC & !SA2 & SA0
+          # IODEC & !sINP & !sOUT
+          # DONE & IODEC & !CRT_CS
+          # DONE & IODEC & DTACK ;
+DONE.OE   = 'b'1 ;
+RDY       = 'b'0 ;
+RDY.OE    = IODEC & ACR & !DTACK & !DONE ;
+
+/* SIXTN: 16-bit transfers only to the ACRTC data register at +2.
+ * Open collector: only driven while asserted. */
+SIXTN     = 'b'1 ;
+SIXTN.OE  = IODEC & ACR & SA1 & SXTRQ ;
+
+/* Bt453 (C1 C0 = SA1 SA0 at +4..+7). While its CS* is low the Bt453
+ * forces the video to the black level, so a CS that isn't part of a
+ * real access shows as a dark bar. It needs CS*, C0 and C1 valid 35 ns
+ * before RD* or WR* falls and 35 ns after it rises.
+ *
+ * Revision 02 had DAC_CS = IODEC & SA2. IODEC stays set into the next
+ * bus cycle, so after any board I/O, an opcode fetch with A2 = 1 selected
+ * the Bt453 until U60's latch reopened: dark bars at half of all
+ * addresses. (Rev A's U45 rev 03 decodes IODEC & (sINP # sOUT) & SA2
+ * with an unlatched IODEC. It was scoped on board B on 11/23/26: ~20 ns
+ * ~DAC_CS pulses at the end of an ACRTC status read whose next fetch was
+ * at xx74H, the time the new address leads the stale status.)
+ *
+ * Revision 03: CS needs IODEC, A2, the live I/O status and DONE clear.
+ *   - After an ACRTC access, DONE has been set by ~DTACK inside CS, and
+ *     after a MODE (+1) or +3 access since IODEC rose. Either way it is
+ *     set before the address moves on, and holds while IODEC does, so
+ *     the fetch that follows can't select the Bt453, whatever its A2 and
+ *     however long the old status lasts.
+ *   - Once the live status shows the fetch (no sINP or sOUT), CS is off
+ *     by the status term alone, and DONE sets for the rest of IODEC.
+ *   - In a Bt453 access DONE stays clear (no ~DTACK, A2 = 1, status
+ *     valid), so CS is the same as before for the access itself.
+ * RD and WR also need DONE clear, so they can only come inside CS. They
+ * need the live strobe and status too, which a fetch never has together.
+ *
+ * Setup (CS* falling to RD* or WR* falling): unchanged from revision 02.
+ * The new terms are settled before IODEC rises (the status comes through
+ * U61 and U60 to make IODEC, DONE is clear while IODEC is), so CS falls
+ * one GAL delay after IODEC. IODEC rises 7.5 ns after U60's latch opens
+ * on Phi1 of T2 (p~STVAL on the 8080 card); pDBIN follows the 8080's
+ * DBIN, after Phi2 of T2; p~WR comes in T3 or a wait state. RD and CS
+ * pass through this same GAL, so the setup is at least the Phi1 width
+ * (60 ns) less 7.5 ns: >= 52 ns for a read, a T state more for a write,
+ * against 35 ns.
+ *
+ * Hold (RD* or WR* rising to CS* rising): CS ends one GAL delay after the
+ * first of A2 or the status changing, and RD/WR one GAL delay after the
+ * strobe ends. So the hold is the bus's address/status hold after the
+ * strobe (IEEE 696 Table 8, as for CRT_CS above: 50 ns after pDBIN, 0.2
+ * of a clock cycle after p~WR) less the skew between two outputs of
+ * this GAL (at most 15 ns for a -15): >= 35 ns for a read, >= 85 ns for
+ * a write at 2 MHz. That is the same hold C0 and C1 already rely on,
+ * since they come straight from SA0 and SA1. On an 8080, DBIN ends in
+ * T3 and the address moves at Phi2 of the next T1, hundreds of ns later.
+ *
+ * Tail: if the next fetch also has A2 = 1, CS lasts until the status
+ * changes (about 20 ns on the 8800c), adding that much black after a
+ * real Bt453 access. Nothing on this GAL can tell the next fetch's
+ * address from the Bt453 port once A2 matches.
+ *
+ * Not covered: a CPU card whose status reaches U60 after p~STVAL falls
+ * (outside IEEE 696; see DONE above). U60 can then latch IODEC for a
+ * fetch at xx74H-xx77H under the stale I/O status of the cycle before,
+ * and CS pulses until the live status changes, as rev A's does. Revision
+ * 02 held it for the whole fetch. */
+DAC_CS    = IODEC & SA2 & sINP & !DONE
+          # IODEC & SA2 & sOUT & !DONE ;
+DAC_RD    = IODEC & SA2 & sINP & pDBIN & !DONE ;
+DAC_WR    = IODEC & SA2 & sOUT & pWR & !DONE ;
+DAC_CS.OE = 'b'1 ;
+DAC_RD.OE = 'b'1 ;
+DAC_WR.OE = 'b'1 ;
