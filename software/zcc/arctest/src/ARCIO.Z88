@@ -1,0 +1,115 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; ARCIO.Z88 -- ARCTEST's status read and its timed wait for an AARC.
+; Zilog mnemonics, but only instructions the 8080 has.
+;
+; unsigned char aw_sr(void)
+;   L = the ACRTC's status register.
+;
+; unsigned int aw_wait(unsigned int n) __z88dk_fastcall
+;   Poll the status register until WFE and CED are both set (the write
+;   FIFO is empty and the last command has ended), at most n times. Returns
+;   L = the last status read, H = 0 if the command ended, 1 on a timeout.
+;   One pass of the loop is 123 cycles on the 8080, 61.5 us at 2 MHz, so
+;   n = 820 is about 50 ms.
+;
+; The board's port rules (as dxfview's DLRUN.Z88; tools/chkio.py checks the
+; linked program). On the real board an ACRTC access goes wrong when the
+; opcode fetched right after its IN or OUT has the wrong A1 (after port 70H
+; it must be 0, after 72H 1), and any IN or OUT whose next fetch has a low
+; address byte of 70H-77H makes a spurious access to the board. Every other
+; ACRTC access in ARCTEST goes through cz88gfx (CZPORT). The status read
+; here has four copies, and the first call picks one whose next fetch keeps
+; both rules, so it is right wherever the linker puts it.
+;
+        INCLUDE "CZ88GFX.INC"
+;
+        SECTION code_user
+        PUBLIC  _aw_sr, _aw_wait
+
+_aw_sr: ld      hl,(srvec)
+        jp      (hl)
+srvec:  defw    srpick
+
+_aw_wait:
+        ld      b,h             ;BC = n
+        ld      c,l
+aw_lp:  call    _aw_sr          ;17 + 16 + 5 + 10 + 5 + 7 + 10
+        ld      e,a             ;5
+        and     SRWFE+SRCED     ;7
+        cp      SRWFE+SRCED     ;7
+        jp      z,aw_ok         ;10
+        dec     bc              ;5
+        ld      a,b             ;5
+        or      c               ;4
+        jp      nz,aw_lp        ;10
+        ld      l,e
+        ld      h,1
+        ret
+aw_ok:  ld      l,e
+        ld      h,0
+        ret
+
+; Pick the first copy below whose IN is followed by a fetch (at copy + 2)
+; with A1 = 0 and a low byte outside 70H-77H. Copies are 6 bytes apart,
+; so every other one has A1 = 0, and no two of those (12 apart) can both
+; be in that 8-byte range: of the four, one always passes. Keeps BC and
+; DE (aw_wait's count is in BC).
+srpick: push    bc
+        push    de
+        ld      hl,srcopy
+        ld      b,4
+sp_try: ld      a,l
+        add     a,2
+        ld      c,a
+        and     2
+        jp      nz,sp_next      ;A1 = 1
+        ld      a,c
+        and     0F8H
+        cp      70H
+        jp      z,sp_next       ;70H-77H
+sp_use: ld      (srvec),hl
+        pop     de
+        pop     bc
+        jp      (hl)
+sp_next:
+        ld      de,6
+        add     hl,de
+        dec     b
+        jp      nz,sp_try
+        ld      hl,srcopy       ;(never: one of the four passes)
+        jp      sp_use
+srcopy: in      a,(ACRSR)
+        ld      l,a
+        ld      h,0
+        ret
+        in      a,(ACRSR)
+        ld      l,a
+        ld      h,0
+        ret
+        in      a,(ACRSR)
+        ld      l,a
+        ld      h,0
+        ret
+        in      a,(ACRSR)
+        ld      l,a
+        ld      h,0
+        ret
+
+; The library pad: cz88gfx's other modules (code_user) follow this one, and
+; it moves them so that none of their board OUTs (CZPAL's Bt453 writes,
+; CZMODE's MODE write) has its next fetch at a low byte of 70H-77H. Without
+; it, as the program stands, CZPALD's OUT 74H was at 386FH, its next fetch
+; at 3871H. tools/chkio.py checks every link; if it fails, change this.
+        DEFS    8
+
+; The link pad. cz88gfx's CZPORT (code_home) follows the C library's
+; helpers here, and at 0750H (as first linked) one of its OUTs had its
+; next fetch at 0777H, in the board's 70H-77H range. These 64 bytes, in a
+; section the CP/M startup places just before code_home and that nothing
+; else uses, move CZPORT to 0790H, its accesses' next fetches then all
+; at low bytes 90H-0F0H. tools/chkio.py checks every link; if a change
+; moves CZPORT back into the range, change this pad.
+        SECTION code_far
+        DEFS    64

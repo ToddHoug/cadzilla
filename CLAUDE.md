@@ -36,7 +36,8 @@ board and can be assembled/run on real S100/Altair bus hardware or altairsim emu
     rockfall (a vector space rock shooter for the 8080: XOR-drawn RPLG
     shapes, HUD on the overlay, its own FIFO-load ACRTC sender), czflick
     (the display-flicker test matrix: drawing x host bus activity)
-  - `zcc/`: chello, cgfxdemo, cgsxdemo, dxfview
+  - `zcc/`: chello, cgfxdemo, cgsxdemo, dxfview, arctest (the real-board
+    AARC hang test: which arcs never end; `docs/design/aarc-hang-test.md`)
   - `x86/`: hello86, demo86, cz86gfx (8086 CP/M-86 programs for the board's
     16-bit side, run on pascal100, and the cz86gfx library; see "Software
     toolchains"), and the ports of the z88dk programs, named with a 86
