@@ -46,3 +46,9 @@ pld/src/*.[sS][oO]
 pld/src/*.[wW][oO]
 pld/src/*.[dD][oO][cC]
 pld/src/*.[jJ][eE][dD]
+
+# Python bytecode caches (the tools/*/scripts imports)
+__pycache__/
+
+# the serial MCP server's trace log of real-board console traffic (local only)
+.serial_mcp/
