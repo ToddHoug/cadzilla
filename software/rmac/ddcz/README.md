@@ -84,7 +84,10 @@ before then is still 56K, so re-sync it.
 DR Graph is the tightest fit. The 62K system gives it room for a driver of
 roughly 12 KB, and its larger overlays (`GRAPHC.OVL`) failed with a 12.4 KB
 build of this driver. Check DR Graph again after any change that grows the
-driver.
+driver. Last checked on 2026-12-02 in altairsim with the czgfx 1.7 build
+(2C39H): RECALL and EDIT of `SAMPLE1`, its chart displayed, and MULTIPLE
+graphs (format 1) showing `SAMPLE1`'s bars beside `SAMPLE2`'s pie, all
+drawn, with no errors.
 
 **DR Draw doesn't run yet.** It was tried on 2026-10-09 on a CP/M 3 for this
 machine (`cpm3-fdcplus-8mb`, a non-banked CP/M 3 for the FDC+ 8MB drives,
