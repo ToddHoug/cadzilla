@@ -146,6 +146,7 @@ START:  RET                     ;nothing below is ever executed
         LXI     H,CZWREG
         LXI     H,CZPUTW
         LXI     H,CZRSR
+        CALL    CZAR0
         LXI     H,CZXY
         LXI     H,CZSEND
         LXI     H,CZRTAB

@@ -93,6 +93,30 @@ sources, or to release when the two version numbers disagree.
 | 1.5 | every IN and OUT to the ACRTC is independent of where the linker puts the library. On the real board the opcode fetched right after an ACRTC access must have A1 = 0 after port 70H and A1 = 1 after port 72H (suspected cause of the AUTODEMO hangs on board A, which followed the address of that fetch; see *The ACRTC port accesses*). Those accesses now live in one new module, `CZPORT` (`CZWREG`, `CZPUTW`, `CZWAIT` and `CZRDW`, moved out of `CZCORE` and `CZMODE`, and new public `CZRSR`, the status read `CZFILL`'s PAINT poll used to do itself), in a section aligned to 4 with the accesses padded to the right address. `tools/build.sh` fails if any access could be followed by a fetch with the wrong A1, at any link base. No other change: pictures are identical to 1.4's, and the C bindings are unchanged |
 | 1.6 | display timing as measured on the real HD63484 (`docs/design/video-timing-test.md`), ported from czgfx 1.5: every mode's front porch is now at least 5 memory cycles (the chip stretched the old 1-2 cycle porches, so every line was too long), and HDW is the visible fetches - 2 (the chip makes HDW+2 fetches, so the old value showed one extra word, the next line's first). 1024x768 assumes a 64 MHz oscillator. `CZM640` now uses interleaved access, for drawing speed: MODE `07H` (AMODE=1) and OMR ACM=10, and `CZINIT` sets OMR's ACM from the descriptor's MODE AMODE bit; it needs the 25.175 MHz oscillator. New equate `MDAMOD`. The C bindings are unchanged. altairsim still models the manual's rules, so its picture may sit 16 px off |
 
+| 1.7 | two real-board hangs. **Arcs** (a chip rule): an AARC/RARC whose end point lies outside the circle through CP can never end on the real HD63484 (`docs/design/aarc-hang-test.md`). `CZARC` (`GARC`, `GRARC`, `cz_arc`, `cz_rarc`) now moves such an end point onto or inside the circle along its ray before sending the command, and refuses an arc whose end point is the centre (CY; `cz_arc`/`cz_rarc` now return 0/1). End points already on or inside are sent as given, so pictures that only used those are unchanged. Costs 1.8-4 ms of 8080 time per arc in the usual case, and `GARC`/`cz_arc` now wait for the drawing queued before them (they read CP back); see *Curves and the ELPS limit* in REFERENCE.md. **AR** (a board hazard): every Bt453 write (`CZPALD`, `CZPALS`, `CZOPAL`, `CZINIT`'s overlay color) now ends with new public `CZAR0` in `CZPORT`, which puts the ACRTC's AR back to r00, as czgfx 1.6 does. 1.6's `cz_init` hung twice on board B without it (ARCTEST). The source tags every revision A workaround `REVA-HAZARD:` (below) |
+
+### Revision A board workarounds
+
+Some library code exists only for timing or decode hazards of the revision
+A board, not for the HD63484 itself. Each is tagged `REVA-HAZARD:` in the
+source (`grep -n REVA-HAZARD src/*.Z88 tools/*`). Re-test each one on a
+revision B board, and drop it if it is no longer needed. Chip rules (the
+ELPS limit, PAINT seeds, the stop modes, the AARC end point, the measured
+display timing, `CZINIT`'s closing `CZWAIT`) are not on this list: they
+stay.
+
+| Workaround | Where | Guards against | Re-test on rev B |
+|---|---|---|---|
+| ALIGN 4, the NOPs and the dead `DEFS` before each entry, so the fetch after an access to 70H has A1 = 0 and after 72H has A1 = 1 (1.5) | `CZPORT.Z88` (whole module); `tools/chkalign.py` and its step in `tools/build.sh` | U45 rev 03 makes RS from the address bus while CS is held into the next cycle, so the next opcode fetch can be decoded as a second, spurious ACRTC access (suspected cause of AUTODEMO's hangs on board A) | Build a variant of CZPORT with no ALIGN, NOPs or DEFS. Link AUTODEMO and CZPTEST at each of the 4 residues mod 4 (pad before the library, like build.sh's `PAD0`-`PAD3`), and with CZPORT's `IN 70H` fetches landing on A1 = 1. Run each 10 times on rev B, with `czdiag` 30/30 first. No hang at any residue means drop it |
+| `CZAR0` after every Bt453 write: AR = r00 (1.7) | `CZAR0` in `CZPORT.Z88`; its calls in `CZPALD` and `CZPALS` (`CZPAL.Z88`), `CZOPAL` (`CZOVL.Z88`) and `CZINIT` (`CZINIT.Z88`) | a Bt453 write (OUT 74H-77H) leaving the ACRTC's AR off r00, so the next FIFO words go to a control register: OHMS's `GPAL`s on board B (czgfx 1.6), and cz88gfx 1.6's `cz_init` hanging twice on board B (ARCTEST) | Make `CZAR0` a bare `RET`. Run ARCTEST (K, then `S 2 100`) and a palette-heavy program (AUTODEMO's palette cycling, or 256 `cz_palette` calls followed by drawing) 10 times each on rev B. No hang and no misdrawn command means drop it |
+
+Outside the library, not tagged here: a program must keep every board
+`IN`/`OUT`'s next fetch off xx70H-77H on revision A (memory
+`flicker-16px-bars`; ARCTEST's and DXFVIEW's `tools/chkio.py`, their pads in
+`ARCIO.Z88` and `DLRUN.Z88`), and put AR back with `cz_abort()` where the BIOS's
+console I/O can disturb it (ARCTEST after every line it prints, DXFVIEW
+before its DWTs). Re-test those with the same runs.
+
 ### Building the library
 
 Everything runs on the host:
@@ -109,7 +133,7 @@ It does five things:
    Z80;
 4. compiles **`czcchk.c`** with zcc for each CPU's C library and links it
    against the new library;
-5. runs **`tools/chkalign.py`** (1.5): only `CZPORT` may touch the ACRTC's
+5. runs **`tools/chkalign.py`** (1.5; REVA-HAZARD): only `CZPORT` may touch the ACRTC's
    ports, and every access there must be followed by an opcode fetch with
    the right A1 at every link base, checked on the listings, on the check
    programs and on a stub linked behind 0 to 3 bytes of padding.

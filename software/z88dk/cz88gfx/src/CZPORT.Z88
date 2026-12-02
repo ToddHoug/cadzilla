@@ -5,8 +5,15 @@
 ;
 ; The routines that touch the ACRTC's ports, ACRSR (70H, status/address
 ; register) and ACRDAT (72H, data/FIFO), and nothing else live here, so
-; that their addresses are fixed: CZWREG, CZPUTW, CZWAIT, CZRSR, CZRDW.
-; No other module has an IN or OUT to those ports (tools/build.sh checks).
+; that their addresses are fixed: CZWREG, CZPUTW, CZWAIT, CZRSR, CZRDW,
+; CZAR0. No other module has an IN or OUT to those ports (tools/build.sh
+; checks).
+;
+; REVA-HAZARD: this module's ALIGN 4 and every NOP and DEFS below exist only
+; for a revision A board hazard (U45 rev 03: RS from the address bus, CS
+; held into the next cycle), not for the HD63484. Re-test on revision B
+; and drop them if they are no longer needed (README, "Revision A board
+; workarounds").
 ;
 ; Why. On the real board U45 makes RS straight from the address bus, while
 ; CS is still held from the S-100 status into the next machine cycle. So
@@ -33,7 +40,7 @@
 ;
         INCLUDE "CZ88GFX.INC"
 ;
-        PUBLIC  CZWREG,CZPUTW,CZWAIT,CZRSR,CZRDW
+        PUBLIC  CZWREG,CZPUTW,CZWAIT,CZRSR,CZRDW,CZAR0
 ;
 ; The section is aligned to 4: ALIGN right after SECTION makes the
 ; linker pad before the section, whatever precedes it in the program. It
@@ -131,4 +138,20 @@ RDB:    IN      ACRSR           ;2      next 0
         JZ      RDB             ;2
         IN      ACRDAT          ;1      next 3
         RET                     ;3
+;
+;
+; CZAR0 -- AR = r00, so the FIFO (CZPUTW) can be used straight afterwards
+; (1.7). Every Bt453 write (CZPALD, CZPALS, CZOPAL, CZINIT's overlay
+; color) ends with it. Preserves BC, DE, HL; A = 0.
+;
+; REVA-HAZARD: on the revision A board a Bt453 write (OUT 74H-77H) can
+; leave the ACRTC's AR elsewhere, and the next FIFO words then go to the
+; wrong register (czgfx 1.6, OHMS on board B; cz88gfx 1.6's cz_init hung
+; twice on board B, ARCTEST, 2026-12-01). Not the HD63484's doing.
+;
+        ALIGN   4
+        DEFS    1
+CZAR0:  XRA     A               ;1
+        OUT     ACRSR           ;2      next 0
+        RET                     ;0
 ;

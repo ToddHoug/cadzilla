@@ -8,14 +8,19 @@
 ; index = hue*32 + level, hues ORANGE BLUE GREEN CYAN RED MAGENTA
 ; YELLOW WHITE (CZ88GFX.INC), level 0 = black .. 31 = BRIGHT.
 ;
+; Both routines end with CZAR0 (1.7), which puts the ACRTC's AR back to
+; r00 after the Bt453 writes. REVA-HAZARD: a revision A board workaround
+; (CZPORT.Z88, CZAR0).
+;
         INCLUDE "CZ88GFX.INC"
 ;
         PUBLIC  CZPALD,CZPALS
+        EXTERN  CZAR0
 ;
         SECTION code_user
 ;
 ; CZPALD -- load all 256 Bt453 palette entries with the default
-; palette. Clobbers BC, DE, HL.
+; palette, then AR = r00. Clobbers BC, DE, HL.
 ;
 CZPALD: XRA     A               ;address 0, resets color phase to red
         OUT     DACADR
@@ -38,7 +43,7 @@ PALL:   LDAX    D
         INX     H
         DCR     C
         JNZ     PALH
-        RET
+        JMP     CZAR0           ;REVA-HAZARD: AR = r00 (CZPORT.Z88)
 ;
 ; CHAN -- write one color component. (HL) = channel code
 ; (0 off, 1 full, 2 half), LEVEL = intensity. HL += 1.
@@ -55,7 +60,7 @@ CHAN:   MOV     A,M
 CHOUT:  OUT     DACPAL
         RET
 ;
-; CZPALS -- set palette entry A to red B, green C, blue E
+; CZPALS -- set palette entry A to red B, green C, blue E, then AR = r00
 ;
 CZPALS: OUT     DACADR          ;address, resets color phase to red
         MOV     A,B
@@ -64,7 +69,7 @@ CZPALS: OUT     DACADR          ;address, resets color phase to red
         OUT     DACPAL
         MOV     A,E
         OUT     DACPAL
-        RET
+        JMP     CZAR0           ;REVA-HAZARD: AR = r00 (CZPORT.Z88)
 ;
 ; Channel codes R,G,B for each hue (index order)
 ;

@@ -151,7 +151,7 @@ below.
 | `GABORT` | abort: flush the FIFOs, clear CER | |
 | `GCIRC x,y,r` | circle of radius r centred on x,y | CP is left at the centre |
 | `GELLIP x,y,rx,ry` | ellipse with semi-axes rx (X) and ry (Y), 0..4095 | the chip's ELPS, or a polygon within a pixel of it (see *Curves and the ELPS limit*) |
-| `GARC xc,yc,xe,ye,dir` | arc from the CP round xc,yc to the ray through xe,ye | dir `DIRCCW` or `DIRCW`; radius = the CP's distance from the centre; CP = xe,ye (not drawn). Clobbers HL |
+| `GARC xc,yc,xe,ye,dir` | arc from the CP round xc,yc to the ray through xe,ye | dir `DIRCCW` or `DIRCW`; radius = the CP's distance from the centre; CP = the end point (not drawn). 1.7: an end point outside the circle is first moved onto or inside it, and CY (nothing drawn) if it is the centre; see *Curves and the ELPS limit*. Clobbers HL |
 | `GRARC xc,yc,xe,ye,dir` | the same, centre and end relative to the CP | clobbers HL |
 | `GEARC rx,ry,xc,yc,xe,ye,dir` / `GREARC` | elliptical arc: semi-axes in the ratio rx:ry | only the ratio matters, each at most 90; the size comes from the CP. A big arc gets a coarser ratio; one whose X semi-axis could reach 4096 isn't drawn (CY). Clobbers HL |
 | `GPAINT x,y,e` | fill round x,y out to pixels of color e | returns when done, CP back at x,y; CY if seeds were dropped (see *PAINT*) |
@@ -208,7 +208,7 @@ These are the macros' register forms, and can be called directly by name.
 | `CZFNT8`, `CZFN11` | the fonts: data `CZF8`, `CZF11` |
 | `CZOVL` | `CZOVON`, `CZOVOF` (show / hide), `CZOPAL` (B/C/E = R/G/B), `CZOVL` (draw on the overlay), `CZFRM` (draw on the frame) |
 | `CZPAL` | `CZPALD` (load the default palette), `CZPALS` (A = index, B/C/E = R/G/B) |
-| `CZPORT` | the only code that touches the ACRTC's ports (1.5; see *The ACRTC port accesses*): `CZWREG` (B = register, HL = value), `CZPUTW` (HL → FIFO), `CZWAIT`, `CZRSR` (A = the status register), `CZRDW` (HL = the next read-FIFO word) |
+| `CZPORT` | the only code that touches the ACRTC's ports (1.5; see *The ACRTC port accesses*): `CZWREG` (B = register, HL = value), `CZPUTW` (HL → FIFO), `CZWAIT`, `CZRSR` (A = the status register), `CZRDW` (HL = the next read-FIFO word), `CZAR0` (AR = r00, after a Bt453 write; 1.7) |
 | `CZCORE` | `CZXY` (A = opcode, HL/DE), `CZXYM` (the same, with the drawing mode), `CZCMD` (A = opcode: the command word with the drawing mode), `CZWPR` (A = drawing parameter register, HL = value), `CZSEND` (HL = table, BC = words), `CZRTAB`, `CZLDW`, `CZABT`, `CZSYNC` (abort if a stop-mode command went out: see *Drawing modes*), `CZMARK` (after a command word carrying `CZDM`); data `CZDM`, the drawing mode byte, `CZCCR`, the CCR's high byte in force, and `CZSTPF`, the stop flag (1.4) |
 
 ### The ACRTC port accesses
@@ -228,7 +228,8 @@ program moved the hang. The rule that keeps it out (from 1.5):
   at X = 0 or 1 (mod 4).
 
 Only `CZPORT` touches those ports (`CZWREG`, `CZPUTW`, `CZWAIT`, `CZRSR`,
-`CZRDW`). It has a section of its own, `code_home`, aligned to 4, so the
+`CZRDW`, and from 1.7 `CZAR0`, which writes 0 to `ACRSR` so that AR = r00
+after every Bt453 write). It has a section of its own, `code_home`, aligned to 4, so the
 rule holds wherever the linker puts the library; NOPs inside the routines
 and dead space before each entry (a `DEFS` after `ALIGN 4`) put every
 access at the right address. `code_home` is a section z88dk's C startup
@@ -245,6 +246,14 @@ rule, or if a linked program (the check programs, and a stub linked behind
 0 to 3 bytes of padding) did not put `CZPORT` on a multiple of 4. Run it on
 a program's map to check that too:
 `python3 software/z88dk/cz88gfx/tools/chkalign.py software/<toolchain>/<project>/build/<NAME>.MAP`.
+
+All of this guards against a revision A board hazard, not the HD63484, and
+is tagged `REVA-HAZARD:` in the source (README, *Revision A board
+workarounds*). The rule keeps only A1 right. It doesn't keep a next fetch
+off xx70H-77H, the board's own port addresses, which also upsets the board
+(memories `flicker-16px-bars`, `dxfview-real-board-dwt-hang`). The library
+can't guarantee that, because it depends on where the linker puts each
+module mod 256, so scan each program before a board run (`software/zcc/arctest/tools/chkio.py`).
 
 ### Drawing modes
 
@@ -370,7 +379,51 @@ doesn't model it. From 1.3:
 - **`CZARC`**, for an elliptical arc, bounds dX by |u| + |v|*r (u,v the CP
   less the centre, r the least with r^2*b >= a) and halves a and b to fit
   it, so a big arc gets a coarser ratio. One whose X semi-axis could reach
-  4096 isn't drawn: CY, CP unchanged. Circular arcs are unchanged.
+  4096 isn't drawn: CY, CP unchanged.
+
+**Circular arcs and the end point (1.7).** On the real chip an AARC or
+RARC whose end point E lies outside the circle through CP can never end;
+one with E on or inside the circle always ended (board B, 44,704 arcs,
+radius 1.4-180; `docs/design/aarc-hang-test.md`, `software/zcc/arctest`).
+At twice the radius 37% hang, so the old "ray through xe,ye" contract was
+unsafe. This is a chip rule, not a board hazard. `CZARC` now works out
+u,v = E - C and r^2 = |CP - C|^2 (an absolute arc reads CP back with
+`CZGCP`; a relative one has CP - C in its table) and, if u^2 + v^2 > r^2,
+moves E along its own ray before it sends the command:
+
+1. halve u and v (toward 0) while u^2 + v^2 > 4r^2;
+2. walk from E toward C one Bresenham step at a time (the longer axis every
+   step, the other on the error) until u^2 + v^2 <= r^2.
+
+The new E is on or inside the circle and within about a pixel of the ray
+(at most 1.2 px in 200,000 random cases). The arc leaves the CP on it. An E
+already on or inside is sent as given, so pictures that only ever used such
+end points (z88demo, cgfxdemo) are unchanged. An arc whose E is the centre,
+or would move onto it (radius 0, or radius 1 with E on a diagonal), isn't
+drawn: CY, CP unchanged (`cz_arc`/`cz_rarc` return 1). The table is never
+written. Elliptical arcs are not corrected; the same rule is likely but
+untested.
+
+What the check costs (8080 cycles, z88dk-ticks; at 2 MHz, 500 = 0.25 ms).
+1.6 sent a circular arc in about 1,180 cycles (command + 4 words, no FIFO
+waits); the C binding adds 494 cycles on top of that:
+
+| Case | Added cycles | At 2 MHz |
+|---|---|---|
+| E on or inside, `GRARC`/`cz_rarc`, all values under 256 | 3,600-3,900 | 1.8-2.0 ms |
+| E on or inside, `GRARC`, any size | 3,600-7,600 (median 4,700) | 1.8-3.8 ms |
+| E on or inside, `GARC`/`cz_arc` | 4,400-8,400, **plus** waiting for everything queued before it to finish (`CZGCP`) | 2.2-4.2 ms + the wait |
+| E 0-1 px out | 5,500-9,900 (median 6,100) | 2.8-5 ms |
+| E 1-2 px out | 5,800-8,600 (median 6,400) | 2.9-4.3 ms |
+| E far out (2r or more) | about 9,700 + 620 per step, steps up to about r: r = 50: 33,000; 150: 91,000; 300: 174,000; 600: 357,000 | up to 17 / 45 / 87 / 178 ms |
+
+The arc itself takes 8d+18 2CLK cycles for d dots (2CLK = 8 MHz at
+1024x768), and with ACP=0 the chip draws only in blanking, about 3.7 times
+slower: a quarter circle of radius 100 (d about 141) takes about 0.14 ms
+of chip time, about 0.5 ms in practice. So for small arcs the check costs
+more than the drawing, though the host computes while the chip still draws
+what came before (except for `GARC`, whose CP read waits for it). The
+check adds 664 bytes to `CZCURV` (with 27 bytes of data).
 
 `software/z88dk/czptest` (8080) is the check for both 1.3 fixes on a real
 board: a PAINT that needs more than four seeds, ellipses either side of the
@@ -593,7 +646,7 @@ example: z88demo's ten screens, call for call.
 | `GABORT` | `cz_abort()` |
 | `GCIRC x,y,r` / `CZCRCL` at the CP | `cz_circle(x, y, r)` / `cz_circle_cp(r)` |
 | `GELLIP x,y,rx,ry` / `CZELPS` at the CP | `cz_ellipse(x, y, rx, ry)` / `cz_ellipse_cp(rx, ry)` |
-| `GARC` / `GRARC xc,yc,xe,ye,dir` | `cz_arc` / `cz_rarc(xc, yc, xe, ye, dir)` |
+| `GARC` / `GRARC xc,yc,xe,ye,dir` | `cz_arc` / `cz_rarc(xc, yc, xe, ye, dir)`; 1.7: 1 if refused (end point on the centre) |
 | `GEARC` / `GREARC rx,ry,xc,yc,xe,ye,dir` | `cz_earc` / `cz_rearc(rx, ry, xc, yc, xe, ye, dir)` |
 | `GPAINT x,y,e` / `GFLOOD x,y,c` | `cz_paint(x, y, e)` / `cz_flood(x, y, c)`; at the CP: `cz_paint_cp(e)` / `cz_flood_cp(c)`. 1 if seeds were dropped |
 | `GCOPY x1,y1,x2,y2,xd,yd,t` | `cz_copy(x1, y1, x2, y2, xd, yd, t)` |

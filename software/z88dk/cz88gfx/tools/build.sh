@@ -126,6 +126,7 @@ for CPU in 8080 8085 z80; do
   echo "  check: build/$chk.COM links (C, $(stat -c %s "$BUILD/$chk.COM") bytes)"
 done
 
+# REVA-HAZARD (revision A board; README, "Revision A board workarounds"):
 # The ACRTC port accesses must be followed by an opcode fetch with the right
 # A1 wherever the linker puts the library (src/CZPORT.Z88 says why). Link
 # a stub that references CZPORT behind 0 to 3 bytes of padding, so its section

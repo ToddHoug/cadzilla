@@ -36,7 +36,7 @@
 
 #include <cadzilla.h>       /* the board's ports and the CZ_SR_ status bits */
 
-#define CZ88GFX_VERSION 0x0106  /* this header's release: major, minor */
+#define CZ88GFX_VERSION 0x0107  /* this header's release: major, minor */
 
 /* ---- setup ---- */
 
@@ -107,12 +107,19 @@ extern void cz_ellipse(int x, int y, unsigned int rx,
 extern void cz_ellipse_cp(unsigned int rx, unsigned int ry) __smallc __z88dk_callee;
 
 /* Arc from the CP round the centre xc,yc (radius = the CP's distance) to
- * the ray through xe,ye; CP = xe,ye, not drawn. cz_rarc: relative. */
+ * the ray through xe,ye. cz_rarc: the same, relative to the CP.
+ * 1.7: an end point outside the circle can hang the real chip, so one is
+ * first moved onto or inside it along its ray (within about a pixel), and
+ * the arc leaves the CP there, not drawn; one on or inside the circle is
+ * sent as given, and the CP ends on it. Returns 0, or 1 and draws nothing
+ * (CP unchanged) if xe,ye is the centre, or the radius is 0 (or 1, with
+ * the ray on a diagonal). An absolute arc reads the CP back first, so it
+ * waits for the drawing queued before it; cz_rarc doesn't. */
 #define CZ_DIR_CCW  0
 #define CZ_DIR_CW   1
-extern void cz_arc(int xc, int yc, int xe, int ye,
+extern unsigned char cz_arc(int xc, int yc, int xe, int ye,
                    unsigned char dir) __smallc __z88dk_callee;
-extern void cz_rarc(int xc, int yc, int xe, int ye,
+extern unsigned char cz_rarc(int xc, int yc, int xe, int ye,
                     unsigned char dir) __smallc __z88dk_callee;
 
 /* Elliptical arc on semi-axes in the ratio rx:ry (each at most 90; only

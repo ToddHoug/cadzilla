@@ -41,9 +41,10 @@ _cz_ellipse_cp:
         PUSH    B
         JMP     CZELPS
 ;
-; void cz_arc(int xc, int yc, int xe, int ye, unsigned char dir)
-; void cz_rarc(...) -- the same, relative to the CP
+; unsigned char cz_arc(int xc, int yc, int xe, int ye, unsigned char dir)
+; unsigned char cz_rarc(...) -- the same, relative to the CP
 ; The arguments land in CZCAV as the table CZARC takes: Xc,Yc,Xe,Ye.
+; 0, or 1 if CZARC refused the arc (1.7: no end ray).
 ;
 _cz_arc:
         MVI     C,5

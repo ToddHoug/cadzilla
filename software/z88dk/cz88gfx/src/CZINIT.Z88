@@ -40,7 +40,7 @@
         PUBLIC  CZINIT,CZM640,CZM800,CZM1K,CZXMAX,CZYMAX,CZCLS,CZPDEF
         PUBLIC  CZOCLS,CZMREG,CZDPB
         EXTERN  CZRTAB,CZSEND,CZPUTW,CZLDW,CZPALD,CZDM,CZCCR,CZSTPF
-        EXTERN  CZSYNC,CZWAIT,CZWREG
+        EXTERN  CZSYNC,CZWAIT,CZWREG,CZAR0
 ;
 DPMLEN  EQU     7               ;words in a mode drawing parameter block
 ;
@@ -78,7 +78,8 @@ INSGL:  ORI     0B0H
         CALL    CZRTAB
         MVI     H,0C0H          ;OMR: STR=1 - start, display running
         CALL    WOMR            ;(leaves AR = r00 for the FIFO)
-        CALL    CZPALD          ;Bt453 default palette
+        CALL    CZPALD          ;Bt453 default palette (and AR = r00,
+                                ;REVA-HAZARD: CZPAL.Z88)
         LXI     H,DPCOM         ;drawing parameters common to all modes
         LXI     B,(DPCEND-DPCOM)/2
         CALL    CZSEND
@@ -107,6 +108,7 @@ INSGL:  ORI     0B0H
         OUT     DACOVL
         OUT     DACOVL
         OUT     DACOVL
+        CALL    CZAR0           ;REVA-HAZARD: AR = r00 (CZPORT.Z88)
         CALL    CZOCLS
         XRA     A
         CALL    CZCLS

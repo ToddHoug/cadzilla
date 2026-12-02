@@ -19,7 +19,7 @@
         INCLUDE "CZ88GFX.INC"
 ;
         PUBLIC  CZOVON,CZOVOF,CZOPAL,CZOVL,CZFRM
-        EXTERN  CZWAIT,CZWREG,CZSEND,CZMREG,CZDPB,CZCCR,CZSYNC
+        EXTERN  CZWAIT,CZWREG,CZSEND,CZMREG,CZDPB,CZCCR,CZSYNC,CZAR0
 ;
         SECTION code_user
 ;
@@ -36,7 +36,7 @@ SETMR:  STA     CZMREG
         RET
 ;
 ; CZOPAL -- set the overlay's color (Bt453 overlay color 2, the one
-; the board selects) to red B, green C, blue E
+; the board selects) to red B, green C, blue E, then AR = r00
 ;
 CZOPAL: MVI     A,2             ;the address, through C1C0 = 00
         OUT     DACADR
@@ -46,7 +46,7 @@ CZOPAL: MVI     A,2             ;the address, through C1C0 = 00
         OUT     DACOVL
         MOV     A,E
         OUT     DACOVL
-        RET
+        JMP     CZAR0           ;REVA-HAZARD: AR = r00 (CZPORT.Z88)
 ;
 ; CZOVL -- draw on the overlay from here on
 ; CZFRM -- draw on the frame again

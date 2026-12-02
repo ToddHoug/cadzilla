@@ -49,11 +49,12 @@
 ; <major>.<minor>/ (CZ88GFX.LIB and this file); each project pins one in
 ; its software/<toolchain>/<project>/cz88gfx.version.
 ;
-CZ88VER EQU     0106H           ;1.6
+CZ88VER EQU     0107H           ;1.7
 ;
 ; ---- the library's symbols (see each module for its entry conditions) ----
 ;
-        EXTERN  CZWREG,CZPUTW,CZWAIT,CZRSR,CZXY,CZSEND,CZRTAB,CZLDW,CZABT
+        EXTERN  CZWREG,CZPUTW,CZWAIT,CZRSR,CZAR0
+        EXTERN  CZXY,CZSEND,CZRTAB,CZLDW,CZABT
         EXTERN  CZDM,CZCMD,CZXYM,CZWPR,CZCCR,CZSYNC,CZMARK,CZSTPF
         EXTERN  CZINIT,CZM640,CZM800,CZM1K,CZXMAX,CZYMAX,CZCLS,CZPDEF
         EXTERN  CZOCLS,CZMREG,CZDPB
@@ -672,7 +673,11 @@ GELLIP  MACRO   XV,YV,RX,RY
 ; GARC xc,yc,xe,ye,dir -- circular arc from the CP round the centre
 ; xc,yc (radius = the CP's distance from it), counter-clockwise for
 ; DIRCCW or clockwise for DIRCW, to where it meets the ray from the
-; centre through xe,ye. CP = xe,ye, which is not drawn.
+; centre through xe,ye. CP = the end point, which is not drawn.
+; 1.7: an end point outside the circle can hang the real chip, so it is
+; first moved onto or inside the circle along its ray (CZCURV.Z88), and
+; the CP ends there; carry set, nothing drawn, if xe,ye is the centre
+; (or the radius is 0). GARC reads the CP back first (CZGCP).
 ; GRARC -- the same, the centre and xe,ye relative to the CP
 ; GEARC rx,ry,xc,yc,xe,ye,dir -- elliptical arc: as GARC on an ellipse
 ; whose semi-axes are in the ratio rx:ry (only the ratio matters, each

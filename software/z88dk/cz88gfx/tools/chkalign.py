@@ -7,6 +7,10 @@
 # and A1 = 1 after port 72H (ACRDAT), wherever the linker puts the library.
 # See the comment at the top of src/CZPORT.Z88 for the reason.
 #
+# REVA-HAZARD: the rule exists only for a revision A board hazard (U45 rev
+# 03); with the CZPORT padding it goes when rev B no longer needs it (README,
+# "Revision A board workarounds").
+#
 # Three checks:
 #   1. No module but CZPORT has an IN or OUT to port 70H or 72H (the build's
 #      listings, build/CZ*.LIS).
