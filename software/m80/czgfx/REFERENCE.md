@@ -94,7 +94,7 @@ Index = hue × 32 + level. The hues are `ORANGE` 0, `BLUE` 32, `GREEN` 64,
 | `GABORT` | abort: flush the FIFOs, clear CER and ARD | keeps the CP, the drawing parameters and the pixel depth (frame or overlay) |
 | `GCIRC x,y,r` | circle of radius r centred on x,y | CP is left at the centre |
 | `GELLIP x,y,rx,ry` | ellipse with semi-axes rx (X) and ry (Y), 0..4095 | ELPS or a polygon: see *Ellipses and the ELPS limit* |
-| `GARC xc,yc,xe,ye[,DIRCW]` | arc from the CP round xc,yc to the ray through xe,ye | radius = the CP's distance from the centre; counter-clockwise unless `DIRCW`; CP = xe,ye (not drawn). Clobbers HL |
+| `GARC xc,yc,xe,ye[,DIRCW]` | arc from the CP round xc,yc to the ray through xe,ye | radius = the CP's distance from the centre; counter-clockwise unless `DIRCW`; CP = the end point (not drawn). 1.7: an end point outside the circle is first moved onto or inside it, and CY (nothing drawn) if it is the centre; see *Circular arcs and the end point*. Clobbers HL |
 | `GRARC` | the same, centre and end relative to the CP | clobbers HL |
 | `GEARC rx,ry,xc,yc,xe,ye[,DIRCW]` / `GREARC` | elliptical arc: semi-axes in the ratio rx:ry | only the ratio matters, each at most 90; the size comes from the CP. The ratio is coarsened to fit the ELPS limit, and an arc with an X semi-axis of 4096 or more isn't drawn (carry set). Clobbers HL |
 | `GPAINT x,y,e` | fill round x,y out to pixels of color e | see *PAINT* below |
@@ -182,6 +182,37 @@ dX, leaving 5 bits for a ratio of 144:1. So:
   coarser one: a 4:3 arc is about 3% out by 800 pixels, and a 50:13 one
   is badly out past 200. With S of 4096 or more it sends nothing and
   returns carry set.
+
+### Circular arcs and the end point
+
+On the real chip an AARC or RARC whose end point E lies outside the circle
+through CP can never end; one with E on or inside the circle always ended
+(board B, `docs/design/aarc-hang-test.md`, `software/zcc/arctest`). At
+twice the radius 37% hang, so the old "ray through xe,ye" contract was
+unsafe. This is a chip rule, not a board hazard. From 1.7 `CZARC` works
+out u,v = E − C and r² = |CP − C|² (`GARC` reads CP back with `CZGCP`,
+which waits for whatever was queued before it; `GRARC` has CP − C in its
+table) and, if u² + v² > r², moves E along its own ray before it sends
+the command:
+
+1. halve u and v (toward 0) while u² + v² > 4r²;
+2. walk from E toward C one Bresenham step at a time (the longer axis every
+   step, the other on the error) until u² + v² ≤ r².
+
+The new E is on or inside the circle, within about a pixel of the ray, and
+the CP ends there. An E already on or inside is sent as given, so gfxdemo's
+arcs (which end on the circle) are unchanged. An arc whose E is the centre,
+or would move onto it (radius 0, or radius 1 with E on a diagonal), isn't
+drawn: carry set, CP unchanged. The table is never written. Elliptical arcs
+are not corrected.
+
+The code is the same as cz88gfx 1.7's, which was checked against the
+reference on 11,500 cases and on board B (86,576 ARCTEST arcs, 0 hung;
+1.6 hung on 4,659 of them). It costs 1.8–2.4 ms of 8080 time at 2 MHz per
+arc when E is already on or inside the circle, 3–5 ms when E is a pixel
+or two out, and about 0.3 ms per pixel of radius when E is far out (up to
+178 ms at radius 600). cz88gfx's REFERENCE.md has the cycle table. It adds
+664 bytes to `CZCURV`.
 
 ### Drawing modes
 

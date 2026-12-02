@@ -47,7 +47,7 @@ CZOPAL: MVI     A,2             ;the address, through C1C0 = 00
         OUT     DACOVL
         MOV     A,E
         OUT     DACOVL
-        XRA     A               ;AR = r00
+        XRA     A               ;REVA-HAZARD: AR = r00 (CZPAL.MAC)
         OUT     ACRSR
         RET
 ;

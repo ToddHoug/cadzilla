@@ -106,8 +106,8 @@ INSGL:  ORI     0B0H
         OUT     DACOVL
         OUT     DACOVL
         OUT     DACOVL
-        XRA     A               ;AR = r00: a DACADR write disturbs AR
-        OUT     ACRSR           ;on the real board (CZPAL.MAC)
+        XRA     A               ;REVA-HAZARD: AR = r00, a DACADR write
+        OUT     ACRSR           ;disturbs AR on the rev A board (CZPAL.MAC)
         CALL    CZOCLS
         XRA     A
         CALL    CZCLS

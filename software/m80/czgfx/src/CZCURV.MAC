@@ -15,6 +15,13 @@
 ; command (CED stays clear). CZELPS keeps to it or draws a polygon;
 ; CZARC fits a and b to it or refuses.
 ;
+; A circular arc (AARC, RARC) has a rule of its own on the real chip
+; (1.7; board B, docs/design/aarc-hang-test.md): an end point outside the
+; circle through CP can make the command never end, while one on or
+; inside the circle always ended. CZARC moves the end point onto or
+; inside the circle, along its own ray from the centre, before it sends
+; the command. That is a rule of the HD63484, not a board hazard.
+;
         INCLUDE CZGFX.INC
 ;
         PUBLIC  CZCRCL,CZELPS,CZARC
@@ -392,8 +399,22 @@ NOT0:   MOV     A,H
 ; CZARC -- arc from CP. A = command high byte: OPAARC, OPRARC, OPAEAR
 ; or OPREAR, +DIRCW for clockwise. HL = its parameter table: Xc,Yc,
 ; Xe,Ye, preceded by a,b for the elliptical ones (a : b = rx^2 : ry^2).
-; Returns HL just past the table, NC; or, for an elliptical arc too big
-; to draw, CY and nothing drawn (CP unchanged).
+; Returns HL just past the table, NC; or CY and nothing drawn (CP
+; unchanged) for an elliptical arc too big to draw, or a circular one
+; with no end ray (below). The table is never written.
+;
+; A circular arc (1.7): u,v = E - C (E the end point, C the centre) and
+; r^2 = |CP - C|^2 (an absolute arc reads CP back with CZGCP, which waits
+; for whatever was queued before it; a relative one has CP - C = -(dXc,
+; dYc) in its table). If u^2 + v^2 > r^2, E is outside the circle and is
+; moved: u and v are halved (toward 0) while u^2 + v^2 > 4r^2, then
+; walked toward C one Bresenham step at a time (the longer axis every
+; step, the other on the error) until u^2 + v^2 <= r^2. The new E is
+; within about a pixel of the ray C->E; it is sent in place of the
+; table's, and is where the arc leaves CP. An arc with u = v = 0, or one
+; whose E would move onto C (r^2 = 0, or r^2 = 1 with E on a diagonal),
+; is refused. The squares are 32 bits; coordinates are the chip's
+; 13 bits, so u and v fit 14.
 ;
 ; An elliptical arc's X semi-axis is dX = sqrt(u^2 + v^2 * a/b), u,v
 ; being CP less the centre. So S = |u| + |v|*r, r the least with
@@ -406,12 +427,359 @@ CZARC:  PUSH    B
         MOV     B,A
         ANI     08H             ;elliptical?
         JNZ     EARC
-        MOV     A,B             ;circular: the command and 4 words
+        MOV     A,B             ;circular
+        STA     EOP
+        SHLD    ETBL
+        ANI     04H             ;relative?
+        JNZ     CAREL
+        CALL    CZGCP           ;no: S = CP - C. HL = CPX, DE = CPY
+        PUSH    D
+        XCHG
+        LHLD    ETBL
+        CALL    DIFF            ;HL = CPX - Xc
+        XCHG
+        POP     H
+        PUSH    D
+        XCHG                    ;DE = CPY
+        LHLD    ETBL
+        INX     H
+        INX     H
+        CALL    DIFF            ;HL = CPY - Yc
+        XCHG
+        POP     H
+        JMP     CAR2
+CAREL:  CALL    CZLDW           ;yes: S = -(dXc,dYc), and the sign
+        PUSH    D               ;doesn't matter to S^2
+        CALL    CZLDW
+        POP     H
+CAR2:   CALL    SUMSQ           ;AR2 = r^2 = |S|^2
+        LHLD    AD
+        SHLD    AR2
+        LHLD    AD+2
+        SHLD    AR2+2
+        CALL    CAFIX           ;AU,AV = u,v; NZ if E was moved
+        JC      CAREF           ;no end ray
+        JNZ     CAMOV
+        LDA     EOP             ;E on or inside: the table as it is
         CALL    CZCMD
+        LHLD    ETBL
         LXI     B,4
         CALL    CZSEND
         ORA     A
 ARCRET: POP     D
+        POP     B
+        RET
+CAREF:  LHLD    ETBL            ;refused: HL past the table, CY
+        LXI     D,8
+        DAD     D
+        STC
+        JMP     ARCRET
+CAMOV:  LHLD    AU              ;moved: Xe = Xc + u, Ye = Yc + v (an
+        XCHG                    ;absolute arc), or dXe = dXc + u, dYe =
+        LHLD    ETBL            ;dYc + v (a relative one)
+        CALL    ADDW
+        SHLD    AU
+        LHLD    AV
+        XCHG
+        LHLD    ETBL
+        INX     H
+        INX     H
+        CALL    ADDW
+        SHLD    AV
+        LDA     EOP
+        CALL    CZCMD
+        LHLD    ETBL
+        LXI     B,2
+        CALL    CZSEND          ;Xc,Yc from the table
+        LHLD    AU
+        CALL    CZPUTW          ;then the new end point
+        LHLD    AV
+        CALL    CZPUTW
+        LXI     D,4             ;HL past the table
+        LHLD    ETBL
+        DAD     D
+        DAD     D
+        ORA     A
+        JMP     ARCRET
+;
+; CAFIX -- the end point correction. ETBL = the arc's table (Xc,Yc,Xe,Ye),
+; AR2 = r^2. Returns AU,AV = u,v, moved onto or inside the circle, with
+; NC Z if they were already, NC NZ if they were moved; CY if there is no
+; end ray (u = v = 0 at the end). Clobbers all registers.
+;
+CAFIX:  LHLD    ETBL            ;u = Xe - Xc
+        LXI     D,4
+        DAD     D
+        CALL    CZLDW
+        LHLD    ETBL
+        CALL    DIFF
+        SHLD    AU
+        LHLD    ETBL            ;v = Ye - Yc
+        LXI     D,6
+        DAD     D
+        CALL    CZLDW
+        LHLD    ETBL
+        INX     H
+        INX     H
+        CALL    DIFF
+        SHLD    AV
+        XCHG
+        LHLD    AU
+        CALL    SUMSQ           ;AD = u^2 + v^2
+        CALL    OUTSD           ;outside the circle?
+        JC      CAOUT
+        CALL    AD0             ;no: refused if u = v = 0
+        STC
+        RZ
+        XRA     A               ;else NC, Z: as it is
+        RET
+CAOUT:  LHLD    AU              ;|u|, |v|
+        CALL    ABSHL
+        SHLD    ACU
+        LHLD    AV
+        CALL    ABSHL
+        SHLD    ACV
+        LHLD    AR2+2           ;AR4 = 4r^2
+        DAD     H
+        DAD     H
+        XCHG
+        LHLD    AR2
+        DAD     H
+        JNC     CAO1
+        INX     D               ;(the carry, worth 2 after the next shift)
+        INX     D
+CAO1:   DAD     H
+        JNC     CAO2
+        INX     D
+CAO2:   SHLD    AR4
+        XCHG
+        SHLD    AR4+2
+CAHLV:  LXI     H,AR4           ;u^2 + v^2 > 4r^2?
+        LXI     D,AD
+        CALL    CMP32
+        JNC     CAH9
+        LHLD    ACU             ;yes: halve u and v
+        CALL    SHRHL
+        SHLD    ACU
+        LHLD    ACV
+        CALL    SHRHL
+        SHLD    ACV
+        XCHG
+        LHLD    ACU
+        CALL    SUMSQ
+        JMP     CAHLV
+CAH9:   CALL    OUTSD           ;still outside?
+        JNC     CADONE
+        LHLD    ACU             ;yes: walk. The longer axis in ACU
+        XCHG
+        LHLD    ACV
+        MOV     A,E
+        SUB     L
+        MOV     A,D
+        SBB     H
+        MVI     A,0
+        JNC     CAW0
+        SHLD    ACU             ;|v| > |u|: swap them
+        XCHG
+        SHLD    ACV
+        INR     A
+CAW0:   STA     ASWP
+        LHLD    ACV             ;AV0, AU0 = |v|, |u| at the start
+        SHLD    AV0
+        LHLD    ACU
+        SHLD    AU0
+        CALL    SHRHL           ;the error, AU0 / 2
+        SHLD    AERR
+CAWLP:  LHLD    ACU             ;a step along the longer axis
+        CALL    STEPD
+        SHLD    ACU
+        LHLD    AV0             ;error -= AV0
+        XCHG
+        LHLD    AERR
+        MOV     A,L
+        SUB     E
+        MOV     L,A
+        MOV     A,H
+        SBB     D
+        MOV     H,A
+        JP      CAW1            ;(Intel JP: jump if plus)
+        XCHG                    ;below 0: error += AU0, and a step
+        LHLD    AU0             ;along the other axis
+        DAD     D
+        PUSH    H
+        LHLD    ACV
+        CALL    STEPD
+        SHLD    ACV
+        POP     H
+CAW1:   SHLD    AERR
+        CALL    OUTSD
+        JC      CAWLP
+        LDA     ASWP            ;inside: swap back
+        ORA     A
+        JZ      CADONE
+        LHLD    ACU
+        XCHG
+        LHLD    ACV
+        SHLD    ACU
+        XCHG
+        SHLD    ACV
+CADONE: CALL    AD0             ;moved onto C: refused
+        STC
+        RZ
+        LHLD    ACU             ;AU, AV = |u|, |v| with their signs back
+        LDA     AU+1
+        ORA     A
+        CM      NEGHL
+        SHLD    AU
+        LHLD    ACV
+        LDA     AV+1
+        ORA     A
+        CM      NEGHL
+        SHLD    AV
+        XRA     A               ;NC, NZ: moved
+        INR     A
+        RET
+;
+; OUTSD -- CY if AD > AR2 (u^2 + v^2 > r^2: E outside). Clobbers all.
+;
+OUTSD:  LXI     H,AR2
+        LXI     D,AD
+        JMP     CMP32
+;
+; AD0 -- Z if AD = 0. Clobbers A, HL.
+;
+AD0:    LHLD    AD
+        MOV     A,H
+        ORA     L
+        LHLD    AD+2
+        ORA     H
+        ORA     L
+        RET
+;
+; STEPD -- HL = m - 1 (m = HL, at least 1), and AD -= 2m - 1, which is
+; m^2 - (m-1)^2: one step of u or v toward 0. Clobbers A, DE.
+;
+STEPD:  DCX     H
+        PUSH    H
+        DAD     H
+        INX     H
+        XCHG
+        LHLD    AD
+        MOV     A,L
+        SUB     E
+        MOV     L,A
+        MOV     A,H
+        SBB     D
+        MOV     H,A
+        SHLD    AD
+        JNC     STD1
+        LHLD    AD+2
+        DCX     H
+        SHLD    AD+2
+STD1:   POP     H
+        RET
+;
+; DIFF -- HL = DE - the word at HL. ADDW -- HL = DE + the word at HL.
+; Both clobber A, C.
+;
+DIFF:   MOV     A,E
+        SUB     M
+        MOV     C,A
+        INX     H
+        MOV     A,D
+        SBB     M
+        MOV     H,A
+        MOV     L,C
+        RET
+ADDW:   MOV     A,E
+        ADD     M
+        MOV     C,A
+        INX     H
+        MOV     A,D
+        ADC     M
+        MOV     H,A
+        MOV     L,C
+        RET
+;
+; SUMSQ -- AD = HL^2 + DE^2 (HL, DE signed). Clobbers all.
+;
+SUMSQ:  PUSH    D
+        CALL    ABSHL
+        CALL    SQ
+        SHLD    AD+2
+        XCHG
+        SHLD    AD
+        POP     H
+        CALL    ABSHL
+        CALL    SQ              ;HL:DE = DE^2; add it
+        PUSH    H
+        LHLD    AD
+        DAD     D
+        SHLD    AD
+        POP     D
+        LHLD    AD+2
+        JNC     SS1
+        INX     H
+SS1:    DAD     D
+        SHLD    AD+2
+        RET
+;
+; SQ -- HL:DE = HL^2 (HL unsigned, HL the high word). With HL = 256h + l,
+; it is h^2 << 16 + 2hl << 8 + l^2, in 8 x 8 multiplies: one if h = 0
+; (|u| under 256), three if not. Faster than MUL, which takes 16 rounds.
+; Preserves BC.
+;
+SQ:     PUSH    B
+        MOV     B,H             ;B = h, C = l
+        MOV     C,L
+        MOV     A,L
+        MOV     E,L
+        CALL    MUL8            ;HL = l^2
+        MOV     A,B
+        ORA     A
+        JNZ     SQBIG
+        XCHG                    ;h = 0: 0 : l^2
+        LXI     H,0
+        POP     B
+        RET
+SQBIG:  PUSH    H               ;l^2
+        MOV     E,B
+        CALL    MUL8            ;HL = h^2 (A = h still)
+        PUSH    H
+        MOV     A,B
+        MOV     E,C
+        CALL    MUL8            ;HL = hl
+        DAD     H               ;CY:HL = 2hl
+        MVI     A,0
+        ACI     0
+        MOV     D,A             ;DE = 2hl >> 8, the high word's share
+        MOV     E,H
+        MOV     B,L             ;B = its low byte, the low word's share << 8
+        POP     H
+        DAD     D               ;HL = h^2 + (2hl >> 8)
+        XTHL                    ;HL = l^2, the high word on the stack
+        MOV     A,H
+        ADD     B
+        MOV     H,A
+        XCHG                    ;DE = the low word
+        POP     H
+        JNC     SQ2
+        INX     H
+SQ2:    POP     B
+        RET
+;
+; MUL8 -- HL = A * E (unsigned 8 x 8). Clobbers A, D; preserves BC.
+;
+MUL8:   PUSH    B
+        LXI     H,0
+        MVI     D,0
+        MVI     B,8
+M8LP:   DAD     H
+        RAL
+        JNC     M8N
+        DAD     D
+M8N:    DCR     B
+        JNZ     M8LP
         POP     B
         RET
 EARC:   MOV     A,B
@@ -603,5 +971,16 @@ EU:     DS      2               ;u, v: CP less the centre
 EV:     DS      2
 ER:     DS      2               ;r
 ES:     DS      4               ;S
+AU:     DS      2               ;circular CZARC: u, v (signed), then the
+AV:     DS      2               ;end point sent
+ACU:    DS      2               ;|u|, |v| as they are moved (the longer
+ACV:    DS      2               ;one in ACU while walking)
+AU0:    DS      2               ;|u|, |v| at the start of the walk
+AV0:    DS      2
+AERR:   DS      2               ;the walk's error term
+ASWP:   DS      1               ;1 if ACU and ACV are swapped
+AR2:    DS      4               ;r^2
+AR4:    DS      4               ;4r^2
+AD:     DS      4               ;u^2 + v^2
 ;
         END

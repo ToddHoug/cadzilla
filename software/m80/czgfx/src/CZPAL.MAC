@@ -13,7 +13,7 @@
 ;
         CSEG
 ;
-; Board workaround (1.6): on the real board, a Bt453 address write
+; REVA-HAZARD: a board workaround (1.6): on the revision A board, a Bt453 address write
 ; (OUT DACADR) leaves the ACRTC's AR changed -- the next FIFO word
 ; then lands in a control register, so commands are lost or garbled.
 ; Every routine here that writes DACADR ends by putting AR back to
@@ -43,7 +43,7 @@ PALL:   LDAX    D
         INX     H
         DCR     C
         JNZ     PALH
-        XRA     A               ;AR = r00 (board workaround, above)
+        XRA     A               ;REVA-HAZARD: AR = r00 (above)
         OUT     ACRSR
         RET
 ;
@@ -72,7 +72,7 @@ CZPALS: OUT     DACADR          ;address, resets color phase to red
         OUT     DACPAL
         MOV     A,E
         OUT     DACPAL
-        XRA     A               ;AR = r00
+        XRA     A               ;REVA-HAZARD: AR = r00 (above)
         OUT     ACRSR
         RET
 ;

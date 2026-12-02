@@ -42,7 +42,7 @@
 ; one in its software/<toolchain>/<project>/czgfx.version and builds against its own
 ; copy of it (tools/altairsim/scripts/attach_libdisk.sh).
 ;
-CZVERS  EQU     0106H           ;1.6
+CZVERS  EQU     0107H           ;1.7
 ;
 ;
 ; ---- board I/O map: one 8-port block, base set by SW1-1..SW1-5 ----
@@ -716,7 +716,11 @@ GELLIP  MACRO   XV,YV,RX,RY
 ; GARC xc,yc,xe,ye[,DIRCW] -- circular arc from the CP round the
 ; centre xc,yc (radius = the CP's distance from it), counter-clockwise
 ; unless DIRCW, to where it meets the ray from the centre through
-; xe,ye. CP = xe,ye, which is not drawn.
+; xe,ye. CP = the end point, which is not drawn. 1.7: an end point
+; outside the circle can hang the real chip, so it is first moved onto
+; or inside the circle along its ray (CZCURV.MAC), and the CP ends
+; there; carry set, nothing drawn, if xe,ye is the centre (or the
+; radius is 0). GARC reads the CP back first (CZGCP).
 ; GRARC -- the same, the centre and xe,ye relative to the CP
 ; GEARC rx,ry,xc,yc,xe,ye[,DIRCW] -- elliptical arc: as GARC on an
 ; ellipse whose semi-axes are in the ratio rx:ry (only the ratio
