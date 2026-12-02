@@ -132,17 +132,17 @@ On the project's 62K CP/M (TPA 0100H-C5FFH):
 | | Bytes free |
 |---|---|
 | MBASIC 5.21 | 21,048 (measured on the old 56K system, not remeasured) |
-| CZBASIC | 19,391 (the start-up banner, real Altair) |
+| CZBASIC | 18,689 (the start-up banner, altairsim, czgfx 1.7; 19,391 on the real Altair with czgfx 1.5) |
 | CZBASIC `/X` | 24,878 (the start-up banner, real Altair) |
 
-`CZBASIC.COM` is 31,744 bytes (248 records). The layout in memory, low to high:
+`CZBASIC.COM` is 32,384 bytes (253 records). The layout in memory, low to high:
 
 ```
 0100H   BINIT   start-up code; afterwards the run-time buffers (BUF,
                 KBUF, the value stack and others: 1,135 bytes)
         the interpreter core
 GFXBEG  BGFX, BGTEXT and the czgfx modules, its CZF8 font included:
-        5,487 bytes, which /X frees
+        6,189 bytes, which /X frees
         the file blocks (/F:, /S:)
 TXTTAB  program text, variables, arrays, free, strings
         the stack (512 bytes, CLEAR ,,n)
