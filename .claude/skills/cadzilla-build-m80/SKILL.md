@@ -216,6 +216,8 @@ run {input: "<NAME>\r", until: "A0>", timeout_ms: 30000}
 - `run {timeout_ms: 5000}`, with no input and no `until`, must report
   `stopped: "idle"`
 - `UNMOUNT dsk0:drive0` and `UNMOUNT dsk0:drive1`
+- `DISPLAY CLOSE`, so the video window doesn't stay up for the rest of the
+  Claude session (the MCP server process outlives the work)
 - `tools/altairsim/scripts/check_dsk.py software/m80/<name>/work/*.DSK` must say
   `ok` for every image (for czgfx itself, add
   `software/m80/czgfx/libdisk/CZGFXLIB.DSK`)

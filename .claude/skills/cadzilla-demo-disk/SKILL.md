@@ -97,6 +97,7 @@ Running programs writes to the image, as on any CP/M disk. That's fine: the
 next `tools/demodisk.py` makes it again.
 
 **Close the session out** when done. Get back to `A0>`, `run` with no input
-until it is idle, then `monitor {command: "UNMOUNT dsk0:drive0"}`. Unmounting
+until it is idle, then `monitor {command: "UNMOUNT dsk0:drive0"}` and
+`monitor {command: "DISPLAY CLOSE"}`. Unmounting
 while the BIOS is still flushing leaves a bad sector;
 `tools/altairsim/scripts/check_dsk.py demodisk/CADZILLA.DSK` finds one.

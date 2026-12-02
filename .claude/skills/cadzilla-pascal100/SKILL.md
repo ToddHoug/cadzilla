@@ -105,6 +105,7 @@ board_get {id: "cad0"}
 run {timeout_ms: 5000}                    # repeat until stopped: "idle" and no output
 monitor {command: "UNMOUNT fd0:drive0"}
 monitor {command: "UNMOUNT fd0:drive1"}
+monitor {command: "DISPLAY CLOSE"}            # the video window: the server outlives the work
 ```
 
 ```bash

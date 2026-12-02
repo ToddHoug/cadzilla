@@ -285,7 +285,8 @@ re-sends its whole history every turn.
 - **Only load the MCP servers a task needs**: altairsim for build/run/debug,
   pascal100 for 16-bit/CP/M-86 work, serial for the real board, konnect for
   schematics (read-only). Always idle and unmount altairsim and pascal100
-  when done.
+  when done, then `DISPLAY CLOSE`: the MCP server lives as long as the
+  Claude session, and so would its video window.
 - **Model choice**: a cheaper model for builds, reruns and doc fixes; the
   stronger one for real-chip debugging and timing.
 

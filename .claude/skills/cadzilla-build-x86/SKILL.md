@@ -115,7 +115,8 @@ board_get {id: "cad0"}
 - **DDT86 is on `A:`.** Use `DDT86 <NAME>.CMD`, or the MCP `regs`,
   `disasm {segment: …}`, `step` and `breakpoints`. `build/*.SYM` and
   `build/*.LST` give the offsets.
-- **Close out every session** (idle `run`, `UNMOUNT fd0:drive0`/`drive1`).
+- **Close out every session** (idle `run`, `UNMOUNT fd0:drive0`/`drive1`,
+  `DISPLAY CLOSE`).
 
 ## RASM86 + LINK86 essentials
 

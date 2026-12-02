@@ -190,6 +190,7 @@ monitor {command: "SET hb0 HOSTDIR=<repo-root>"}
 run {timeout_ms: 5000}                      # no input, no until -> stopped: "idle"
 monitor {command: "UNMOUNT dsk0:drive0"}
 monitor {command: "UNMOUNT dsk0:drive1"}
+monitor {command: "DISPLAY CLOSE"}            # the video window: the server outlives the work
 ```
 
 **Stopping on `A0>` is not the same as idle.** The BIOS writes its last
