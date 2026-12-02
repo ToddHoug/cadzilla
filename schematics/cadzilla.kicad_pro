@@ -78,27 +78,7 @@
       ],
       "drc_exclusions": [
         [
-          "silk_edge_clearance|234305000|22158326|7c9a9712-3531-4e30-817e-97d32fed06ea|1f957a5b-1edd-4564-8b6e-338aa84c35ac",
-          ""
-        ],
-        [
-          "silk_edge_clearance|265275000|22152281|7c9a9712-3531-4e30-817e-97d32fed06ea|71bc9076-7a4e-4d5a-9b11-3f6d3eb73c50",
-          ""
-        ],
-        [
-          "silk_overlap|231124286|104325057|101b4b27-6522-448f-95b4-42a414da31a8|40b72906-9b5f-4179-9885-3d019e5db4ca",
-          ""
-        ],
-        [
-          "silk_overlap|233600000|92750000|6006d120-00ae-4fb3-a7a4-dff20996d405|d7e3e074-fb44-4c7b-b88d-623d696afeb7",
-          ""
-        ],
-        [
-          "silk_overlap|233743333|105229819|101b4b27-6522-448f-95b4-42a414da31a8|c76ffbc5-ebe1-4e0b-990e-98e5cacce310",
-          ""
-        ],
-        [
-          "silk_overlap|252061905|104200000|9cb0213a-dee1-42c5-9366-eeb8430ef2ed|ad2e826d-63c4-4d6c-9577-d843c39bd48c",
+          "silk_overlap|171570551|147174000|7721c955-5d90-43a7-95f4-150c448beea8|d96e8da7-cd0d-45e1-9971-d9ce84c9aca0",
           ""
         ]
       ],
@@ -203,6 +183,7 @@
         {
           "td_allow_use_two_tracks": true,
           "td_curve_segcount": 0,
+          "td_enabled": false,
           "td_height_ratio": 1.0,
           "td_length_ratio": 0.5,
           "td_maxheight": 2.0,
@@ -214,6 +195,7 @@
         {
           "td_allow_use_two_tracks": true,
           "td_curve_segcount": 0,
+          "td_enabled": false,
           "td_height_ratio": 1.0,
           "td_length_ratio": 0.5,
           "td_maxheight": 2.0,
@@ -225,6 +207,7 @@
         {
           "td_allow_use_two_tracks": true,
           "td_curve_segcount": 0,
+          "td_enabled": false,
           "td_height_ratio": 1.0,
           "td_length_ratio": 0.5,
           "td_maxheight": 2.0,
@@ -544,6 +527,7 @@
       "pin_to_pin": "error",
       "power_pin_not_driven": "error",
       "same_local_global_label": "warning",
+      "same_local_global_power": "warning",
       "similar_label_and_power": "warning",
       "similar_labels": "warning",
       "similar_power": "warning",
@@ -617,7 +601,7 @@
       "/Shift Registers/PCLK": "rgb(244, 0, 255)",
       "/Shift Registers/PLOAD": "rgb(254, 0, 255)"
     },
-    "netclass_assignments": null,
+    "netclass_assignments": {},
     "netclass_patterns": []
   },
   "pcbnew": {
@@ -677,19 +661,19 @@
           "group_by": true,
           "label": "DNP",
           "name": "${DNP}",
-          "show": true
+          "show": false
         },
         {
           "group_by": true,
           "label": "Exclude from BOM",
           "name": "${EXCLUDE_FROM_BOM}",
-          "show": true
+          "show": false
         },
         {
           "group_by": true,
           "label": "Exclude from Board",
           "name": "${EXCLUDE_FROM_BOARD}",
-          "show": true
+          "show": false
         },
         {
           "group_by": true,
@@ -701,7 +685,7 @@
           "group_by": false,
           "label": "Datasheet",
           "name": "Datasheet",
-          "show": true
+          "show": false
         },
         {
           "group_by": false,
@@ -819,13 +803,13 @@
         "uuid": "be6d9fe2-0370-45e3-a19a-dd8d443c5e22"
       }
     ],
-    "used_designators": "U61,#FLG3,D8-11,#PWR184-192,R1,R13",
+    "used_designators": "#FLG3,#PWR184-193,D8-11,J1,R1,R13,U53-54,U61",
     "variants": []
   },
   "sheets": [
     [
       "be6d9fe2-0370-45e3-a19a-dd8d443c5e22",
-      "S-100 Hitachi Graphics"
+      "cadzilla"
     ],
     [
       "7d287867-962d-490f-bd77-409be621837e",

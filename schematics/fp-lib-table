@@ -1,4 +1,4 @@
 (fp_lib_table
 	(version 7)
-	(lib (name "S-100") (type "KiCad") (uri "/mnt/Onyx_D/Projects/Circuit Boards/Kicad Libraries/User-Footprints/S-100") (options "") (descr ""))
+	(lib (name "S-100") (type "KiCad") (uri "${KIPRJMOD}/libraries/cadzilla.pretty") (options "") (descr "CADzilla project footprints"))
 )

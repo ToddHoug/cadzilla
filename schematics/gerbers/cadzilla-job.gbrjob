@@ -3,15 +3,15 @@
     "GenerationSoftware": {
       "Vendor": "KiCad",
       "Application": "Pcbnew",
-      "Version": "10.0.6-10.0.6~ubuntu24.04.1"
+      "Version": "10.0.8-10.0.8~ubuntu24.04.1"
     },
-    "CreationDate": "2026-10-04T18:59:12-05:00"
+    "CreationDate": "2026-12-01T22:21:58-06:00"
   },
   "GeneralSpecs": {
     "ProjectId": {
-      "Name": "S-100 Hitachi Graphics",
-      "GUID": "532d3130-3020-4486-9974-616368692047",
-      "Revision": "rev?"
+      "Name": "cadzilla",
+      "GUID": "6361647a-696c-46c6-912e-6b696361645f",
+      "Revision": "B"
     },
     "Size": {
       "X": 253.8,
@@ -43,67 +43,67 @@
   ],
   "FilesAttributes": [
     {
-      "Path": "S-100 Hitachi Graphics-F_Cu.gbr",
+      "Path": "cadzilla-F_Cu.gbr",
       "FileFunction": "Copper,L1,Top",
       "FilePolarity": "Positive"
     },
     {
-      "Path": "S-100 Hitachi Graphics-In1_Cu.gbr",
+      "Path": "cadzilla-In1_Cu.gbr",
       "FileFunction": "Copper,L2,Inr",
       "FilePolarity": "Positive"
     },
     {
-      "Path": "S-100 Hitachi Graphics-In2_Cu.gbr",
+      "Path": "cadzilla-In2_Cu.gbr",
       "FileFunction": "Copper,L3,Inr",
       "FilePolarity": "Positive"
     },
     {
-      "Path": "S-100 Hitachi Graphics-In3_Cu.gbr",
+      "Path": "cadzilla-In3_Cu.gbr",
       "FileFunction": "Copper,L4,Inr",
       "FilePolarity": "Positive"
     },
     {
-      "Path": "S-100 Hitachi Graphics-In4_Cu.gbr",
+      "Path": "cadzilla-In4_Cu.gbr",
       "FileFunction": "Copper,L5,Inr",
       "FilePolarity": "Positive"
     },
     {
-      "Path": "S-100 Hitachi Graphics-B_Cu.gbr",
+      "Path": "cadzilla-B_Cu.gbr",
       "FileFunction": "Copper,L6,Bot",
       "FilePolarity": "Positive"
     },
     {
-      "Path": "S-100 Hitachi Graphics-F_Paste.gbr",
+      "Path": "cadzilla-F_Paste.gbr",
       "FileFunction": "SolderPaste,Top",
       "FilePolarity": "Positive"
     },
     {
-      "Path": "S-100 Hitachi Graphics-B_Paste.gbr",
+      "Path": "cadzilla-B_Paste.gbr",
       "FileFunction": "SolderPaste,Bot",
       "FilePolarity": "Positive"
     },
     {
-      "Path": "S-100 Hitachi Graphics-F_Silkscreen.gbr",
+      "Path": "cadzilla-F_Silkscreen.gbr",
       "FileFunction": "Legend,Top",
       "FilePolarity": "Positive"
     },
     {
-      "Path": "S-100 Hitachi Graphics-B_Silkscreen.gbr",
+      "Path": "cadzilla-B_Silkscreen.gbr",
       "FileFunction": "Legend,Bot",
       "FilePolarity": "Positive"
     },
     {
-      "Path": "S-100 Hitachi Graphics-F_Mask.gbr",
+      "Path": "cadzilla-F_Mask.gbr",
       "FileFunction": "SolderMask,Top",
       "FilePolarity": "Negative"
     },
     {
-      "Path": "S-100 Hitachi Graphics-B_Mask.gbr",
+      "Path": "cadzilla-B_Mask.gbr",
       "FileFunction": "SolderMask,Bot",
       "FilePolarity": "Negative"
     },
     {
-      "Path": "S-100 Hitachi Graphics-Edge_Cuts.gbr",
+      "Path": "cadzilla-Edge_Cuts.gbr",
       "FileFunction": "Profile",
       "FilePolarity": "Positive"
     }
