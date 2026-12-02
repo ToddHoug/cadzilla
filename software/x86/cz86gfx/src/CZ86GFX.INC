@@ -17,7 +17,7 @@
 ;   - the ACRTC FIFO and control registers take a word OUT DX,AX
 ;     (host_bus = "16"); every port access is in CZPORT.A86
 ;
-CZ86VER EQU     0106H           ;1.6
+CZ86VER EQU     0107H           ;1.7
 ;
 ;
 ; ---- board I/O map: one 8-port block, base set by SW1-1..SW1-5 ----

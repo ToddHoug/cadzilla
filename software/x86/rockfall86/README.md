@@ -2,7 +2,7 @@
 
 The 8086 CP/M-86 port of [`software/z88dk/rockfall`](../../z88dk/rockfall/) for the
 board's 16-bit side (RASM86 + LINK86, run on pascal100's cadzilla86 machine).
-Links cz86gfx 1.6 (pinned in `cz86gfx.version`).
+Links cz86gfx 1.7 (pinned in `cz86gfx.version`).
 
 ```
 software/x86/rockfall86/build.sh          # builds build/*.CMD onto work/'s A:

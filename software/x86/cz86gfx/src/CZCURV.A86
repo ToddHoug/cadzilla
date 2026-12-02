@@ -260,22 +260,56 @@ N0X:    RET
 ; CZARC -- arc from CP. AL = command high byte: OPAARC, OPRARC, OPAEAR
 ; or OPREAR, +DIRCW for clockwise. DS:SI = its parameter table: Xc,Yc,
 ; Xe,Ye, preceded by a,b for the elliptical ones (a : b = rx^2 : ry^2).
-; Returns SI just past the table, NC; or, for an elliptical arc too big
-; to draw, CF and nothing drawn (CP unchanged).
+; Returns SI just past the table, NC; or CF and nothing drawn (CP
+; unchanged) for a circular arc with no end ray (below), or an
+; elliptical arc too big to draw. The table is never written.
+; Preserves BX, CX, DI; clobbers AX, DX.
+;
+; A circular arc (AARC, RARC) whose end point E lies outside the circle
+; through CP can never end on the real HD63484; one with E on or inside
+; always ended (docs/design/aarc-hang-test.md). So, with r^2 = |CP - C|^2
+; (an absolute arc reads CP back with CZGCP, after the queue drains; a
+; relative one has CP - C = -(dXc,dYc) in its table) and u,v = E - C:
+; if u^2 + v^2 > r^2, u and v are halved (toward 0) while u^2 + v^2 >
+; 4r^2, then walked toward C one Bresenham step at a time (the longer
+; axis every step, the other on the error) until u^2 + v^2 <= r^2, and
+; that E is sent in place of the table's. E on or inside goes as given.
+; Refused (CF): u = v = 0, or E moved onto C (r^2 = 0, or 1 with E on a
+; diagonal). Elliptical arcs are not corrected.
 ;
 ; An elliptical arc's X semi-axis is dX = sqrt(u^2 + v^2 * a/b), u,v
 ; being CP less the centre. So S = |u| + |v|*r, r the least with
 ; r^2 * b >= a, is at least dX. With S under 4096, a and b are halved
 ; together until both fit 13 - (the bits of S), as for ELPS: the ratio
-; can be coarser than the one asked for. Preserves BX, CX, DI;
-; clobbers AX, DX.
+; can be coarser than the one asked for.
 ;
 CZARC:  PUSH    BX
         PUSH    CX
         PUSH    DI
         TEST    AL,08H          ;elliptical?
-        JNZ     EARC
-        CALL    CZCMD           ;circular: the command and 4 words
+        JZ      CARC
+        JMP     EARC
+CARC:   MOV     EOP,AL          ;no: circular
+        MOV     ETBL,SI
+        TEST    AL,04H          ;relative?
+        JNZ     CAREL
+        PUSH    SI              ;no: CP - C, from CP read back
+        CALL    CZGCP
+        POP     SI
+        SUB     BX,[SI]
+        SUB     CX,2[SI]
+        JMP     CAR2
+CAREL:  MOV     BX,[SI]         ;yes: -(dXc,dYc); the sign doesn't
+        MOV     CX,2[SI]        ;matter to its square
+CAR2:   CALL    SUMSQ           ;AR2 = r^2
+        MOV     AR2L,AX
+        MOV     AR2H,DX
+        CALL    CAFIX           ;AU,AV = u,v; NZ if E was moved
+        JC      CAREF           ;no end ray
+        JNZ     CAMOV
+        MOV     AL,EOP          ;E on or inside: the table as it is
+        CALL    CZCMD
+        MOV     SI,ETBL
         MOV     CX,4
         CALL    CZSEND
         CLC
@@ -283,6 +317,26 @@ ARCRET: POP     DI
         POP     CX
         POP     BX
         RET
+CAREF:  MOV     SI,ETBL         ;refused: SI past the table, CF
+        ADD     SI,8
+        STC
+        JMP     ARCRET
+CAMOV:  MOV     AL,EOP          ;moved: Xc,Yc from the table
+        CALL    CZCMD
+        MOV     SI,ETBL
+        MOV     CX,2
+        CALL    CZSEND
+        MOV     SI,ETBL         ;then Xe = Xc + u, Ye = Yc + v (an
+        MOV     AX,AU           ;absolute arc), or dXe = dXc + u,
+        ADD     AX,[SI]         ;dYe = dYc + v (a relative one)
+        CALL    CZPUTW
+        MOV     AX,AV
+        ADD     AX,2[SI]
+        CALL    CZPUTW
+        ADD     SI,8            ;SI past the table
+        CLC
+        JMP     ARCRET
+;
 EARC:   MOV     EOP,AL
         MOV     ETBL,SI
         LODSW                   ;EA = a, EB = b, at least 1
@@ -373,6 +427,130 @@ EREF:   MOV     SI,ETBL         ;refused: SI past the table, CF
         STC
         JMP     ARCRET
 ;
+; CAFIX -- the end point correction. ETBL = the arc's table (Xc,Yc,Xe,Ye),
+; AR2 = r^2. Returns AU,AV = u,v, moved onto or inside the circle, with
+; NC ZF if they were already, NC NZ if they were moved; CF if there is
+; no end ray (u = v = 0 at the end). Clobbers AX, BX, CX, DX, SI, DI.
+;
+; Halving and stepping work on |u|, |v| (BX, CX), the signs put back at
+; the end; DX:AX holds u^2 + v^2 throughout, a step of m to m-1 taking
+; 2m-1 off it.
+;
+CAFIX:  MOV     SI,ETBL
+        MOV     BX,4[SI]        ;u = Xe - Xc
+        SUB     BX,[SI]
+        MOV     AU,BX
+        MOV     CX,6[SI]        ;v = Ye - Yc
+        SUB     CX,2[SI]
+        MOV     AV,CX
+        CALL    SUMSQ           ;DX:AX = u^2 + v^2
+        CALL    OUTSD           ;outside the circle?
+        JC      CAOUT
+        OR      AX,DX           ;no: refused if u = v = 0
+        JNZ     CAIN
+        STC
+        RET
+CAIN:   XOR     AX,AX           ;else NC, ZF: as it is
+        RET
+CAOUT:  OR      BX,BX           ;BX, CX = |u|, |v|
+        JNS     CAO1
+        NEG     BX
+CAO1:   OR      CX,CX
+        JNS     CAO2
+        NEG     CX
+CAO2:   PUSH    AX              ;AR4 = 4r^2
+        PUSH    DX
+        MOV     AX,AR2L
+        MOV     DX,AR2H
+        SHL     AX,1
+        RCL     DX,1
+        SHL     AX,1
+        RCL     DX,1
+        MOV     AR4L,AX
+        MOV     AR4H,DX
+        POP     DX
+        POP     AX
+CAHLV:  CMP     AR4H,DX         ;u^2 + v^2 > 4r^2?
+        JNE     CAH1
+        CMP     AR4L,AX
+CAH1:   JNC     CAH9
+        SHR     BX,1            ;yes: halve u and v
+        SHR     CX,1
+        CALL    SUMSQ
+        JMP     CAHLV
+CAH9:   CALL    OUTSD           ;still outside?
+        JNC     CADONE
+        XOR     SI,SI           ;yes: walk. The longer axis in BX
+        CMP     BX,CX
+        JAE     CAW0
+        XCHG    BX,CX           ;|v| > |u|: swap them
+        INC     SI
+CAW0:   MOV     ASWP,SI
+        MOV     AU0,BX          ;AU0, AV0 = the two at the start
+        MOV     AV0,CX
+        MOV     DI,BX           ;DI = the error, AU0 / 2
+        SHR     DI,1
+CAWLP:  MOV     SI,BX           ;a step along the longer axis
+        SHL     SI,1
+        DEC     SI
+        SUB     AX,SI
+        SBB     DX,0
+        DEC     BX
+        SUB     DI,AV0          ;error -= AV0
+        JNS     CAW1
+        ADD     DI,AU0          ;below 0: error += AU0, and a step
+        MOV     SI,CX           ;along the other axis
+        SHL     SI,1
+        DEC     SI
+        SUB     AX,SI
+        SBB     DX,0
+        DEC     CX
+CAW1:   CALL    OUTSD
+        JC      CAWLP
+        CMP     ASWP,0          ;inside: swap back
+        JE      CADONE
+        XCHG    BX,CX
+CADONE: OR      AX,DX           ;moved onto C: refused
+        JNZ     CAD1
+        STC
+        RET
+CAD1:   CMP     AU,0            ;AU, AV = |u|, |v| with their signs back
+        JGE     CAD2
+        NEG     BX
+CAD2:   MOV     AU,BX
+        CMP     AV,0
+        JGE     CAD3
+        NEG     CX
+CAD3:   MOV     AV,CX
+        MOV     AL,1            ;NC, NZ: moved
+        OR      AL,AL
+        RET
+;
+; OUTSD -- CF if DX:AX > AR2 (u^2 + v^2 > r^2: E outside). Preserves
+; all registers but the flags.
+;
+OUTSD:  CMP     AR2H,DX
+        JNE     OSD1
+        CMP     AR2L,AX
+OSD1:   RET
+;
+; SUMSQ -- DX:AX = BX^2 + CX^2 (BX, CX signed).
+; Preserves BX, CX, SI, DI.
+;
+SUMSQ:  PUSH    SI
+        PUSH    DI
+        MOV     AX,CX
+        IMUL    AX
+        MOV     SI,AX
+        MOV     DI,DX
+        MOV     AX,BX
+        IMUL    AX
+        ADD     AX,SI
+        ADC     DX,DI
+        POP     DI
+        POP     SI
+        RET
+;
         DSEG
 ;
 ; COSTAB -- cos(j*pi/128) * 8000H, j = 0-64
@@ -407,5 +585,14 @@ EB      DW      0
 EU      DW      0               ;u, v: CP less the centre
 EV      DW      0
 ER      DW      0               ;r
+AR2L    DW      0               ;CZARC, circular: r^2
+AR2H    DW      0
+AR4L    DW      0               ;4r^2
+AR4H    DW      0
+AU      DW      0               ;u, v: E less the centre
+AV      DW      0
+AU0     DW      0               ;the walk: the longer and the other
+AV0     DW      0               ;axis at its start
+ASWP    DW      0               ;nonzero if |v| > |u| (swapped)
 ;
         END
