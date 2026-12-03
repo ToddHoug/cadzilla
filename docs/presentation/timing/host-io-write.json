@@ -1,0 +1,71 @@
+{
+ "signal": [
+  {
+   "name": "bus state",
+   "wave": "=.=.=.=.=.",
+   "data": [
+    "T1",
+    "T2",
+    "Tw",
+    "Tw",
+    "T3"
+   ]
+  },
+  {
+   "name": "pSYNC",
+   "wave": "1.0......."
+  },
+  {
+   "name": "p~STVAL",
+   "wave": "0.1......."
+  },
+  {
+   "name": "A0-A7, sOUT",
+   "wave": "=.........",
+   "data": [
+    "port 70H / 72H, sOUT = 1"
+   ]
+  },
+  {
+   "name": "IODEC (U60 latch)",
+   "wave": "01........"
+  },
+  {
+   "name": "RDY (U45, open collector)",
+   "wave": "z0......z.",
+   "node": ".a......b."
+  },
+  {
+   "name": "DO (write data)",
+   "wave": "x.=.......",
+   "data": [
+    "data"
+   ]
+  },
+  {
+   "name": "p~WR",
+   "wave": "1...0...1."
+  },
+  {
+   "name": "ACRTC ~CS",
+   "wave": "1....0..1."
+  },
+  {
+   "name": "ACRTC ~DTACK",
+   "wave": "1......0.1"
+  },
+  {
+   "name": "DONE (U45 state)",
+   "wave": "0........1"
+  }
+ ],
+ "edge": [
+  "a~>b wait states until ~DTACK"
+ ],
+ "head": {
+  "text": "Host I/O write to the ACRTC, Rev B (qualitative, not to scale)"
+ },
+ "foot": {
+  "text": "IODEC opens with pSYNC/p~STVAL and latches the decode; U45 pulls RDY at once (an 8080 only asserts p~WR in wait states). ~CS = IODEC & ACR & sOUT & p~WR. ~DTACK releases RDY; the ACRTC latches the data on ~CS's trailing edge."
+ }
+}

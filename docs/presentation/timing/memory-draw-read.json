@@ -1,0 +1,83 @@
+{
+ "signal": [
+  {
+   "name": "PCLK (64 MHz)",
+   "wave": "p..............."
+  },
+  {
+   "name": "2CLK",
+   "wave": "0...1...0...1...",
+   "node": "a.......b.......",
+   "phase": 0
+  },
+  {
+   "name": "MCYC",
+   "wave": "0.......1......."
+  },
+  {
+   "name": "~AS",
+   "wave": "10..1..........."
+  },
+  {
+   "name": "ALE (U55)",
+   "wave": "01..0..........."
+  },
+  {
+   "name": "~DRAW",
+   "wave": "1...0..........."
+  },
+  {
+   "name": "MRD",
+   "wave": "x...1...........",
+   "data": []
+  },
+  {
+   "name": "MAD0-15",
+   "wave": "x2......z....4..",
+   "data": [
+    "draw address",
+    "read data"
+   ]
+  },
+  {
+   "name": "MA0-2 (bank)",
+   "wave": "x.....3.........",
+   "data": [
+    "bank n"
+   ]
+  },
+  {
+   "name": "~MCEn (one bank)",
+   "wave": "1......0........"
+  },
+  {
+   "name": "MDIR (U55)",
+   "wave": "x...=...........",
+   "data": [
+    "B->A read"
+   ]
+  },
+  {
+   "name": "~MOEn",
+   "wave": "1..........0...."
+  },
+  {
+   "name": "~MDENn",
+   "wave": "1...........0..."
+  },
+  {
+   "name": "ACRTC samples data",
+   "wave": "0..............1"
+  }
+ ],
+ "head": {
+  "text": "CADzilla drawing read: the critical path (1 tick = 15.625 ns at 64 MHz)",
+  "tick": 0
+ },
+ "foot": {
+  "text": "MCYC 40 + GAL 10 + SRAM tDOE 22 + 74F245 7 + ACRTC setup 40 = 119 of the 125 ns data half: +6 ns margin. Data latched at F3 (250 ns)."
+ },
+ "config": {
+  "hscale": 2
+ }
+}

@@ -1,0 +1,67 @@
+{
+ "signal": [
+  {
+   "name": "bus state",
+   "wave": "=.=.=.=.=.",
+   "data": [
+    "T1",
+    "T2",
+    "Tw",
+    "Tw",
+    "T3"
+   ]
+  },
+  {
+   "name": "pSYNC",
+   "wave": "1.0......."
+  },
+  {
+   "name": "p~STVAL",
+   "wave": "0.1......."
+  },
+  {
+   "name": "A0-A7, sINP",
+   "wave": "=.........",
+   "data": [
+    "port 70H / 72H, sINP = 1"
+   ]
+  },
+  {
+   "name": "IODEC (U60 latch)",
+   "wave": "01........"
+  },
+  {
+   "name": "pDBIN",
+   "wave": "0...1...0."
+  },
+  {
+   "name": "RDY (U45, open collector)",
+   "wave": "z0......z."
+  },
+  {
+   "name": "ACRTC ~CS",
+   "wave": "1....0..1."
+  },
+  {
+   "name": "U40 ~OE (HD0-7 -> DI)",
+   "wave": "1....0..1."
+  },
+  {
+   "name": "DI (read data)",
+   "wave": "z......=z.",
+   "data": [
+    "data"
+   ]
+  },
+  {
+   "name": "ACRTC ~DTACK",
+   "wave": "1......0.1"
+  }
+ ],
+ "head": {
+  "text": "Host I/O read from the ACRTC, Rev B (qualitative, not to scale)"
+ },
+ "foot": {
+  "text": "~CS = IODEC & ACR & sINP & pDBIN; the read buffer is on only inside pDBIN. A 16-bit read (sXTRQ at +2) uses U38 + U39 instead and answers ~SIXTN."
+ }
+}

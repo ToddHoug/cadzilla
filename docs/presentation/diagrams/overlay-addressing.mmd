@@ -1,0 +1,23 @@
+%% SPDX-License-Identifier: GPL-3.0-or-later
+%% Copyright (C) 2026 Todd Houg
+%% Overlay (U19) address mux, U52-U54 GAL16V8, selected by OADISP (U55).
+flowchart TB
+  MA["Latched ACRTC address<br/>MA0-MA19"]
+  OLSEL["MODE bit 4 OLSEL<br/>(U41 Q4)"]
+  DRAWN["ACRTC ~DRAW"]
+  U55["U55: OADISP = !DRAW"]
+  subgraph MUX["U52-U54 overlay address mux"]
+    D0["OADISP = 0 (drawing a CHR screen)<br/>OA0-OA15 = MA0-MA15<br/>OA16 = OLSEL"]
+    D1["OADISP = 1 (display fetch)<br/>OA0-OA16 = MA3-MA19<br/>= frame display address >> 3"]
+  end
+  U19[("U19 overlay SRAM<br/>128K x 16 = 2M one-bit pixels<br/>lower half / upper half")]
+  U6["U6 74F676<br/>bit 0 shifts out first = leftmost pixel"]
+  BT["Bt453 OL1<br/>overlay colour 2 when OLEN = 1"]
+
+  DRAWN --> U55 --> MUX
+  MA --> D0
+  MA --> D1
+  OLSEL --> D0
+  D0 --> U19
+  D1 --> U19
+  U19 -- "16 bits per 16-pixel fetch" --> U6 --> BT

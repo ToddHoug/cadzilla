@@ -1,0 +1,39 @@
+{
+ "signal": [
+  {
+   "name": "line phase",
+   "wave": "2.....3........4...............................................................5....",
+   "data": [
+    "sync 6 M",
+    "back porch 9 M",
+    "active 64 M = 1024 px",
+    "front 5 M"
+   ]
+  },
+  {
+   "name": "~HSYNC (ACRTC)",
+   "wave": "0.....1............................................................................."
+  },
+  {
+   "name": "display fetch",
+   "wave": "0.............1...............................................................0....."
+  },
+  {
+   "name": "~DISP1 (ACRTC)",
+   "wave": "1..............0..............................................................1....."
+  },
+  {
+   "name": "~BLANK (U48, 1 = shown)",
+   "wave": "0..............1...............................................................0...."
+  }
+ ],
+ "head": {
+  "text": "1024x768 line at 64 MHz: HSR 5306H, HDR 083EH (1 tick = 1 memory cycle = 16 px = 250 ns; 84 M = 21.0 us = 47.619 kHz)"
+ },
+ "foot": {
+  "text": "HDW + 2 = 64 fetches, the first one cycle before ~DISP1; ~BLANK follows the fetches, so it is HDW + 2 words wide. Front porch (HC+1)-HSW-(HDS+1)-(HDW+1) = 6 >= 5. Sync polarity at the connector is set by MODE HSPOL."
+ },
+ "config": {
+  "hscale": 1
+ }
+}

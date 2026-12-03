@@ -1,0 +1,82 @@
+{
+ "signal": [
+  {
+   "name": "PCLK (64 MHz)",
+   "wave": "p..............."
+  },
+  {
+   "name": "2CLK",
+   "wave": "0...1...0...1...",
+   "node": "a.......b.......",
+   "phase": 0
+  },
+  {
+   "name": "MCYC",
+   "wave": "0.......1......."
+  },
+  {
+   "name": "~AS",
+   "wave": "10..1..........."
+  },
+  {
+   "name": "ALE (U55)",
+   "wave": "01..0..........."
+  },
+  {
+   "name": "~DRAW",
+   "wave": "1..............."
+  },
+  {
+   "name": "MAD0-15",
+   "wave": "x2......z.......",
+   "data": [
+    "display address"
+   ]
+  },
+  {
+   "name": "MA0-19 (latched)",
+   "wave": "x.3.............",
+   "data": [
+    "word a (GAI = 8: banks 0-7 + overlay at a>>3)"
+   ]
+  },
+  {
+   "name": "FETCH (U48)",
+   "wave": "0.1............."
+  },
+  {
+   "name": "~MCE0-7, ~OLCE",
+   "wave": "1..0............"
+  },
+  {
+   "name": "~MOE0-7, ~OLOE",
+   "wave": "1.......0......."
+  },
+  {
+   "name": "SRAM data (PD, overlay)",
+   "wave": "x...........5...",
+   "data": [
+    "128 pixel bits + 16 overlay bits"
+   ]
+  },
+  {
+   "name": "74F245 data buffers",
+   "wave": "0...............",
+   "data": []
+  },
+  {
+   "name": "PLOAD / OLPLOAD",
+   "wave": "0..............1"
+  }
+ ],
+ "head": {
+  "text": "CADzilla display fetch, single access, 1024x768 (1 tick = 1 PCLK = 15.625 ns; memory cycle = 16 PCLK = 250 ns)",
+  "tick": 0
+ },
+ "foot": {
+  "text": "Idealised: MCYC lags 2CLK by up to 40 ns. Data valid by ~197 ns worst case; the 74F676s load on the falling PCLK inside PLOAD; ~BLANK clears one PCLK later. Buffers stay off (0 = disabled)."
+ },
+ "config": {
+  "hscale": 2
+ }
+}

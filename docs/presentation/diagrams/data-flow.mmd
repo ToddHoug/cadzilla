@@ -1,0 +1,28 @@
+%% SPDX-License-Identifier: GPL-3.0-or-later
+%% Copyright (C) 2026 Todd Houg
+%% CADzilla data flow: host commands, drawing cycles, display fetch.
+flowchart LR
+  CPU["Host CPU<br/>8080 / Z80 / 8086<br/>CP/M"]
+  subgraph CMD["1 Host to ACRTC (I/O ports only)"]
+    FIFO["ACRTC write FIFO<br/>OUT 72H: commands + parameters"]
+    ENG["ACRTC drawing processor<br/>X-Y to word address"]
+  end
+  subgraph DRAW["2 Drawing cycle (one word)"]
+    DADDR["MA0-2 pick 1 of 8 banks<br/>CHR=1 picks the overlay"]
+    DBUF["74F245 pair<br/>MAD to/from SRAM"]
+  end
+  subgraph DISP["3 Display fetch (GAI = 8)"]
+    ALL["All 8 banks + overlay read at once<br/>8 words = 16 px x 8 bits<br/>+ 1 overlay word = 16 bits"]
+    SHIFT["9 x 74F676 shifters<br/>load on PLOAD, shift at PCLK"]
+  end
+  RAM[("Video SRAM<br/>2 MB frame + 256 KB overlay")]
+  DAC["Bt453<br/>palette lookup<br/>OL1 = overlay colour 2"]
+  MON["Monitor<br/>RGB + H/V sync"]
+
+  CPU -- "OUT 70H/72H" --> FIFO --> ENG
+  CPU -- "OUT 74H-77H palette" --> DAC
+  CPU -- "OUT 71H MODE" --> DISP
+  ENG --> DADDR --> DBUF <--> RAM
+  ENG -. "display address, 1 per 16 px" .-> ALL
+  RAM --> ALL --> SHIFT -- "8-bit pixel + overlay bit<br/>per pixel clock" --> DAC --> MON
+  ENG -- "~HSYNC ~VSYNC" --> MON

@@ -1,0 +1,21 @@
+%% SPDX-License-Identifier: GPL-3.0-or-later
+%% Copyright (C) 2026 Todd Houg
+%% Rev B host I/O decode and handshake chain.
+flowchart LR
+  A["S-100 A7-A3<br/>sINP / sOUT"] --> U61["U61 GAL16V8-7<br/>compare with SW1-1..5<br/>IODEC8"]
+  SW["SW1-1..5<br/>base address"] --> U61
+  H["S-100 A15-A8"] --> U60
+  E16["SW1-7 EN16"] --> U60
+  U61 --> U60["U60 GAL16V8-7<br/>+ A15-A8 = 00H (if EN16)<br/>latched by pSYNC / p~STVAL<br/>IODEC"]
+  ST["pSYNC, p~STVAL"] --> U60
+  U60 --> U45["U45 GAL<br/>ACRTC ~CS = IODEC & ACR & (sINP&pDBIN | sOUT&p~WR)<br/>RDY pulled low until ~DTACK<br/>Bt453 ~CS/~RD/~WR"]
+  U60 --> U46["U46 GAL<br/>buffer enables + direction<br/>MODE write at +1<br/>RS = A1, C0/C1 = A0/A1"]
+  STR["pDBIN, p~WR, A2-A0, sXTRQ"] --> U45
+  STR --> U46
+  U45 -- "RDY via J1 (pRDY or XRDY)" --> BUS["S-100 bus"]
+  U45 -- "~SIXTN (16-bit at +2)" --> BUS
+  U45 --> ACR["U1 ACRTC"]
+  ACR -- "~DTACK" --> U45
+  U45 --> BT["U47 Bt453"]
+  U46 --> BUF["U38-U40 74F245"]
+  U46 --> MODE["U41 MODE register"]

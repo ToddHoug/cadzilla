@@ -1,0 +1,28 @@
+{
+ "signal": [
+  {
+   "name": "frame phase",
+   "wave": "2.3.4.......5.",
+   "data": [
+    "sync 6",
+    "back porch 29",
+    "active 768 lines",
+    "front 3"
+   ]
+  },
+  {
+   "name": "~VSYNC (ACRTC)",
+   "wave": "0.1..........."
+  },
+  {
+   "name": "~BLANK (1 = shown)",
+   "wave": "0...1.......0."
+  }
+ ],
+ "head": {
+  "text": "1024x768 frame: VSR 0326H (VC 806), VDR 1C06H (VDS 28, VSW 6). Not to scale."
+ },
+ "foot": {
+  "text": "806 lines x 21.0 us = 16.93 ms = 59.08 Hz. First active line VDS + 1 = 29 lines after ~VSYNC ends. 800x600: 4/23/600/1 (628). 640x480: 2/33/480/10 (525)."
+ }
+}

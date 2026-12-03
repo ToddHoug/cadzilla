@@ -1,0 +1,39 @@
+%% SPDX-License-Identifier: GPL-3.0-or-later
+%% Copyright (C) 2026 Todd Houg
+%% CADzilla software stack.
+flowchart TB
+  subgraph APPS["Programs"]
+    A1["gfxdemo / z88demo / cgfxdemo"]
+    A2["autodemo, rockfall"]
+    A3["dxfview (DXF CAD viewer)"]
+    A4["czbasic"]
+    A5["DR Graph via GSX-80 + ddcz driver"]
+    A6["testpat, czflick, czptest, arctest"]
+    A8["czdiag, czdiag86<br/>(standalone, no library)"]
+    A7["8086: demo86, autodemo86, rockfall86, czptest86, czdiag86"]
+  end
+  subgraph LIBS["Graphics libraries (same API, pinned releases)"]
+    L1["czgfx 1.7<br/>M80/L80, 8080"]
+    L2["cz88gfx 1.7<br/>z80asm + C (zcc)<br/>8080 / 8085 / Z80"]
+    L3["cz86gfx 1.7<br/>RASM86/LINK86, 8086"]
+  end
+  subgraph OS["Operating system"]
+    O1["CP/M 2.2 (62K)"]
+    O2["CP/M-86 1.1"]
+  end
+  subgraph HW["Hardware"]
+    H1["Altair 8800 / S-100 8-bit host"]
+    H2["IEEE 696 8086 host (16-bit I/O)"]
+    H3["CADzilla board<br/>ports 70H-77H"]
+  end
+  subgraph EMU["Emulators"]
+    E1["altairsim (CP/M 2.2 + CADzilla model)"]
+    E2["pascal100 (CP/M-86 + CADzilla 16-bit)"]
+  end
+  A1 & A2 & A3 & A4 & A5 & A6 --> L1 & L2
+  A7 --> L3
+  A8 --> OS
+  L1 & L2 --> O1 --> H1 --> H3
+  L3 --> O2 --> H2 --> H3
+  E1 -. "models" .- H1
+  E2 -. "models" .- H2

@@ -1,0 +1,83 @@
+{
+ "signal": [
+  {
+   "name": "PCLK (64 MHz)",
+   "wave": "p..............."
+  },
+  {
+   "name": "2CLK",
+   "wave": "0...1...0...1...",
+   "node": "a.......b.......",
+   "phase": 0
+  },
+  {
+   "name": "MCYC",
+   "wave": "0.......1......."
+  },
+  {
+   "name": "~AS",
+   "wave": "10..1..........."
+  },
+  {
+   "name": "ALE (U55)",
+   "wave": "01..0..........."
+  },
+  {
+   "name": "~DRAW",
+   "wave": "1...0..........."
+  },
+  {
+   "name": "MRD",
+   "wave": "0..............."
+  },
+  {
+   "name": "CHR",
+   "wave": "x...0...........",
+   "data": []
+  },
+  {
+   "name": "MAD0-15",
+   "wave": "x2......x...4...",
+   "data": [
+    "draw address",
+    "write data"
+   ]
+  },
+  {
+   "name": "MA0-2 (bank)",
+   "wave": "x.....3.........",
+   "data": [
+    "bank n"
+   ]
+  },
+  {
+   "name": "~MCEn (one bank)",
+   "wave": "1......0........"
+  },
+  {
+   "name": "MDIR (U55)",
+   "wave": "x...=...........",
+   "data": [
+    "A->B write"
+   ]
+  },
+  {
+   "name": "~MDENn",
+   "wave": "1..........0...."
+  },
+  {
+   "name": "~MWE (U55)",
+   "wave": "1...........0..."
+  }
+ ],
+ "head": {
+  "text": "CADzilla drawing write (1 tick = 15.625 ns at 64 MHz; F1 = 0, F2 = 125 ns, R2 = 187.5 ns, F3 = 250 ns)",
+  "tick": 0
+ },
+ "foot": {
+  "text": "~MWE = DRAW & !MRD & MCYC & 2CLK: low from R2 to F3, shared by U11-U19; the chip enables pick the target. CHR = 1 targets the overlay U19 (~OLCE, ~OLDEN) instead. Write-data setup margin +26 ns."
+ },
+ "config": {
+  "hscale": 2
+ }
+}

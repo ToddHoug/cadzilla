@@ -1,0 +1,77 @@
+%% SPDX-License-Identifier: GPL-3.0-or-later
+%% Copyright (C) 2026 Todd Houg
+%% CADzilla Rev B system block diagram: one subgraph per schematic sheet.
+flowchart LR
+  subgraph S100["S-100 bus (IEEE 696)"]
+    BUS["P1 edge connector<br/>A0-A15, DO/DI, sINP/sOUT,<br/>pDBIN, p~WR, pSYNC, p~STVAL,<br/>RDY, sXTRQ/~SIXTN, ~RESET, IRQ"]
+  end
+  subgraph IF["S100 Interface"]
+    SW1["SW1 DIP<br/>base addr, bus width,<br/>16-bit decode, IRQ"]
+    DEC["U61 + U60 GAL16V8-7<br/>A7-A3 compare, A15-A8,<br/>IODEC latch (pSYNC/p~STVAL)"]
+    STB["U45 GAL<br/>ACRTC ~CS, R/~W, RDY,<br/>~SIXTN, Bt453 strobes"]
+    BUF["U46 GAL + U38-U40 74F245<br/>host data buffers HD0-15"]
+    MODE["U41 74LS273<br/>MODE register (port +1)"]
+  end
+  subgraph ACRTC["ACRTC"]
+    U1["U1 HD63484-8<br/>drawing engine, FIFOs,<br/>display timing"]
+  end
+  subgraph MI["Memory Interface"]
+    LAT["U49/U50 74ALS573<br/>MAD0-15 to MA0-15"]
+    HI["U51 74LS244<br/>MA16-19"]
+    CTL["U55-U58 GAL16V8<br/>ALE, ~MWE, ~MCE0-7,<br/>~MOE0-7, ~MDEN0-7, overlay strobes"]
+    MUX["U52-U54 GAL16V8<br/>overlay address mux"]
+  end
+  subgraph MEM["Memory"]
+    FB["U11-U18 CY62136 x8<br/>2 MB frame buffer, 8 bpp"]
+    OL["U19 CY62136<br/>256 KB overlay, 1 bpp"]
+  end
+  subgraph DB["Data Buffers"]
+    F245["U20-U37 74F245 x18<br/>SRAM data to MAD (drawing only)"]
+  end
+  subgraph SH["Shifters"]
+    SR["U2-U10 74F676 x9<br/>16-bit PISO: 8 pixel bit-planes<br/>+ overlay (U6)"]
+  end
+  subgraph VO["Video Out"]
+    CLK["Y1 oscillator<br/>64 / 40 / 25.175 MHz"]
+    U48["U48 GAL16V8-7<br/>2CLK divider, FETCH,<br/>PLOAD, ~BLANK, SCROFF"]
+    DAC["U47 Bt453 RAMDAC<br/>256x24 palette, 3 DACs"]
+    J2["J2 header<br/>R G B HSYNC VSYNC"]
+  end
+  subgraph PWR["Power"]
+    REG["U59 LM1084-5.0<br/>+8 V to +5 V"]
+  end
+
+  BUS --- SW1
+  BUS --> DEC --> STB
+  DEC --> BUF
+  BUS <--> BUF
+  BUF <-- "HD0-15" --> U1
+  BUF --> MODE
+  BUF <-- "HD0-7" --> DAC
+  STB --> U1
+  STB --> DAC
+  U1 -- "MAD0-15" --> LAT
+  U1 -- "MA16-19" --> HI
+  U1 -- "~AS ~DRAW MRD CHR MCYC" --> CTL
+  LAT --> FB
+  LAT --> MUX --> OL
+  HI --> FB
+  HI --> MUX
+  CTL --> FB
+  CTL --> OL
+  CTL --> F245
+  FB <--> F245
+  OL <--> F245
+  F245 <-- "MAD0-15" --> U1
+  FB -- "128 bits / fetch" --> SR
+  OL -- "16 bits / fetch" --> SR
+  CLK --> U48
+  U48 -- "2CLK" --> U1
+  U48 -- "PCLK, PLOAD" --> SR
+  U48 -- "FETCH" --> CTL
+  U48 -- "~BLANK" --> DAC
+  SR -- "P0-P7, OL1" --> DAC
+  MODE -- "HSPOL VSPOL AMODE OLEN OLSEL SCROFF" --> U48
+  DAC --> J2
+  DEC -- "HSYNC VSYNC" --> J2
+  REG -. "+5 V" .- U1
