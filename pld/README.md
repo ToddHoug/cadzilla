@@ -13,7 +13,7 @@ with no `b` version runs the same file on both revisions.
 |--------|--------------|--------------|------------------|------------------|----------|
 | U45    | `u45.jed` 03 | `u45b.jed` 03 | -15 or faster   | S100 Interface   | ACRTC chip select, RDY, Bt453 strobes |
 | U46    | `u46.jed` 05 | `u46b.jed` 02 | -15 or faster   | S100 Interface   | host data buffer enables, reset, MODE register write |
-| U48    | `u48.jed` 05 | `u48b.jed` 01 | **-7**          | Video Out        | dot clock divider, fetch decode, shift loads, ~BLANK; rev B: MODE bit 5 blanks |
+| U48    | `u48.jed` 05 | `u48b.jed` 02 | **-7**          | Video Out        | dot clock divider, fetch decode, shift loads, ~BLANK; rev B: MODE bit 5 ~DISPEN blanks the frame buffer |
 | U52    | 74ALS857     | `u52b.jed` 01 | -15 or faster   | Memory Interface | overlay address mux OA0-OA5 |
 | U53    | 74ALS857     | `u53b.jed` 01 | -15 or faster   | Memory Interface | overlay address mux OA6-OA11 |
 | U54    | 74ALS857     | `u54b.jed` 01 | -15 or faster   | Memory Interface | overlay address mux OA12-OA16, OLSEL |
@@ -55,10 +55,13 @@ writes its `.abs/.doc/.sim/.so/.wo` beside the source:
   OADISP as driving "74ALS857 U52-U54 S0"; on revision B it drives pin 11
   of the three GALs instead.
 - U48 has its own revision B source, `u48b.pld`. Pin 3 is the new MODE
-  register bit 5 (net DISPEN, U41 Q5; `SCROFF` in the source), where
-  revision A had the ACRTC's unused ~DISP1. Bit 5 = 1 blanks the whole
-  screen through ~BLANK, while sync and fetches keep running; it is 0
-  after reset, so software that never writes it keeps its picture. When
-  it clears, the picture comes back at the next fetched word. Its PCLK
-  (pin 12) no longer clocks the Bt453: U60's DACPCLK does, through R13.
-  The net is named DISPEN, but a 1 turns the display off.
+  register bit 5, ~DISPEN (net ~{DISPEN}, U41 Q5), where revision A had the
+  ACRTC's unused ~DISP1. ~DISPEN is the frame-buffer display enable and
+  is active low: 0 shows the frame buffer, 1 blanks it. It blanks only
+  the frame buffer, never the overlay: it holds off PLOAD, so the
+  frame-buffer 74F676s shift in zeros (pixel value 0, palette entry 0),
+  while OLPLOAD, FETCH and ~BLANK run as before and the overlay stays in
+  its overlay color. Sync keeps running. It is 0 after reset, so software
+  that never writes it keeps its picture. When it clears, the frame
+  buffer comes back at the next loaded word. Its PCLK (pin 12) no longer
+  clocks the Bt453: U60's DACPCLK does, through R13.

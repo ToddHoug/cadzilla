@@ -14,7 +14,8 @@ CADzilla is an S100 bus board based on the Hitachi HD63484 ACRTC combined with t
   - It is drawn through an ACRTC screen with CHR set in its Memory Width
     register. That screen must never be displayed.
   - MODE register bits: OLEN shows or hides the overlay; OLSEL picks
-    which 64K-word half a CHR screen addresses.
+    which 64K-word half a CHR screen addresses; ~DISPEN (bit 5, revision
+    B, active low) blanks the frame buffer only, never the overlay.
   - README.md, "MODE register", has the details.
 Includes: KiCAD schematics/PCB Layout, GAL PLD logic equations and programming files for the board's glue logic, and one or more software projects (assembly source) that target the
 board and can be assembled/run on real S100/Altair bus hardware or altairsim emulator.

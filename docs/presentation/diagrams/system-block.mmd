@@ -33,7 +33,7 @@ flowchart LR
   end
   subgraph VO["Video Out"]
     CLK["Y1 oscillator<br/>64 / 40 / 25.175 MHz"]
-    U48["U48 GAL16V8-7<br/>2CLK divider, FETCH,<br/>PLOAD, ~BLANK, SCROFF"]
+    U48["U48 GAL16V8-7<br/>2CLK divider, FETCH,<br/>PLOAD, ~BLANK, ~DISPEN"]
     DAC["U47 Bt453 RAMDAC<br/>256x24 palette, 3 DACs"]
     J2["J2 header<br/>R G B HSYNC VSYNC"]
   end
@@ -71,7 +71,7 @@ flowchart LR
   U48 -- "FETCH" --> CTL
   U48 -- "~BLANK" --> DAC
   SR -- "P0-P7, OL1" --> DAC
-  MODE -- "HSPOL VSPOL AMODE OLEN OLSEL SCROFF" --> U48
+  MODE -- "HSPOL VSPOL AMODE OLEN OLSEL ~DISPEN" --> U48
   DAC --> J2
   DEC -- "HSYNC VSYNC" --> J2
   REG -. "+5 V" .- U1

@@ -213,7 +213,7 @@ Both are qualitative and not to scale.
 | 2 | AMODE | Board access mode: 0 = single (2CLK = PCLK/8), 1 = interleaved (2CLK = PCLK/4). Must match the ACRTC OMR ACM field |
 | 3 | OLEN | Overlay enable: 1 = show the overlay. 0 = U6 loads zeros, so it is hidden, though its contents are kept |
 | 4 | OLSEL | Selects which 64K-word half of the overlay SRAM a CHR (drawing) screen addresses |
-| 5 | SCROFF | Screen off: 1 = blank the whole picture (frame + overlay) through ~BLANK, while sync and fetches keep running so the monitor stays locked. The schematic net is DISPEN |
+| 5 | ~DISPEN | Frame-buffer display enable, active low: 0 = frame buffer shown, 1 = frame buffer blanked (its shifters load zeros, so it shows palette entry 0). The overlay stays visible (OLEN controls it), and sync keeps running so the monitor stays locked |
 | 6–7 | — | Reserved, write 0 |
 
 - All bits are cleared by reset.
@@ -414,7 +414,8 @@ mode and PCLK/4 in interleaved mode. 2CLK at each mode:
 1. The ACRTC's ~HSYNC/~VSYNC go through U61/U60, which select their polarity.
 2. U48 makes ~BLANK from the display fetches, not from ~DISP1:
    - a word that was never fetched shows as black;
-   - SCROFF holds ~BLANK on.
+   - ~DISPEN high holds off PLOAD alone, so the frame buffer shows
+     palette entry 0 while the overlay stays visible.
 3. The Bt453 latches P0–P7, OL1 and ~BLANK on the edge that shifts the
    74F676s. Its clock is DACPCLK, an inverted copy of the dot clock from
    U60, separate from the shifters' PCLK.
@@ -665,7 +666,8 @@ Rev B design features, described as they are, not as a comparison.
   sit in one GAL16V8-7.
 - **Overlay address mux in GALs (U52–U54):** hazard-covered product terms
   keep the overlay address steady as OADISP switches.
-- **SCROFF (MODE bit 5):** a whole-screen blank with sync still running.
+- **~DISPEN (MODE bit 5):** an active-low frame-buffer enable that blanks
+  the frame buffer but not the overlay, with sync still running.
 - **Separate Bt453 clock (DACPCLK):** gives clean setup and hold for ~BLANK
   and the pixels at 64 MHz.
 

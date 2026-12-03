@@ -1,7 +1,7 @@
 Name     U48B ;
 PartNo   00 ;
-Date     12/01/26 ;
-Revision 01 ;
+Date     12/03/26 ;
+Revision 02 ;
 Designer Todd Houg ;
 Company  CADzilla ;
 Assembly CADzilla S-100 ACRTC board, rev B ;
@@ -15,17 +15,29 @@ Device   G16V8MS ;
  * U48 - GAL16V8, sheet "Video Out" (revision B boards)
  *
  * Revision A's u48.pld revision 05 with two revision B changes:
- *   - Pin 3 is MODE register bit 5 (net DISPEN, U41 Q5), called SCROFF
- *     here: 1 blanks the whole screen (frame buffer and overlay) through
- *     ~BLANK. U41 clears it on reset, so the display is on after reset
- *     and software that never writes bit 5 is unaffected. Sync, the
- *     fetch decode and the shift loads keep running, so the monitor
- *     stays locked. SCROFF reaches only the BLANK register: BLANK sets
- *     on the next PCLK edge after the bit is written (mid-word is fine,
- *     it is black either way), and after SCROFF clears it stays set
- *     until the next load ends, so the picture comes back at a word
- *     boundary. U41 is written asynchronously to CXCLK; one register
- *     sees it, so a metastable edge costs at most one PCLK of blank.
+ *   - Pin 3 is MODE register bit 5, ~DISPEN (net ~{DISPEN}, U41 Q5): the
+ *     frame-buffer display enable, active low. 0 shows the frame buffer,
+ *     1 blanks it. It blanks only the frame buffer, never the overlay
+ *     (OLEN controls that on its own): ~DISPEN gates PLOAD alone, so
+ *     while it is high the frame-buffer 74F676s (U2-U5, U7-U10) are not
+ *     loaded and shift in their serial-in zeros. The frame buffer then
+ *     shows as pixel value 0, i.e. Bt453 palette entry 0 (keep it black
+ *     for a black screen). OLPLOAD still follows OLEN and ~BLANK keeps
+ *     its normal timing, so overlay pixels stay in the overlay color.
+ *     Sync and the fetch decode keep running, so the monitor stays
+ *     locked. U41 clears bit 5 on reset, so the frame buffer is shown
+ *     after reset and software that never writes bit 5 is unaffected.
+ *     The frame buffer goes to 0 once the word being shown when the bit
+ *     is set has shifted out, and comes back at the next load after it
+ *     clears, at a word boundary. U41 is written asynchronously to
+ *     CXCLK; only the PLOAD register sees it, so a metastable edge costs
+ *     or keeps at most one word.
+ *     Since PLOAD can be held off, it no longer tells FETCH, PREV and
+ *     BLANK that a memory cycle loaded. They use the blank point (B0/B1)
+ *     and FETCH instead: at the blank point FETCH is set exactly when
+ *     the cycle loaded (~DRAW and ~HSYNC have settled before the load
+ *     point, see "FETCH capture"). With ~DISPEN low the outputs are the
+ *     same as revision 01's.
  *   - The Bt453 CLOCK no longer comes from PCLK here, but from U60's
  *     DACPCLK (an inverted CXCLK, also through a -7 GAL) via R13.
  *
@@ -96,8 +108,9 @@ Device   G16V8MS ;
  * The datasheet minimum is 30 ns; the manual's figures show ~AS low for
  * about the first 2CLK-low phase, so check it on hardware at 25.175 MHz.
  * FETCH is cleared in the data half if ~DRAW or ~HSYNC is low (both have
- * settled by then), and otherwise holds until the edge after PLOAD, so
- * the SRAMs keep driving while the 74F676s load.
+ * settled by then), and otherwise holds until the edge that ends the
+ * blank point (the edge after PLOAD in a loaded cycle), so the SRAMs
+ * keep driving while the 74F676s load.
  *
  * Polarity: pins declared with '!' are active-low; write their equations
  * in active-true terms (e.g. X = ... asserts the pin LOW).
@@ -107,7 +120,8 @@ Device   G16V8MS ;
 /* ---- Inputs ---- */
 PIN 1  = CXCLK     ; /* Y1 oscillator OUT (register clock)                      */
 PIN 2  = CXCLK_I   ; /* net CXCLK - same clock; drives PCLK combinatorially     */
-PIN 3  = SCROFF    ; /* net DISPEN - U41 Q5 (pin 15), MODE bit 5: 1 = blanked   */
+PIN 3  = !DISPEN   ; /* net ~{DISPEN} - U41 Q5 (pin 15), MODE bit 5 ~DISPEN, active
+                       low: 0 = frame buffer shown, 1 = frame buffer blanked */
 PIN 4  = !HSYNC    ; /* net ~{HSYNC} - ACRTC ~HSYNC (U1 pin 12)                 */
 PIN 5  = MCYC      ; /* ACRTC MCYC (U1 pin 52)                                  */
 PIN 6  = AMODE     ; /* U41 74LS273 Q2 (pin 6)                                  */
@@ -144,36 +158,41 @@ E0 = !AMODE & MCYC & TWOCLK & PCLK4 & !PCLK2 ;
 E1 =  AMODE & MCYC & TWOCLK & !PCLK2 ;
 LD = (E0 # E1) & FETCH ;
 
-/* Display fetch flag (see header). */
-FETCH.D  = AS
-         # FETCH & !PLOAD & !MCYC
-         # FETCH & !PLOAD & !DRAW & !HSYNC ;
-
-PLOAD.D   = LD ;
-OLPLOAD.D = LD & OLEN ;                 /* OLEN = 0: U6 shifts in zeros */
-
 /* Blank points: one PCLK after the load points, the last PCLK of the
- * data half (count 7 single, count 3 interleaved). PLOAD is high there
- * if this memory cycle loaded. */
+ * data half (count 7 single, count 3 interleaved). FETCH is still set
+ * there if this memory cycle loaded (PLOAD is high there too, unless
+ * ~DISPEN held it off). NB is "not at a blank point", !(B0 # B1),
+ * written out as product terms. */
 B0 = !AMODE & MCYC & TWOCLK & PCLK4 & PCLK2 ;
 B1 =  AMODE & MCYC & TWOCLK & PCLK2 ;
+NB = !MCYC # !TWOCLK # !PCLK2 # !AMODE & !PCLK4 ;
+
+/* Display fetch flag (see header). It clears on the edge that ends the
+ * blank point, the edge that ends PLOAD in a loaded cycle. */
+FETCH.D  = AS
+         # FETCH & !MCYC
+         # FETCH & !DRAW & !HSYNC & NB ;
+
+PLOAD.D   = LD & DISPEN ;               /* ~DISPEN high: frame buffer shifts in zeros */
+OLPLOAD.D = LD & OLEN ;                 /* OLEN = 0: U6 shifts in zeros */
 
 /* PCLK4: divider bit in single mode; PREV in interleaved mode, recording
  * at each blank point whether that memory cycle loaded. */
 PCLK4.D  = !AMODE & (PCLK4 $ PCLK2)
-         #  AMODE & (B1 & PLOAD # !B1 & PCLK4) ;
+         #  AMODE & (B1 & FETCH # !B1 & PCLK4) ;
 
-/* BLANK: cleared on the edge that ends PLOAD, one PCLK after the load
+/* BLANK: cleared on the edge that ends the blank point of a loaded
+ * cycle (the edge that ends PLOAD), one PCLK after the load
  * strobe starts, so it changes together with the first pixel at the
  * Bt453. At a blank point without a load it is set, except in interleaved
  * mode right after a loaded cycle (PREV), when the word fetched in that
  * cycle is still shifting out. PREV is updated on the same edge, so it
- * still holds the previous memory cycle here. SCROFF (MODE bit 5) holds
- * it set; see the header. */
-BLANK.D  = B0 & !PLOAD
-         # B1 & !PCLK4 & !PLOAD
-         # BLANK & !PLOAD
-         # SCROFF ;
+ * still holds the previous memory cycle here. "Loaded" is FETCH at the
+ * blank point, so ~DISPEN (which holds off PLOAD only) leaves BLANK
+ * alone and the overlay stays visible; see the header. */
+BLANK.D  = B0 & !FETCH
+         # B1 & !PCLK4 & !FETCH
+         # BLANK & (NB # !FETCH) ;
 
 /* Pixel clock: combinatorial copy of CXCLK */
 PCLK     = CXCLK_I ;

@@ -146,7 +146,7 @@ address:
 | 2   | AMODE | Address mode: 0 = single access mode, 1 = interleaved access mode |
 | 3   | OLEN  | Overlay enable: 0 = overlay plane blanked (shift register loads zeros), 1 = overlay pixels displayed over the frame buffer |
 | 4   | OLSEL | Overlay select: 0 = lower half, 1 = upper half of the overlay memory — selects which 64K-word half of the 128K-word overlay SRAM a drawing-mode CHR screen addresses |
-| 5   | SCROFF | Revision B only: 1 = screen blanked (frame buffer and overlay, through the Bt453's ~BLANK; sync keeps running). Cleared to 0 by reset. The schematic net is DISPEN. Ignored on revision A |
+| 5   | ~DISPEN | Revision B only. Frame-buffer display enable, active low: 0 = frame buffer displayed, 1 = frame buffer blanked. Blanking stops the frame-buffer shift-register loads, so the frame buffer shows as pixel value 0 (palette entry 0; keep it black for a black screen). The overlay is not affected; OLEN controls it on its own. Sync and ~BLANK timing keep running. Cleared to 0 by reset (frame buffer displayed). Schematic net ~{DISPEN}. Ignored on revision A |
 | 6–7 | —     | Reserved |
 
 The overlay (U19, 1 bit per pixel, mapped 1:1 onto frame-buffer pixels) is
