@@ -1420,7 +1420,7 @@
 			(drill 0.8)
 			(layers "*.Cu" "*.Mask")
 			(remove_unused_layers no)
-			(net "/S100 Interface/DISPEN")
+			(net "/S100 Interface/~{DISPEN}")
 			(pinfunction "I3_3")
 			(pintype "input")
 			(uuid "e7333418-a6d8-4b74-b07c-bb7c5920df73")
@@ -21047,7 +21047,7 @@
 			(drill 0.8)
 			(layers "*.Cu" "*.Mask")
 			(remove_unused_layers no)
-			(net "/S100 Interface/DISPEN")
+			(net "/S100 Interface/~{DISPEN}")
 			(pinfunction "Q5_15")
 			(pintype "output")
 			(uuid "f742302a-2e37-400b-970a-2622b4ad522a")
@@ -84344,7 +84344,7 @@
 		(end 170.8 69.4)
 		(width 0.1)
 		(layer "F.Cu")
-		(net "/S100 Interface/DISPEN")
+		(net "/S100 Interface/~{DISPEN}")
 		(uuid "10fdbb30-0335-44ac-8d9d-ee83b0d22a42")
 	)
 	(segment
@@ -84352,7 +84352,7 @@
 		(end 176.6 99.2)
 		(width 0.1)
 		(layer "F.Cu")
-		(net "/S100 Interface/DISPEN")
+		(net "/S100 Interface/~{DISPEN}")
 		(uuid "133e37a8-35ec-4ce5-8394-91e11c525bf2")
 	)
 	(segment
@@ -84360,7 +84360,7 @@
 		(end 195.8 99.4)
 		(width 0.1)
 		(layer "F.Cu")
-		(net "/S100 Interface/DISPEN")
+		(net "/S100 Interface/~{DISPEN}")
 		(uuid "7a658404-0784-4f47-ab89-290795dca2ab")
 	)
 	(segment
@@ -84368,7 +84368,7 @@
 		(end 177.505025 100.8)
 		(width 0.1)
 		(layer "F.Cu")
-		(net "/S100 Interface/DISPEN")
+		(net "/S100 Interface/~{DISPEN}")
 		(uuid "8a9af9dd-92e8-4668-ba71-cb72068cd755")
 	)
 	(segment
@@ -84376,7 +84376,7 @@
 		(end 170.4 69.8)
 		(width 0.1)
 		(layer "F.Cu")
-		(net "/S100 Interface/DISPEN")
+		(net "/S100 Interface/~{DISPEN}")
 		(uuid "bbf8dbf4-920d-4979-9ffa-3a692fd95ac7")
 	)
 	(segment
@@ -84384,7 +84384,7 @@
 		(end 117.8 58.8)
 		(width 0.1)
 		(layer "F.Cu")
-		(net "/S100 Interface/DISPEN")
+		(net "/S100 Interface/~{DISPEN}")
 		(uuid "beb9432c-a3e0-49d5-885e-ad29fcdd6b44")
 	)
 	(segment
@@ -84392,7 +84392,7 @@
 		(end 176.6 99.894975)
 		(width 0.1)
 		(layer "F.Cu")
-		(net "/S100 Interface/DISPEN")
+		(net "/S100 Interface/~{DISPEN}")
 		(uuid "c4201cdc-22a8-4e79-9426-79ad25beab96")
 	)
 	(segment
@@ -84400,7 +84400,7 @@
 		(end 194.4 100.8)
 		(width 0.1)
 		(layer "F.Cu")
-		(net "/S100 Interface/DISPEN")
+		(net "/S100 Interface/~{DISPEN}")
 		(uuid "d43f3a96-cccd-4992-9f64-e7b7e1208b84")
 	)
 	(segment
@@ -84408,7 +84408,7 @@
 		(end 176.2 69.4)
 		(width 0.1)
 		(layer "F.Cu")
-		(net "/S100 Interface/DISPEN")
+		(net "/S100 Interface/~{DISPEN}")
 		(uuid "fb355468-be78-4eeb-a886-e4507f2b529f")
 	)
 	(via
@@ -84426,7 +84426,7 @@
 			(back no)
 		)
 		(filling no)
-		(net "/S100 Interface/DISPEN")
+		(net "/S100 Interface/~{DISPEN}")
 		(uuid "20e6cee4-343b-45d9-ba5c-5332c7e02e65")
 	)
 	(via
@@ -84444,7 +84444,7 @@
 			(back no)
 		)
 		(filling no)
-		(net "/S100 Interface/DISPEN")
+		(net "/S100 Interface/~{DISPEN}")
 		(uuid "9fc1fbab-0cfe-4b80-8403-46f524e462fd")
 	)
 	(via
@@ -84462,7 +84462,7 @@
 			(back no)
 		)
 		(filling no)
-		(net "/S100 Interface/DISPEN")
+		(net "/S100 Interface/~{DISPEN}")
 		(uuid "a7afecee-77a6-42a0-8d70-a8392ed0a30a")
 	)
 	(via
@@ -84470,7 +84470,7 @@
 		(size 0.35)
 		(drill 0.2)
 		(layers "F.Cu" "B.Cu")
-		(net "/S100 Interface/DISPEN")
+		(net "/S100 Interface/~{DISPEN}")
 		(uuid "bf263556-971e-4058-a024-69c135ebacd3")
 	)
 	(via
@@ -84478,7 +84478,7 @@
 		(size 0.35)
 		(drill 0.2)
 		(layers "F.Cu" "B.Cu")
-		(net "/S100 Interface/DISPEN")
+		(net "/S100 Interface/~{DISPEN}")
 		(uuid "d2aa0d34-5887-495d-80af-d023e81268da")
 	)
 	(via
@@ -84496,7 +84496,7 @@
 			(back no)
 		)
 		(filling no)
-		(net "/S100 Interface/DISPEN")
+		(net "/S100 Interface/~{DISPEN}")
 		(uuid "ea208b7e-ed5c-426c-84e6-b1bc53a71048")
 	)
 	(segment
@@ -84504,7 +84504,7 @@
 		(end 176.4 70)
 		(width 0.1)
 		(layer "B.Cu")
-		(net "/S100 Interface/DISPEN")
+		(net "/S100 Interface/~{DISPEN}")
 		(uuid "061097ca-20ab-46ef-af60-c275ed33ab2a")
 	)
 	(segment
@@ -84512,7 +84512,7 @@
 		(end 117.8 69.8)
 		(width 0.1)
 		(layer "B.Cu")
-		(net "/S100 Interface/DISPEN")
+		(net "/S100 Interface/~{DISPEN}")
 		(uuid "241a3a13-c371-473e-b44d-45e8109132ee")
 	)
 	(segment
@@ -84520,7 +84520,7 @@
 		(end 238.125 70.485)
 		(width 0.1)
 		(layer "B.Cu")
-		(net "/S100 Interface/DISPEN")
+		(net "/S100 Interface/~{DISPEN}")
 		(uuid "26cf9f42-d930-4510-b136-2c652628c0f3")
 	)
 	(segment
@@ -84528,7 +84528,7 @@
 		(end 176.6 99.2)
 		(width 0.1)
 		(layer "B.Cu")
-		(net "/S100 Interface/DISPEN")
+		(net "/S100 Interface/~{DISPEN}")
 		(uuid "3f3461c3-16ca-4852-873d-13d7d9d2f93c")
 	)
 	(segment
@@ -84536,7 +84536,7 @@
 		(end 176.4 80.6)
 		(width 0.1)
 		(layer "B.Cu")
-		(net "/S100 Interface/DISPEN")
+		(net "/S100 Interface/~{DISPEN}")
 		(uuid "3fc80ab9-7615-4d44-b797-5c85c7a7a2a5")
 	)
 	(segment
@@ -84544,7 +84544,7 @@
 		(end 241.2 94.2)
 		(width 0.1)
 		(layer "B.Cu")
-		(net "/S100 Interface/DISPEN")
+		(net "/S100 Interface/~{DISPEN}")
 		(uuid "4b819728-fc07-43e2-84ed-0402362a58fa")
 	)
 	(segment
@@ -84552,7 +84552,7 @@
 		(end 176 81)
 		(width 0.1)
 		(layer "B.Cu")
-		(net "/S100 Interface/DISPEN")
+		(net "/S100 Interface/~{DISPEN}")
 		(uuid "4c0ef194-7646-4565-a7ee-5ece42a26dd4")
 	)
 	(segment
@@ -84560,7 +84560,7 @@
 		(end 241.2 98.6)
 		(width 0.1)
 		(layer "B.Cu")
-		(net "/S100 Interface/DISPEN")
+		(net "/S100 Interface/~{DISPEN}")
 		(uuid "7200f7a8-bf57-4957-af7f-f1d43987ef84")
 	)
 	(segment
@@ -84568,7 +84568,7 @@
 		(end 239 71.4)
 		(width 0.1)
 		(layer "B.Cu")
-		(net "/S100 Interface/DISPEN")
+		(net "/S100 Interface/~{DISPEN}")
 		(uuid "753049ce-c062-4181-a1af-0ad15f073574")
 	)
 	(segment
@@ -84576,7 +84576,7 @@
 		(end 239 71.36)
 		(width 0.1)
 		(layer "B.Cu")
-		(net "/S100 Interface/DISPEN")
+		(net "/S100 Interface/~{DISPEN}")
 		(uuid "7d573e4f-06da-41b7-af46-47045f4888dd")
 	)
 	(segment
@@ -84584,7 +84584,7 @@
 		(end 44 75.2)
 		(width 0.1)
 		(layer "B.Cu")
-		(net "/S100 Interface/DISPEN")
+		(net "/S100 Interface/~{DISPEN}")
 		(uuid "8b7fd0a7-981d-455b-91a9-03a43b981cdb")
 	)
 	(segment
@@ -84592,7 +84592,7 @@
 		(end 176.2 69.8)
 		(width 0.1)
 		(layer "B.Cu")
-		(net "/S100 Interface/DISPEN")
+		(net "/S100 Interface/~{DISPEN}")
 		(uuid "b9bba176-c798-4aaa-b504-f35bc2a78f55")
 	)
 	(segment
@@ -84600,7 +84600,7 @@
 		(end 239.8 92.8)
 		(width 0.1)
 		(layer "B.Cu")
-		(net "/S100 Interface/DISPEN")
+		(net "/S100 Interface/~{DISPEN}")
 		(uuid "c052750c-d81d-4e46-9e3d-6bbabf7dbd67")
 	)
 	(segment
@@ -84608,7 +84608,7 @@
 		(end 239.8 72.2)
 		(width 0.1)
 		(layer "B.Cu")
-		(net "/S100 Interface/DISPEN")
+		(net "/S100 Interface/~{DISPEN}")
 		(uuid "c3d9076f-3165-4168-b95e-c1ffaae52963")
 	)
 	(segment
@@ -84616,7 +84616,7 @@
 		(end 44 58.8)
 		(width 0.1)
 		(layer "B.Cu")
-		(net "/S100 Interface/DISPEN")
+		(net "/S100 Interface/~{DISPEN}")
 		(uuid "d5eb0875-0d9e-4617-a16d-3e3f282af5c2")
 	)
 	(segment
@@ -84624,7 +84624,7 @@
 		(end 43.2 76)
 		(width 0.1)
 		(layer "B.Cu")
-		(net "/S100 Interface/DISPEN")
+		(net "/S100 Interface/~{DISPEN}")
 		(uuid "e4c23e78-b6cf-497b-9096-27bf6b996c2f")
 	)
 	(segment
@@ -84632,7 +84632,7 @@
 		(end 176 98.6)
 		(width 0.1)
 		(layer "B.Cu")
-		(net "/S100 Interface/DISPEN")
+		(net "/S100 Interface/~{DISPEN}")
 		(uuid "f88ffe07-a010-40a6-b4b6-f94d0c9889e8")
 	)
 	(segment

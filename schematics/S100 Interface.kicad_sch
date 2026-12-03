@@ -11932,7 +11932,7 @@
 		)
 		(uuid "a45ca276-418d-489a-b744-2fee9f50ccfa")
 	)
-	(label "DISPEN"
+	(label "~{DISPEN}"
 		(at 120.65 153.67 0)
 		(effects
 			(font
@@ -12634,7 +12634,7 @@
 		)
 		(uuid "01473e3e-5955-4d5f-827c-608bc71e7e65")
 	)
-	(hierarchical_label "DISPEN"
+	(hierarchical_label "~{DISPEN}"
 		(shape output)
 		(at 129.54 153.67 0)
 		(effects

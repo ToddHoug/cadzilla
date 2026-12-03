@@ -5700,7 +5700,7 @@
 				(justify right)
 			)
 		)
-		(pin "DISPEN" output
+		(pin "~{DISPEN}" output
 			(at 25.4 137.16 0)
 			(uuid "853f6e86-9c56-4feb-937a-f4333fa805db")
 			(effects
@@ -6092,7 +6092,7 @@
 				(justify left)
 			)
 		)
-		(pin "DISPEN" input
+		(pin "~{DISPEN}" input
 			(at 251.46 40.64 180)
 			(uuid "f02b635a-940e-4bad-a564-376c420e58e3")
 			(effects
