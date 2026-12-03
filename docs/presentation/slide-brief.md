@@ -74,19 +74,19 @@ Source: `README.md` "Design philosophy".
 | Glue logic | 12 GAL16V8 PLDs: three -7, two -10, seven -15 | design |
 | ICs | 58 (U1–U61, with U42–U44 not used on Rev B) | design |
 | Capacitors | 85 x 0.1 µF bypass, plus 2 x 10 µF bulk | design |
-| Power | +8 V bus to an LM1084-5.0 regulator (U59). About 3.8 A typical, 4.8 A maximum at +5 V | derived |
+| Power | +8 V bus to an LM1084-5.0 regulator (U59). About 3.80 A typical, 4.79 A maximum at +5 V (19 / 24 W) | derived |
 | Licence | Hardware CERN-OHL-P-2.0. Software GPL-3.0-or-later | |
 
-**Power note.** The figures are derived from `docs/design/power-estimate.md`,
-which was written for the earlier revision (3.56 A typical, 4.52 A maximum).
-For Rev B the derivation:
-- adds the four new GALs (U52–U54 and U61);
-- grades U60 as a -7;
-- removes the 74ALS857s, 74LS85, 74LS86 and 74LS04.
-
-That gives about 3.79 A typical and 4.80 A maximum. Half the current goes
-to the 21 74F245 buffers. Over 18 W of heat lands in U59 when the +8 V rail
-is above 9 V, so it needs a large heatsink.
+**Power note.** The figures are from `docs/design/power-estimate.md`, the
+Rev B datasheet estimate at 1024x768.
+- The current breaks down as:
+  - the 21 74F245 buffers: 47%;
+  - the 12 GALs: 24%;
+  - the 74F676 shifters: 17%.
+- U59 dissipates 11–14 W at 8 V in, and 15–19 W at 9 V, so it needs a large
+  heatsink.
+- The 4.79 A maximum is 96% of U59's 5 A rating, so the current should be
+  measured on the first board.
 
 **Speaker notes.** The 74F245 buffers draw 85 mA each even when their
 outputs are disabled.

@@ -51,7 +51,7 @@ every signal name and number exactly as given."*
 | Real-chip video timing rules | `docs/design/video-timing-test.md`, plus measurements on earlier boards |
 | ACRTC | `docs/datasheets/HD63484_datasheet_1.md`, `HD63484_User_Manual.md` §2.2.1 |
 | Bt453 | `docs/datasheets/Bt453_datasheet.md` |
-| Power | `docs/design/power-estimate.md`, adjusted for the Rev B parts list |
+| Power | `docs/design/power-estimate.md` (Rev B) |
 | Libraries | `software/m80/czgfx/README.md`, `software/z88dk/cz88gfx/README.md`, `software/x86/cz86gfx/README.md`, `cz88gfx.h` |
 | Software ecosystem | `CLAUDE.md`, `tools/altairsim/README.md` |
 
@@ -61,9 +61,8 @@ every signal name and number exactly as given."*
   the earlier boards. The ACRTC, the clocking and the timing registers are
   unchanged on Rev B. Slide 16 says the board is pre-fabrication; reword it
   if that changes.
-- **The power figures are derived.** `power-estimate.md` describes the
-  earlier parts list. The Rev B figures (≈ 3.8 A typical, 4.8 A maximum)
-  come from substituting the parts, not from a new analysis.
+- **The power figures are a datasheet estimate**, not a measurement:
+  `power-estimate.md`, Rev B, about 3.80 A typical and 4.79 A maximum.
 - **The 640x480 horizontal porch split** isn't stated as a single number in
   the sources. The brief gives the sync width and the total only.
 - The code snippets on slide 14 are illustrations written to the library
