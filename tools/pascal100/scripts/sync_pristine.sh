@@ -2,30 +2,39 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Todd Houg
 #
-# Copy the pristine pascal100 cadzilla86 machine (CP/M-86 on an 8086 with a
-# CADzilla) and its disk images into a work directory, creating it if needed.
+# Copy the pristine pascal100 run machines (CP/M-86 with a CADzilla) and their
+# disk images into a work directory, creating it if needed.
 # The pascal100 twin of tools/altairsim/scripts/sync_pristine.sh.
 #
-# What lands in <dest-dir>:
-#   cadzilla86-base.toml   pristine/cadzilla86.toml, the whole machine
-#   cadzilla86.toml        generated: base = "cadzilla86-base.toml", plus the
-#                          project's machine.toml overlay. THIS is the file to
-#                          CONFIG LOAD.
-#   cadzilla86-real.toml   pristine's real-time delta (base = "cadzilla86.toml",
-#                          so it inherits the overlay)
+# The run machines (RUN_MACHINES below), all CompuPro CP/M-86 1.1 on the same
+# two disks:
+#   cadzilla86             CPU 86/87 (8086), Interfacer 1 console
+#   cadzilla286            CPU 286 (80286), Disk 1 routine 3, Interfacer 4
+#                          console, the CADzilla with io_decode = "16"
+#
+# What lands in <dest-dir>, for each run machine <m>:
+#   <m>.toml               generated: pristine/<m>.toml, the whole machine, with
+#                          the project's machine.toml overlay merged into it
+#                          (merge_machine.py). THIS is the file to CONFIG LOAD.
+#   <m>-real.toml          pristine's real-time delta (base = "<m>.toml", so it
+#                          inherits the overlay)
+# and once, shared by every run machine:
 #   CPM86SYS.DSK           the A: disk: CompuPro CP/M-86 1.1 + ASM86, GENCMD,
 #                          DDT86, R/W/HDIR.CMD
 #   SCRATCH.DSK            the B: disk, from pristine/EMPTY.DSK (blank)
 #
-# Why a base file and not an appended overlay (as altairsim does): pascal100
-# refuses a board id used twice in one file. A board that comes from the
-# `base` file can be changed by a later [[board]] with the same id, so the
-# overlay goes in a file of its own on top of the pristine copy.
+# Why a merge and not an appended overlay (as altairsim does): pascal100
+# refuses a board id used twice in one file. merge_machine.py puts each overlay
+# key in its board's table instead, as text, so the comments stay; the lines it
+# set end with `# overlay`. A work/ made before this held <m>-base.toml and a
+# <m>.toml with `base` on it; a sync removes the old base file.
 #
 # Project overlay: if the directory above <dest-dir> holds a machine.toml
 # (software/<toolchain>/<project>/machine.toml, tracked), its [[board]] blocks
-# go into cadzilla86.toml -- e.g. cad0's `mode` or `host_bus`. It may contain
-# only [[board]] tables and their sub-tables.
+# go into every <m>.toml -- e.g. cad0's `mode` or `host_bus`. It may contain
+# only [[board]] tables and their [board.<sub>] tables, for board ids that
+# every run machine has (cpu, fd0, cad0, hb0, mem0); a [[board]] with a new id
+# and a type adds a board.
 #
 # --machine-only rewrites just the machine files and leaves the disks (and
 # everything built on them) alone. Without it the disks are reset to pristine,
@@ -60,13 +69,16 @@ fi
 DEST="$1"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd -P)"
 PRISTINE="$REPO_ROOT/tools/pascal100/pristine"
-MACHINE="$PRISTINE/cadzilla86.toml"
-REAL="$PRISTINE/cadzilla86-real.toml"
+RUN_MACHINES=(cadzilla86 cadzilla286)
 SYSDSK="$PRISTINE/CPM86SYS.DSK"
 EMPTYDSK="$PRISTINE/EMPTY.DSK"
 CDOSTOML="$PRISTINE/cdos86.toml"
 CDOSDSK="$PRISTINE/CDOS816.DSK"
-for t in "$MACHINE" "$REAL" "$SYSDSK" "$EMPTYDSK" "$CDOSTOML" "$CDOSDSK"; do
+MACHINE_FILES=()
+for m in "${RUN_MACHINES[@]}"; do
+  MACHINE_FILES+=("$PRISTINE/$m.toml" "$PRISTINE/$m-real.toml")
+done
+for t in "${MACHINE_FILES[@]}" "$SYSDSK" "$EMPTYDSK" "$CDOSTOML" "$CDOSDSK"; do
   if [ ! -f "$t" ]; then
     echo "error: $t not found" >&2
     exit 1
@@ -81,7 +93,7 @@ fi
 
 # Pristine is never written. Git doesn't track write permission, so re-assert
 # it on every sync: something pointed at pristine by mistake then fails to write.
-chmod a-w "$MACHINE" "$REAL" "$SYSDSK" "$EMPTYDSK" "$CDOSTOML" "$CDOSDSK"
+chmod a-w "${MACHINE_FILES[@]}" "$SYSDSK" "$EMPTYDSK" "$CDOSTOML" "$CDOSDSK"
 
 OVERLAY="$(cd "$DEST/.." && pwd -P)/machine.toml"
 if [ -f "$OVERLAY" ]; then
@@ -91,34 +103,39 @@ if [ -f "$OVERLAY" ]; then
     exit 1
   fi
   bad="$(grep -E '^[[:space:]]*\[' "$OVERLAY" \
-         | grep -vE '^[[:space:]]*(\[\[board(\.[A-Za-z_]+)?\]\]|\[board\.[A-Za-z_.]+\])[[:space:]]*(#.*)?$' \
+         | grep -vE '^[[:space:]]*(\[\[board\]\]|\[board\.[A-Za-z0-9_.]+\])[[:space:]]*(#.*)?$' \
          | head -n1 || true)"
   if [ -n "$bad" ]; then
-    echo "error: $OVERLAY may only contain [[board]] tables and their sub-tables (found: $bad)" >&2
+    echo "error: $OVERLAY may only contain [[board]] tables and their [board.<sub>] tables (found: $bad)" >&2
     exit 1
   fi
 fi
 
-# cp carries the read-only mode over; the work copies are meant to be written.
-cp -f "$MACHINE" "$DEST/cadzilla86-base.toml"
-cp -f "$REAL" "$DEST/cadzilla86-real.toml"
-chmod u+w "$DEST/cadzilla86-base.toml" "$DEST/cadzilla86-real.toml"
-{
-  printf '# GENERATED by tools/pascal100/scripts/sync_pristine.sh -- do not edit.\n'
-  printf '# The machine is cadzilla86-base.toml (a copy of tools/pascal100/pristine/cadzilla86.toml);\n'
-  printf "# this file adds the project's machine.toml overlay on top of it.\n\n"
-  printf '[machine]\nname = "cadzilla86-cpm"\nbase = "cadzilla86-base.toml"\n'
-  if [ -f "$OVERLAY" ]; then
-    printf '\n# ==== project overlay: %s ====\n\n' "$(realpath --relative-to="$REPO_ROOT" "$OVERLAY")"
-    cat "$OVERLAY"
-  fi
-} > "$DEST/cadzilla86.toml"
+DEST_ABS="$(cd "$DEST" && pwd -P)"
+OVERLAY_REL=()
+if [ -f "$OVERLAY" ]; then
+  case "$OVERLAY" in
+    "$REPO_ROOT"/*) OVERLAY_REL=("${OVERLAY#"$REPO_ROOT"/}") ;;
+    *) OVERLAY_REL=("$OVERLAY") ;;           # a work/ outside the repo: absolute
+  esac
+fi
+for m in "${RUN_MACHINES[@]}"; do
+  # Merge into a temp file first: a refused overlay leaves the old machine alone.
+  (cd "$REPO_ROOT" && python3 tools/pascal100/scripts/merge_machine.py \
+      "tools/pascal100/pristine/$m.toml" "${OVERLAY_REL[@]}" -o "$DEST_ABS/$m.toml.new")
+  mv -f "$DEST_ABS/$m.toml.new" "$DEST_ABS/$m.toml"
+  rm -f "$DEST_ABS/$m-base.toml"          # the layout before the merge
+  # cp carries the read-only mode over; the work copy is meant to be written.
+  cp -f "$PRISTINE/$m-real.toml" "$DEST/$m-real.toml"
+  chmod u+w "$DEST/$m-real.toml"
+done
 
 say_machine() {
-  printf '  cadzilla86-base.toml (from cadzilla86.toml)\n'
-  printf '  cadzilla86.toml'
-  [ -f "$OVERLAY" ] && printf ' + overlay %s' "$(realpath --relative-to="$REPO_ROOT" "$OVERLAY")"
-  printf '\n  cadzilla86-real.toml\n'
+  for m in "${RUN_MACHINES[@]}"; do
+    printf '  %s.toml' "$m"
+    [ -f "$OVERLAY" ] && printf ' (+ overlay %s merged in)' "$(realpath --relative-to="$REPO_ROOT" "$OVERLAY")"
+    printf '\n  %s-real.toml\n' "$m"
+  done
 }
 
 if [ "$CDOS" -eq 1 ]; then
@@ -135,7 +152,7 @@ if [ "$CDOS" -eq 1 ]; then
 fi
 
 if [ "$MACHINE_ONLY" -eq 1 ]; then
-  echo "Synced pristine pascal100 machine (cadzilla86 disks untouched) into $DEST:"
+  echo "Synced pristine pascal100 machines (CP/M-86 disks untouched) into $DEST:"
   say_machine
   [ "$CDOS" -eq 1 ] && printf '  cdos86.toml (the cdos build machine)\n'
   [ "$CDOS_REFRESHED" -eq 1 ] && printf '  CDOS816.DSK (its build disk: missing or older than pristine'"'"'s)\n'
@@ -146,7 +163,7 @@ cp -f "$SYSDSK" "$DEST/CPM86SYS.DSK"
 cp -f "$EMPTYDSK" "$DEST/SCRATCH.DSK"
 chmod u+w "$DEST/CPM86SYS.DSK" "$DEST/SCRATCH.DSK"
 
-echo "Synced pristine pascal100 machine + disks into $DEST:"
+echo "Synced pristine pascal100 machines + disks into $DEST:"
 say_machine
 printf '  CPM86SYS.DSK\n  SCRATCH.DSK (from EMPTY.DSK)\n'
 if [ "$CDOS" -eq 1 ]; then

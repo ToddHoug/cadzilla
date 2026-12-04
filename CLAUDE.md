@@ -121,13 +121,18 @@ board and can be assembled/run on real S100/Altair bus hardware or altairsim emu
   under CompuPro CP/M-86 with `host_bus`/`io_decode` (SW1-6/7). Its own
   read-only `pristine/` (`cadzilla86.toml`, `CPM86SYS.DSK`) follows the same
   never-touch rule; `scripts/sync_pristine.sh` makes a `work/` whose
-  `cadzilla86.toml` sits on it through `base`; `scripts/p100session.py` is
+  `cadzilla86.toml` is it with the project's overlay merged in
+  (`scripts/merge_machine.py`, one file); `scripts/p100session.py` is
   the headless driver. Prompt `A>`, boot `run {from: 1048560}`. Skill
   `cadzilla-pascal100`; see `tools/pascal100/README.md`.
   - Its pristine also holds `cdos86.toml` + `CDOS816.DSK`: Concurrent DOS
     8-16 on an 80286, the x86 toolchain's `--host cdos` **build** machine (prompt `0A>`,
     never idle). `sync_pristine.sh --cdos` copies it into a work/;
     `make_cdos86.py` remakes the disk.
+  - A second run machine, `cadzilla286.toml`: CP/M-86 1.1 on a CPU 286 from a
+    Disk 1 (routine 3: Interfacer 4 console, user 7), the board with
+    `io_decode = "16"`, on the same work/ disks. Boot `run {until: "A>"}`
+    (no `from`); `p100session.py smoke|exec --machine cadzilla286`.
 - `docs/` — design notes, decisions, datasheets
 - `tools/` — build/assemble/program scripts; `tools/z88dk/` is the z88dk host
   toolchain (`z88build.sh`, README); `tools/dos86/` is the x86 toolchain's

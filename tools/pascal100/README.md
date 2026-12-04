@@ -20,7 +20,8 @@ of two build hosts:
 - **cdos** (`build.sh --host cdos`): DRI RASM86 + LINK86 inside Concurrent DOS
   8-16 on the cdos86 build machine (below).
 
-Either way the `.CMD` is byte-identical, and it runs on the cadzilla86 machine.
+Either way the `.CMD` is byte-identical, and it runs on either run machine:
+cadzilla86 (an 8086) or cadzilla286 (an 80286), which share their disks.
 
 ## Layout
 
@@ -29,20 +30,29 @@ tools/pascal100/
   pristine/                  read-only masters -- never boot, CONFIG LOAD or MOUNT here
     cadzilla86.toml          the whole machine (adapted from pascal100's examples/cadzilla86)
     cadzilla86-real.toml     delta: 8 MHz wall-clock 8086, cad0 draw_rate = "real"
+    cadzilla286.toml         the second run machine: CP/M-86 1.1 on a CPU 286, Disk 1,
+                             Interfacer 4 console, cad0 io_decode = "16"
+    cadzilla286-real.toml    delta: 8 MHz wall-clock 80286, cad0 draw_rate = "real"
     CPM86SYS.DSK             A: CompuPro CP/M-86 1.1 + ASM86, GENCMD, DDT86, PIP, ED,
                              SUBMIT, R/W/HDIR.CMD
     EMPTY.DSK                B: blank (all E5), copied as SCRATCH.DSK
     cdos86.toml              the cdos BUILD machine: Concurrent DOS 8-16 4.1, 80286
     CDOS816.DSK              its 36 MB Q540 hard disk; DRI's CPM86PR2.ZIP tools on C:
   scripts/
-    sync_pristine.sh         pristine -> a work/ dir (+ the project's machine.toml);
+    sync_pristine.sh         pristine -> a work/ dir: every run machine (+ the project's
+                             machine.toml) and one set of disks;
                              --cdos adds the build machine
-    p100session.py           headless driver: smoke, exec, build (on cpmsession.py)
+    merge_machine.py         merges a project's machine.toml into a run machine (one file)
+    p100session.py           headless driver: smoke, exec (--machine), build (on cpmsession.py)
     check_dsk86.py           directory sanity check of the 8" images
     make_cdos86.py           remakes CDOS816.DSK from pascal100's disk + CPM86PR2.ZIP
 ```
 
-## The machine
+## The machines
+
+Two run machines, both CompuPro CP/M-86 1.1 on the same disks. Every work/ has both.
+
+### cadzilla86 (the default)
 
 | Board | id | Where | What |
 |---|---|---|---|
@@ -53,6 +63,49 @@ tools/pascal100/
 | CADzilla | `cad0` | 70-77 | `host_bus = "16"`, `io_decode = "8"`, `mode = "1024x768"` |
 | host bridge | `hb0` | B0 | `R.CMD`, `W.CMD`, `HDIR.CMD` |
 | memory | `mem0` | | 1 MB RAM |
+
+### cadzilla286
+
+The boards of pascal100's `examples/cdos8-16` machine, with a Disk 1 for the
+floppies (Concurrent DOS on it is not done: see below).
+
+| Board | id | Where | What |
+|---|---|---|---|
+| CompuPro CPU 286 | `cpu` | | 80286, real mode, no 80287, J3-J6 as shipped, flat out |
+| Interfacer 4 | `if4` | 10-17 | users 4-7; user 7 is the console, LST: (4) and UL1: (5) not connected |
+| Disk 1 | `fd0` | C0 | **routine 3**; `drive0` = A:, `drive1` = B: (the same files as cadzilla86) |
+| System Support 1 | `ss1` | 50-5F | interrupt controllers, clock |
+| CADzilla | `cad0` | 70-77 | `host_bus = "16"`, **`io_decode = "16"`**, `mode = "1024x768"` |
+| host bridge | `hb0` | B0 | `R.CMD`, `W.CMD`, `HDIR.CMD` |
+| memory | `mem0` | | 1 MB RAM |
+
+- **The console.** The 8086 code of each `builtin:DISK1` routine 0-3 ends
+  `MOV CL,n`, n the routine number. The CP/M-86 1.1 BIOS keeps that as its
+  option byte (`OPT_SW`), and 3 selects its Interfacer 3 code (`GBCBIOV3.A86`
+  on the CP/M-86 master: the UART block at 10H, user 7 from its `bauds`
+  table). The Interfacer 4 has the Interfacer 3's register map. The CPM.SYS
+  on `CPM86SYS.DSK` is unchanged.
+- **The boot.** `CONFIG LOAD` leaves the 80286 at its reset state; its first
+  fetch is at 0FFFF0, where the Disk 1 ROM answers. Boot with
+  `run {until: "A>"}`, no `from`.
+- **16-bit decode.** The board answers only ports 0070-0077 (A8-A15 = 00).
+  Checked in DDT86: `IN AL,DX` with DX = 0170H reads FF, with 0070H the status.
+- **Board ids** are cadzilla86's, so a project's `machine.toml` (only `cad0`
+  today) applies to both machines.
+- **Concurrent DOS on this machine is not done.** The Disk 1 ROM boots only 8"
+  floppies, and CDOS 8-16 exists here only on the Q540 image, which boots
+  through a Disk 1A (routine 5) and a DISK 3 (as `cdos86.toml` does).
+
+**Tested on cadzilla286** (2026-12-03, every program built with the dos host):
+
+| Program | Result |
+|---|---|
+| `HELLO86` | prints, ACRTC status 23H |
+| `DEMO86` | draws; `pixel at 150,150: 05H`, as on cadzilla86; `wiring ok` |
+| `CZDIAG86 ALL` | 28 passed, 1 failed (RCR, which no emulator models): the same as cadzilla86 |
+| `CZPTST86` | the documented pascal100 output (`PAINT . 00`, `ELPS . 00`, `EARC . C`, `CAP ... . 000 .`) |
+| `AUTODM86` | all seven screens and back to 1; `Q` quits |
+| `ROCKFL86` | runs, takes keys, `Q` quits |
 
 **Disks.** The disks are CompuPro 8" double density, 625,920 bytes each: track 0
 is 26×128, tracks 1-76 are 8×1024, with 2K blocks and 128 directory entries. They
@@ -90,14 +143,24 @@ The second form keeps the disks and refreshes only the machine files.
 
 | work/ file | What it is |
 |---|---|
-| `cadzilla86-base.toml` | a copy of the pristine machine |
-| `cadzilla86.toml` | **the one to load**: `base = "cadzilla86-base.toml"` plus the project's `machine.toml` overlay |
+| `cadzilla86.toml` | **the one to load**: the pristine machine with the project's `machine.toml` overlay merged in, one file |
 | `cadzilla86-real.toml` | the real-time delta on top of `cadzilla86.toml` |
+| `cadzilla286.toml`, `cadzilla286-real.toml` | the same two for cadzilla286 |
 | `CPM86SYS.DSK`, `SCRATCH.DSK` | the A: and B: disks |
 
-**Why `base`.** pascal100 refuses a board id used twice in one file, so the
-overlay can't be appended to the machine as altairsim's is. It sits in a file
-whose `base` is the copy. The overlay is `[[board]]` tables only, e.g.:
+**The merge.** pascal100 refuses a board id used twice in one file, so the
+overlay can't be appended to the machine as altairsim's is.
+`scripts/merge_machine.py` merges it, as text, so the comments and
+pascal100's bare-hex values (`port = C0`) stay:
+- each overlay key replaces that key in the board with the same `id`, or is
+  added to the board;
+- a `[board.<sub>]` table does the same in that sub-table, or adds it;
+- a `[[board]]` with an id the machine lacks, and a `type`, adds a board;
+- `[[board.<sub>]]` (e.g. `[[board.drive]]`) is refused.
+
+Every line it set ends with `# overlay`. (Work dirs made before the merge had a
+`<m>-base.toml` that `<m>.toml` named in `base`; a sync removes it.) The
+overlay is `[[board]]` tables only, e.g.:
 
 ```toml
 [[board]]
@@ -241,6 +304,7 @@ after a cdos86 session.
 ```bash
 tools/pascal100/scripts/p100session.py smoke <work-dir>
 tools/pascal100/scripts/p100session.py exec <work-dir> "DIR" "STAT B:" [--hostdir DIR]
+tools/pascal100/scripts/p100session.py smoke|exec ... --machine cadzilla286
 tools/pascal100/scripts/p100session.py build software/x86/<name> [--host dos|cdos] [--name N]
 ```
 
@@ -294,7 +358,7 @@ it.
 
 | | altairsim | pascal100 |
 |---|---|---|
-| work machine | `work/cadzilla.toml` (pristine + appended overlay) | `work/cadzilla86.toml` (`base` + overlay); for `--host cdos` also `work/cdos86.toml` |
+| work machine | `work/cadzilla.toml` (pristine + appended overlay) | `work/cadzilla86.toml` (pristine + merged overlay); for `--host cdos` also `work/cdos86.toml` |
 | boot | `run {from: 65280, until: "A0>"}` (FF00) | `run {from: 1048560, until: "A>"}` (FFFF0) |
 | prompt | `A0>` | `A>` |
 | drives | `dsk0:drive0/1` | `fd0:drive0/1` |

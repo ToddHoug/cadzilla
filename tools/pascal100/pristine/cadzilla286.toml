@@ -1,0 +1,126 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Todd Houg
+#
+# THE PRISTINE CADZILLA286 MACHINE: CompuPro CP/M-86 1.1 on a CPU 286 (80286), with a CADzilla
+# in 16-bit mode and 16-bit I/O decode, for pascal100. The boards are those of pascal100's
+# examples/cdos8-16 machine (pascal100 is MIT licensed), with a Disk 1 floppy controller in
+# place of the Disk 1A + DISK 3, and one Interfacer 4 for the console. The second x86 run
+# machine, beside cadzilla86 (an 8086 CPU 86/87 with an Interfacer 1 console).
+#
+# NEVER LOAD THIS FILE FROM HERE. CONFIG LOAD, MOUNT or boot only a project's own copy,
+# software/<toolchain>/<project>/work/cadzilla286.toml, which tools/pascal100/scripts/
+# sync_pristine.sh makes: this file with the project's machine.toml overlay merged into it
+# (merge_machine.py; the lines the overlay set end with `# overlay`). Booting it here would
+# let CP/M write into the master disks.
+#
+# THE DISKS are cadzilla86's: a work/'s CPM86SYS.DSK (A:) and SCRATCH.DSK (B:). Both machines
+# mount the same files, so a .CMD that a build puts on A: runs on either. Load one machine at
+# a time.
+#
+# BOOT. CONFIG LOAD leaves the 80286 at its reset state, so boot with run {until: "A>"} and no
+# `from`. With J3-J6 as shipped the first fetch is at 0FFFF0, where the Disk 1 boot ROM answers
+# every memory read. Its routine 3 loads the boot tracks with CL = 3; the CP/M-86 1.1 BIOS keeps
+# that as its option byte, and 3 selects its Interfacer 3 console code (GBCBIOV3.A86 on the
+# CP/M-86 master): the UART at 10H, user 7 (the BIOS's `bauds` table; LST: is user 4, UL1: user
+# 5). The Interfacer 4 has the Interfacer 3's register map, so its user 7 is the console.
+#
+# THE CONSOLE is user 7 of the Interfacer 4 (its relative user 3), on `console`: under --mcp, the
+# run/send/recv tools; at a terminal, stdio. The prompt is A>.
+
+[machine]
+name    = "cadzilla286-cpm"
+startup = ["RUN"]         # not run under --mcp; boot with run {until: "A>"}
+
+# THE CPU 286: an 80286 on a 16-bit IEEE 696 bus, real mode, no 80287. J3-J6 as shipped
+# (mm_lines = F): the memory manager drives A20-A23, cleared at reset. clock_hz = 0 runs flat out.
+[[board]]
+type = "cpu286"
+id   = "cpu"
+
+# THE CONSOLE: an Interfacer 4 at 10-17 with users 4-7 (the high half of group 0). CP/M-86's
+# console is user 7 (relative user 3); LST: (user 4, the Centronics port) and UL1: (user 5) are
+# not connected. No interrupts: the BIOS polls.
+[[board]]
+type  = "interfacer4"
+id    = "if4"
+port  = 10
+users = "4-7"
+
+  [board.unit.centronics]
+  connect = "null"          # LST: (user 4)
+
+  [board.unit.user1]
+  connect = "null"          # UL1: (user 5)
+
+  [board.unit.user2]
+  connect = "null"          # user 6
+
+  [board.unit.user3]
+  connect = "console"       # user 7: the CP/M-86 console
+
+# THE DISK 1 at C0, boot routine 3: 8086 code that hands the BIOS console code 3 (the
+# Interfacer 3/4). Two 8" drives, CompuPro double density (track 0 26x128, tracks 1-76 8x1024;
+# 625,920 bytes): A: the system disk, B: a blank scratch disk.
+[[board]]
+type    = "disk1"
+id      = "fd0"
+port    = C0
+routine = 3
+
+  [[board.drive]]
+  unit  = 0
+  mount = "CPM86SYS.DSK"
+
+  [[board.drive]]
+  unit  = 1
+  mount = "SCRATCH.DSK"
+
+# THE SYSTEM SUPPORT 1 at 50-5F: the interrupt controllers the CPU 286 lacks, and the clock
+# (CLOCK.CMD, TOD.CMD). Its serial port is not the console.
+[[board]]
+type = "ss1"
+id   = "ss1"
+base = 50
+
+  [board.unit.serial]
+  connect = "null"
+
+# THE CADZILLA at 70-77: 70 ACRTC address (OUT) / status (IN), 71 MODE (OUT only), 72-73 the
+# ACRTC data port, 74-77 the Bt453. A project's machine.toml may change mode, host_bus,
+# io_decode or draw_rate.
+#
+# host_bus = "16" (SW1-6 off): word OUT DX,AX / IN AX,DX with DX = 72H, as on cadzilla86.
+# io_decode = "16" (SW1-7 on): the board also decodes A8-A15, and answers only when they are
+# 00, so ports 0070-0077 and no alias (e.g. 0170 or the CPU 286's 01F8-01FF block).
+# interrupt = "none" (SW1-8 off).
+[[board]]
+type      = "cadzilla"
+id        = "cad0"
+port      = 70
+mode      = "1024x768"
+host_bus  = "16"
+io_decode = "16"
+draw_rate = "full"
+interrupt = "none"
+
+# THE HOST BRIDGE at B0, for R.CMD, W.CMD and HDIR.CMD. hostdir "" = the folder pascal100
+# started in; a session sets it with SET hb0 HOSTDIR=<dir>.
+[[board]]
+type    = "hostbridge"
+id      = "hb0"
+port    = B0
+hostdir = ""
+
+# 1 MB of RAM at 00000-FFFFF. ext = true: the board decodes A16-A23. The Disk 1 boot ROM answers
+# every read while it boots; writes must still reach RAM.
+[[board]]
+type           = "memory"
+id             = "mem0"
+ext            = true
+fill           = "zero"
+honors_phantom = "read"
+
+  [[board.region]]
+  type = "ram"
+  at   = 000000
+  size = "1M"

@@ -119,8 +119,9 @@ CR/LF:
 - The build script is `src/<NAME>.SUB` (`RASM86 PRINT`, `RASM86 <NAME>`,
   `LINK86 <NAME>,PRINT`), which both build hosts run.
 
-`machine.toml` is a pascal100 overlay, on `tools/pascal100/pristine/cadzilla86.toml`.
-`work/` is pascal100's cadzilla86 machine (`tools/pascal100/scripts/sync_pristine.sh`).
+`machine.toml` is a pascal100 overlay, on each run machine in `tools/pascal100/pristine/`
+(`cadzilla86.toml`, `cadzilla286.toml`). `work/` holds both, on one pair of disks
+(`tools/pascal100/scripts/sync_pristine.sh`).
 `build.sh --host cdos` adds the cdos86 build machine and its 36 MB disk
 (`--cdos`) the first time it is used.
 `--cpu` is refused.

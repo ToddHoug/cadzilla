@@ -337,10 +337,12 @@ else
   fi
   if [ "$X86" -eq 1 ]; then
   cat > "$OVERLAY" <<EOF
-# software/$TOOLCHAIN/$NAME's own straps on top of tools/pascal100/pristine/cadzilla86.toml.
-# tools/pascal100/scripts/sync_pristine.sh puts this into work/cadzilla86.toml, whose
-# base is a copy of pristine's machine (a [[board]] block for the same id changes
-# pristine's). Only [[board]] tables may appear here.
+# software/$TOOLCHAIN/$NAME's own straps on top of each pascal100 run machine in
+# tools/pascal100/pristine/ (cadzilla86.toml, cadzilla286.toml).
+# tools/pascal100/scripts/sync_pristine.sh merges this into work/<machine>.toml: each
+# key replaces or joins that key in the board with the same id. Only [[board]] tables
+# (and their [board.<sub>] tables) may appear here, for ids every run machine has
+# (cpu, fd0, cad0, hb0, mem0).
 #
 # The monitor resolution: 640x480, 800x600 or 1024x768 --
 # $AGREE.

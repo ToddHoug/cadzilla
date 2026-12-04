@@ -1,13 +1,18 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Todd Houg
-"""Drive a pascal100 cadzilla86 work/ machine (CP/M-86 on an 8086) headlessly.
+"""Drive a pascal100 work/ machine (CP/M-86 on an 8086 or 80286) headlessly.
 
 The pascal100 twin of tools/altairsim/scripts/cpmsession.py, and built on
 it: P100Session is cpmsession's Session with the pascal100 specifics -- the
 binary, the A> prompt, the 8086 boot address FFFF0, and the Disk 1's drives.
 It starts `pascal100 <work>/cadzilla86.toml --mcp` as a child process, speaks
 its line-delimited JSON-RPC on stdio, and types one CP/M-86 line per `run`.
+
+The run machines (sync_pristine.sh puts each in work/; --machine picks one for
+smoke and exec, default cadzilla86): cadzilla86 (CPU 86/87, Interfacer 1
+console) and cadzilla286 (CPU 286, Disk 1 routine 3, Interfacer 4 console,
+io_decode 16). Both mount the same CPM86SYS.DSK and SCRATCH.DSK.
 
 Commands:
   smoke <work-dir>            boot, DIR A: and B:, R a host file onto B:, W it
@@ -19,6 +24,7 @@ Commands:
                               (tools/build.sh runs it), by build host:
      --host dos   (default) built on the host already (tools/dos86/dosbuild.py):
                   R build/<NAME>.CMD onto the cadzilla86 machine's A:
+                  (the disk every run machine shares)
      --host cdos  first on the project's cdos86 build machine (Concurrent DOS
                   8-16, whose CP/M-86 Plus calls RASM86 1.4 and LINK86 2.02
                   need): R src/*.* onto C:, type each line of src/<NAME>.SUB,
@@ -51,7 +57,7 @@ from cpmsession import (ERRORS, BuildError, Session, SetupError,  # noqa: E402
                         read_conf, remove_stale, scan)
 
 DEFAULT_BINARY = Path.home() / "Projects" / "Open_Source" / "pascal100" / "build" / "pascal100"
-MACHINE = "cadzilla86.toml"
+MACHINE = "cadzilla86.toml"                   # the default run machine; build's
 BUILD_MACHINE = "cdos86.toml"
 FLOPPIES = ("CPM86SYS.DSK", "SCRATCH.DSK")     # what check_dsk86.py can check
 
@@ -80,6 +86,25 @@ class P100Session(Session):
     BOOT = 0xFFFF0
     DRIVES = ("fd0:drive0", "fd0:drive1")
     find_binary = staticmethod(find_pascal100)
+
+
+class Cpu286Session(P100Session):
+    """One pascal100 --mcp child process on a cadzilla286 machine: CP/M-86 1.1 on a CPU 286,
+    console user 7 of the Interfacer 4, the same Disk 1 drives as cadzilla86."""
+
+    NAME = "pascal100 (cadzilla286)"
+
+    def boot(self):
+        """CONFIG LOAD leaves the 80286 at its reset state (first fetch at 0FFFF0, where the
+        Disk 1 boot ROM answers): run with no `from`."""
+        out, stopped = self.run(15000, until=self.PROMPT)
+        self._note("boot", out)
+        if stopped != "match":
+            raise SetupError(f"CP/M-86 didn't boot to {self.PROMPT} on the 80286 (stopped: {stopped})")
+
+
+# The run machines: <name>.toml in a work/ -> the session that drives it.
+RUN_MACHINES = {"cadzilla86": P100Session, "cadzilla286": Cpu286Session}
 
 
 class CdosSession(P100Session):
@@ -125,10 +150,13 @@ class CdosSession(P100Session):
 class WorkSession:
     """Lock a work/ dir, boot its machine, guard against pristine; close on exit."""
 
-    def __init__(self, work, log, verbose):
+    def __init__(self, work, log, verbose, machine="cadzilla86"):
         self.work = Path(work).resolve()
-        if not (self.work / MACHINE).is_file():
-            raise SetupError(f"no {self.work / MACHINE} -- run "
+        if machine not in RUN_MACHINES:
+            raise SetupError(f"no run machine {machine!r} (have: {', '.join(RUN_MACHINES)})")
+        self.machine = machine
+        if not (self.work / f"{machine}.toml").is_file():
+            raise SetupError(f"no {self.work / (machine + '.toml')} -- run "
                              "tools/pascal100/scripts/sync_pristine.sh on it first")
         if "pristine" in self.work.parts:
             raise SetupError("refusing to touch pristine/")
@@ -143,7 +171,8 @@ class WorkSession:
             raise SetupError(f"{self.work} is in use by another p100session.py")
         self.session = None
         try:
-            self.session = P100Session(self.work / MACHINE, self.log, self.verbose)
+            cls = RUN_MACHINES[self.machine]
+            self.session = cls(self.work / f"{self.machine}.toml", self.log, self.verbose)
             self.session.boot()
             mounts = self.session.monitor("SHOW MOUNTS")
             if "pristine" in mounts or re.search(r"drive0 .*(write-protect|WP)", mounts):
@@ -372,15 +401,15 @@ def build(proj, name_arg, host, verbose):
     return name, log
 
 
-def smoke(work, verbose):
+def smoke(work, verbose, machine="cadzilla86"):
     work = Path(work).resolve()
     log = work / "SMOKE.LOG"
-    log.write_text(f"p100session.py smoke {work}\n")
+    log.write_text(f"p100session.py smoke {work} --machine {machine}\n")
     payload = os.urandom(2048)
     with tempfile.TemporaryDirectory(dir=work, prefix="smoke-") as tmp:
         tmp = Path(tmp)
         (tmp / "SMOKE.BIN").write_bytes(payload)
-        with WorkSession(work, log, verbose) as s:
+        with WorkSession(work, log, verbose, machine) as s:
             s.cmd("DIR A:")
             out = s.cmd("DIR B:")
             s.hostdir(tmp)
@@ -396,15 +425,15 @@ def smoke(work, verbose):
         if back.read_bytes() != payload:
             raise BuildError(f"the R/W round trip changed the file "
                              f"({len(payload)} bytes in, {back.stat().st_size} back)")
-    print(f"  smoke: {work} boots CP/M-86, both drives work, R/W round trip ok "
+    print(f"  smoke: {work} boots CP/M-86 on {machine}, both drives work, R/W round trip ok "
           f"(transcript {log.name})")
 
 
-def exec_cmds(work, cmds, hostdir, verbose):
+def exec_cmds(work, cmds, hostdir, verbose, machine="cadzilla86"):
     work = Path(work).resolve()
     log = work / "EXEC.LOG"
-    log.write_text(f"p100session.py exec {work}\n")
-    with WorkSession(work, log, verbose) as s:
+    log.write_text(f"p100session.py exec {work} --machine {machine}\n")
+    with WorkSession(work, log, verbose, machine) as s:
         if hostdir:
             s.hostdir(Path(hostdir).resolve())
         for c in cmds:
@@ -418,11 +447,15 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     sm = sub.add_parser("smoke", help="prove a work/ machine boots and its disks and R/W work")
     sm.add_argument("work")
+    sm.add_argument("--machine", choices=RUN_MACHINES, default="cadzilla86",
+                    help="the run machine to boot (default cadzilla86)")
     sm.add_argument("--verbose", action="store_true")
     ex = sub.add_parser("exec", help="boot a work/ machine and type CP/M-86 commands")
     ex.add_argument("work")
     ex.add_argument("commands", nargs="+")
     ex.add_argument("--hostdir", help="hb0's folder for R/W (default: the work dir)")
+    ex.add_argument("--machine", choices=RUN_MACHINES, default="cadzilla86",
+                    help="the run machine to boot (default cadzilla86)")
     ex.add_argument("--verbose", action="store_true")
     bd = sub.add_parser("build", help="the pascal100 side of an x86 project's build")
     bd.add_argument("project")
@@ -433,9 +466,9 @@ def main():
     args = ap.parse_args()
     try:
         if args.cmd == "smoke":
-            smoke(args.work, args.verbose)
+            smoke(args.work, args.verbose, args.machine)
         elif args.cmd == "exec":
-            exec_cmds(args.work, args.commands, args.hostdir, args.verbose)
+            exec_cmds(args.work, args.commands, args.hostdir, args.verbose, args.machine)
         else:
             name, log = build(args.project, args.name, args.host, args.verbose)
             print(f"  {name}: built and on A: of {Path(args.project).resolve() / 'work'} "

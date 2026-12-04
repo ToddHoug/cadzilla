@@ -34,7 +34,8 @@
 #    boots to A0> with it ready to run.
 #
 # The x86 toolchain (software/x86/) runs on pascal100 instead of altairsim
-# (tools/pascal100/README.md). Its work/ is the cadzilla86 machine (CP/M-86 1.1,
+# (tools/pascal100/README.md). Its work/ holds the run machines (CP/M-86 1.1:
+# cadzilla86 on an 8086, cadzilla286 on an 80286, sharing one A: disk;
 # sync_pristine.sh of tools/pascal100). The project's src/<NAME>.SUB runs on
 # one of two build hosts, to a byte-identical .CMD:
 #    --host dos   (default, about 15 s) DRI's DOS RASM86 + LINKCMD in a headless
@@ -43,9 +44,9 @@
 #                 8-16 on the cdos86 build machine, which sync_pristine.sh
 #                 --cdos adds to work/: p100session.py build --host cdos;
 #    --verify     both, and fails unless the two .CMDs match.
-# p100session.py build then puts the .CMD on the cadzilla86 machine's A:, so
+# p100session.py build then puts the .CMD on the shared A:, so
 #        cd software/<toolchain>/<name>/work && pascal100 cadzilla86.toml
-# boots to A> with it ready to run.
+# (or cadzilla286.toml) boots to A> with it ready to run.
 #
 # CP/M sources (.ASM .MAC .INC .SUB in src/) with LF-only lines get CP/M's
 # CR/LF first (crlf.sh): an LF-only source assembles to nothing, silently.
@@ -134,10 +135,25 @@ if [ "$TC" = x86 ]; then
   # cdos86 goes into work/ only for a cdos build: it is a 36 MB disk.
   CDOS=()
   [ "$HOST" = cdos ] || [ "$VERIFY" -eq 1 ] && CDOS=(--cdos)
+  # A run machine that is missing or older than pristine's (or the overlay)
+  # refreshes the machine files of all of them.
+  stale_machine() {
+    local f m
+    for f in "$P100"/pristine/*.toml; do
+      m="$(basename "$f" .toml)"
+      case "$m" in cdos86) continue ;; esac   # the build machine: below
+      if [ "${m%-real}" != "$m" ]; then
+        [ "$f" -nt "$WORK/$m.toml" ] && return 0
+        continue
+      fi
+      [ ! -f "$WORK/$m.toml" ] || [ "$f" -nt "$WORK/$m.toml" ] \
+        || [ "$PROJ/machine.toml" -nt "$WORK/$m.toml" ] && return 0
+    done
+    return 1
+  }
   if [ "$CLEAN" -eq 1 ] || [ ! -f "$TOML" ]; then
     "$P100/scripts/sync_pristine.sh" "${CDOS[@]}" "$WORK" | sed 's/^/  /'
-  elif [ "$PROJ/machine.toml" -nt "$TOML" ] || [ "$P100/pristine/cadzilla86.toml" -nt "$TOML" ] \
-       || [ "$P100/pristine/cadzilla86-real.toml" -nt "$WORK/cadzilla86-real.toml" ] \
+  elif stale_machine \
        || { [ ${#CDOS[@]} -gt 0 ] && { [ ! -f "$WORK/CDOS816.DSK" ] \
               || [ "$P100/pristine/cdos86.toml" -nt "$WORK/cdos86.toml" ] \
               || [ "$P100/pristine/CDOS816.DSK" -nt "$WORK/CDOS816.DSK" ]; }; }; then

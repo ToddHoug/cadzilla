@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Todd Houg
+#
+# THE REAL-TIME variant of a project's cadzilla286 machine: the same machine at the speed of
+# the hardware. CONFIG LOAD it instead of cadzilla286.toml to see a program's real pacing.
+#
+# A DELTA on `base = "cadzilla286.toml"`, the file beside it -- in a project's work/, that
+# project's machine, overlay and all. It changes two straps:
+#   - cpu  clock_hz = 8000000: the CPU 286's 8 MHz 80286, held to wall-clock time.
+#   - cad0 draw_rate = "real": each ACRTC command takes its HD63484 data-sheet time.
+#
+# For running, not building. Both files mount the same disks, so a program on A: under
+# cadzilla286.toml (or cadzilla86.toml) is already there.
+#
+# Never load this from tools/pascal100/pristine/: use a project's work/cadzilla286-real.toml.
+
+[machine]
+name = "cadzilla286-real"
+base = "cadzilla286.toml"
+
+[[board]]
+id       = "cpu"
+clock_hz = 8000000
+
+[[board]]
+id        = "cad0"
+draw_rate = "real"

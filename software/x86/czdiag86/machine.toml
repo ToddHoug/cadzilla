@@ -1,7 +1,8 @@
-# software/x86/czdiag86's own straps on top of tools/pascal100/pristine/cadzilla86.toml.
-# tools/pascal100/scripts/sync_pristine.sh puts this into work/cadzilla86.toml, whose
-# base is a copy of pristine's machine (a [[board]] block for the same id changes
-# pristine's). Only [[board]] tables may appear here.
+# software/x86/czdiag86's own straps on top of each pascal100 run machine in
+# tools/pascal100/pristine/ (cadzilla86.toml, cadzilla286.toml).
+# tools/pascal100/scripts/sync_pristine.sh merges this into work/<machine>.toml: each
+# key replaces or joins that key in the board with the same id. Only [[board]] tables
+# (and their [board.<sub>] tables) may appear here.
 #
 # The monitor resolution: 640x480, 800x600 or 1024x768 --
 # if the program programs the ACRTC, its timing must agree with it.

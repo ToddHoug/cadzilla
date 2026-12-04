@@ -21,7 +21,9 @@ tracked `src/<NAME>.SUB` lists the build: one `RASM86` line per module, then
   counterpart of czgfx's M80-only rule. `--verify` builds both ways and fails
   unless the `.CMD`s match.
 - **The program runs on cadzilla86**, CP/M-86 1.1 on an 8086 with the
-  CADzilla in 16-bit mode, from the project's `work/`.
+  CADzilla in 16-bit mode, from the project's `work/`, or on **cadzilla286**,
+  the same system on an 80286 with an Interfacer 4 console and the board's
+  16-bit I/O decode. Both mount the same A:.
 - **Why cdos86 and not cadzilla86 for `cdos`:** RASM86 1.4 and LINK86 2.02
   need BDOS functions 44 (multi-sector count) and 143 (terminate). CP/M-86 1.1
   doesn't have them: RASM86 then reads only 128 bytes of each 1K of source and
@@ -97,11 +99,17 @@ names. `LINKEXE` writes a DOS `.EXE`, which cadzilla86 can't run, and
 ("By hand over MCP"). That machine never goes idle: wait 2 s, then
 `UNMOUNT hd0:drive0`.
 
-## Run and debug on cadzilla86
+## Run and debug on cadzilla86 (or cadzilla286)
+
+The build puts the `.CMD` on `work/CPM86SYS.DSK`, the A: of both run machines:
+cadzilla86 (8086) and cadzilla286 (80286, Interfacer 4 console, the board with
+`io_decode = "16"`). For cadzilla286 load `cadzilla286.toml` and boot with
+`run {until: "A>"}` (no `from`), or add `--machine cadzilla286` headless.
 
 Headless:
 ```bash
 tools/pascal100/scripts/p100session.py exec software/x86/<name>/work "<NAME>"
+tools/pascal100/scripts/p100session.py exec --machine cadzilla286 software/x86/<name>/work "<NAME>"
 ```
 
 Over MCP (`cadzilla-pascal100` skill, steps 1-4):

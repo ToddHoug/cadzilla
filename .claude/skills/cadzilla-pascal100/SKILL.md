@@ -31,24 +31,35 @@ procedure.
 
 ## 1. Load the work machine and boot
 
+A `work/` has two run machines, both CompuPro CP/M-86 1.1 on the same
+`CPM86SYS.DSK` (A:) and `SCRATCH.DSK` (B:), so a program on A: runs on either:
+
+| Machine | CPU | Console | CADzilla | Boot |
+|---|---|---|---|---|
+| `cadzilla86.toml` (default) | CPU 86/87, 8086 | Interfacer 1 | `io_decode = "8"` | `run {from: 1048560, until: "A>"}` |
+| `cadzilla286.toml` | CPU 286, 80286 | Interfacer 4, user 7 (Disk 1 routine 3) | `io_decode = "16"` | `run {until: "A>"}` (no `from`) |
+
 ```
 monitor {command: "SHOW MOUNTS"}
 monitor {command: "CONFIG LOAD <abs>/work/cadzilla86.toml"}
 run {from: 1048560, until: "A>", timeout_ms: 15000}
 ```
 
-- Load `cadzilla86.toml`, never `cadzilla86-base.toml`. Only the first
-  carries the project's `machine.toml` overlay.
+- Load `<machine>.toml`: the pristine machine with the project's
+  `machine.toml` merged in (the lines it set end with `# overlay`). A
+  `<machine>-base.toml` is from the old layout; the next sync removes it.
 - `from` is decimal: 1048560 = FFFF0, the 8086 reset address. `--mcp` doesn't
-  run the machine's `startup`; `CONFIG LOAD` only sets the PC there.
+  run the machine's `startup`; `CONFIG LOAD` only sets the PC there. On
+  cadzilla286 `CONFIG LOAD` leaves the 80286 at its own reset state (first
+  fetch 0FFFF0), so plain `run` boots it.
 - The prompt is **`A>`**, not altairsim's `A0>`. The boot ends at
   `Total Memory: 1 MEGABYTE` and then `A>`.
 - **A server from an earlier session** may still hold a booted guest whose disks
   were unmounted. Check `SHOW MOUNTS` and `regs`. If `fd0:drive0` isn't this
   `work/`'s `CPM86SYS.DSK`, `CONFIG LOAD` again and boot clean. Never `MOUNT` a
   disk under a running CP/M.
-- For real-time pacing, `CONFIG LOAD <abs>/work/cadzilla86-real.toml` instead:
-  an 8 MHz 8086 and `draw_rate = "real"`. Use it for running, not for
+- For real-time pacing, `CONFIG LOAD <abs>/work/cadzilla86-real.toml` (or
+  `cadzilla286-real.toml`) instead: an 8 MHz CPU and `draw_rate = "real"`. Use it for running, not for
   assembling.
 
 ## 2. Move files, run, check the board
@@ -122,10 +133,13 @@ before handing the `work/` to `p100session.py`.
 ```bash
 tools/pascal100/scripts/p100session.py smoke <work>               # boot, A:/B:, R/W round trip
 tools/pascal100/scripts/p100session.py exec <work> "DIR" "STAT B:" --hostdir <dir>
+tools/pascal100/scripts/p100session.py smoke <work> --machine cadzilla286   # the 80286 machine
 ```
 
 - `P100Session` (in `p100session.py`) is `tools/altairsim/scripts/cpmsession.py`'s
   `Session` with the pascal100 binary, `A>`, `0xFFFF0` and the `fd0` drives.
+  `Cpu286Session` boots cadzilla286 from its reset state. `--machine` (smoke,
+  exec) picks one from `RUN_MACHINES`; the default is cadzilla86.
 - It takes `work/.lock`, refuses pristine mounts, always closes idle and
   unmounted, and runs `check_dsk86.py` afterwards.
 - Transcripts go to `<work>/SMOKE.LOG` and `<work>/EXEC.LOG`.

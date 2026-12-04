@@ -7,9 +7,9 @@
 #
 # NEVER LOAD THIS FILE FROM HERE. CONFIG LOAD, MOUNT or boot only a project's own copy,
 # software/<toolchain>/<project>/work/cadzilla86.toml, which tools/pascal100/scripts/
-# sync_pristine.sh makes. There this file is cadzilla86-base.toml, and the project's
-# machine.toml overlay sits on top of it (`base`). Booting it here would let CP/M write into
-# the master disks.
+# sync_pristine.sh makes: this file with the project's machine.toml overlay merged into it
+# (merge_machine.py; the lines the overlay set end with `# overlay`). Booting it here would
+# let CP/M write into the master disks.
 #
 # BOOT. --mcp does not run `startup`: boot with run {from: 1048560, until: "A>"} (FFFF0, the
 # 8086 reset address; `from` is a decimal number). The Disk 1 boot ROM answers every memory
