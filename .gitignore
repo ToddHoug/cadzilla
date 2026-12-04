@@ -26,6 +26,9 @@ software/*/*/libdisk/
 # provenance README is tracked
 tools/altairsim/upstream/*
 !tools/altairsim/upstream/README.md
+# the same for the x86 tools' archive, rebuilt by tools/dos86/fetch_upstream.sh
+tools/dos86/upstream/*
+!tools/dos86/upstream/README.md
 
 # altairsim's own command-history file -- can leak into pristine/ if it's ever booted
 # directly (which it never should be); ignored everywhere as a safety net

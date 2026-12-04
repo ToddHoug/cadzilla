@@ -3,7 +3,7 @@
 # Copyright (C) 2026 Todd Houg
 """Make tools/pascal100/pristine/CDOS816.DSK, the cdos86 build machine's hard disk.
 
-    make_cdos86.py <CPM86PR2.ZIP> [--source-disk DSK] [--out DSK]
+    make_cdos86.py [<CPM86PR2.ZIP>] [--source-disk DSK] [--out DSK]
 
 The disk is pascal100's examples/cdos8-16/cdos816.dsk (Concurrent DOS 8-16 4.1, at
 pascal100 commit 8bd69fc) with every file of DRI's CPM86PR2.ZIP (RASM86 1.4, LINK86
@@ -21,6 +21,9 @@ temporary folder:
   3. only if every file came back intact (and the session closed idle and unmounted),
      write the disk to --out, by default the pristine CDOS816.DSK, read-only.
 
+The zip defaults to tools/dos86/upstream/CPM86PR2.ZIP. When it is left out,
+tools/dos86/fetch_upstream.sh runs first, and downloads the zip (inside the
+Unofficial CP/M Web Site's tools86.zip) if the cache lacks it.
 --source-disk defaults to ~/Projects/Open_Source/pascal100/examples/cdos8-16/cdos816.dsk.
 Re-running it rebuilds the same image from the same inputs (the CDOS directory has no
 time stamps on these drives).
@@ -32,6 +35,7 @@ import hashlib
 import os
 import shutil
 import stat
+import subprocess
 import sys
 import tempfile
 import zipfile
@@ -42,6 +46,8 @@ sys.path.insert(0, str(SCRIPTS))
 from p100session import CdosSession, SetupError  # noqa: E402
 
 PRISTINE = SCRIPTS.parent / "pristine"
+DOS86 = SCRIPTS.parent.parent / "dos86"
+DEFAULT_ZIP = DOS86 / "upstream" / "CPM86PR2.ZIP"
 DEFAULT_SOURCE = (Path.home() / "Projects" / "Open_Source" / "pascal100" / "examples"
                   / "cdos8-16" / "cdos816.dsk")
 
@@ -71,13 +77,21 @@ def check(path, want, what):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("zip", help="DRI's CPM86PR2.ZIP")
+    ap.add_argument("zip", nargs="?",
+                    help="DRI's CPM86PR2.ZIP (default: tools/dos86/upstream/CPM86PR2.ZIP, "
+                         "fetched by tools/dos86/fetch_upstream.sh)")
     ap.add_argument("--source-disk", default=str(DEFAULT_SOURCE),
                     help="pascal100's examples/cdos8-16/cdos816.dsk")
     ap.add_argument("--out", default=str(PRISTINE / "CDOS816.DSK"))
     ap.add_argument("--verbose", action="store_true")
     args = ap.parse_args()
     out = Path(args.out).resolve()
+    if args.zip is None:
+        r = subprocess.run([str(DOS86 / "fetch_upstream.sh")], cwd=DOS86)
+        if r.returncode != 0:
+            print("error: tools/dos86/fetch_upstream.sh failed", file=sys.stderr)
+            return 2
+        args.zip = str(DEFAULT_ZIP)
     try:
         check(args.zip, ZIP_SHA, "the zip")
         check(args.source_disk, SOURCE_SHA, "the source disk")

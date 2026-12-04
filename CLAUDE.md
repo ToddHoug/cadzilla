@@ -144,7 +144,10 @@ board and can be assembled/run on real S100/Altair bus hardware or altairsim emu
 - `tools/` — build/assemble/program scripts; `tools/z88dk/` is the z88dk host
   toolchain (`z88build.sh`, README); `tools/dos86/` is the x86 toolchain's
   default build host (DRI's DOS x86 tools in `bin/`, `dosrun.py` runs them in
-  headless DOSBox)
+  headless DOSBox). `bin/` and `CDOS816.DSK`'s `C:` come from the Unofficial
+  CP/M Web Site's `tools86.zip`, which is not tracked: `fetch_upstream.sh`
+  caches it in the gitignored `upstream/`, and `make_bin.sh` re-creates
+  `bin/` from it
   - `tools/setup.sh` is the fresh-clone setup. It checks the dependencies,
     then builds every project with `tools/build.sh`.
   - `tools/build.sh <project>` builds one project: it syncs `work/`, does

@@ -324,7 +324,7 @@ The drives on `CDOS816.DSK`:
   files there too, about 10 MB free.
 - `D:` the XIOS kit. `E:` is empty.
 
-**Where it came from.** `make_cdos86.py <CPM86PR2.ZIP>` makes
+**Where it came from.** `make_cdos86.py [<CPM86PR2.ZIP>]` makes
 `pristine/CDOS816.DSK`:
 1. It checks pinned SHA-256s of the zip, pascal100's
    `examples/cdos8-16/cdos816.dsk` (commit `8bd69fc`, 2026-11-21, SHA-256
@@ -356,14 +356,16 @@ disconnected (pascal100 is MIT licensed).
 The zip itself is `9afc67da8ad55c76f9b9abdfa07add13a345eb4c2cedd0b9007c70fe451bfece`.
 
 **Where the zip came from.**
-- **The original source** (the site it was first downloaded from) is not
-  determined.
-- **The owner's copy** is kept in `Retro Computing/Software/CPM_86/` on the
-  Onyx_D drive. It is dated 1997-09-25, 92733 bytes, and matches the hash
-  above (checked 2026-12-04).
-- **In the repo:** the zip itself is not tracked; its files are on `C:` of the
+- **Source:** it is inside `tools86.zip`, "MISC. UTILITIES" on the Unofficial
+  CP/M Web Site: <http://www.cpm.z80.de/download/tools86.zip>, mirrored at
+  <https://cpm.retropc.se/cpm/download/tools86.zip>.
+- **Fetching it:** `tools/dos86/fetch_upstream.sh` downloads it into the
+  gitignored `tools/dos86/upstream/` and checks every pin. The provenance is
+  in `tools/dos86/upstream/README.md`.
+- **In the repo:** the zip is not tracked. Its files are on `C:` of the
   tracked `pristine/CDOS816.DSK`, so a clone needs it only to re-make that
-  disk.
+  disk. `make_cdos86.py`, given no zip, runs the fetch and uses the
+  cache's copy.
 - **Licence:** public domain (Digital Research).
 
 **A work/ with it.** `sync_pristine.sh --cdos <work>` copies `cdos86.toml` and

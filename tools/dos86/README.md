@@ -20,6 +20,9 @@ Skill: `cadzilla-build-x86`.
 ```
 tools/dos86/
   bin/          DRI's DOS tools, as shipped in DOS86PR2.ZIP (read-only, tracked)
+  upstream/     gitignored cache of tools86.zip; README.md (tracked) is its provenance
+  fetch_upstream.sh  fills upstream/ from tools86.zip, checking every pin
+  make_bin.sh   re-creates bin/ from upstream/ (a clone never needs to)
   dosrun.py     run DOS command lines in DOSBox, headless; prints their output
   dosbuild.py   build one x86 project: src/<NAME>.SUB's lines -> build/<NAME>.CMD
 ```
@@ -44,13 +47,17 @@ The zip's own SHA-256 is
 `ab8041de806c0d68bf3ba96fbd95cfc91a6485eff47aa18b85f9a6a33baf72f5`.
 
 **Where the zip came from.**
-- **The original source** (the site it was first downloaded from) is not
-  determined.
-- **The owner's copy** is kept in `Retro Computing/Software/CPM_86/` on the
-  Onyx_D drive. It is dated 1997-09-25, 103645 bytes, and matches the hash
-  above (checked 2026-12-04).
-- **In the repo:** the zip itself is not tracked; `bin/` holds its files,
+- **Source:** it is inside `tools86.zip`, "MISC. UTILITIES" on the Unofficial
+  CP/M Web Site: <http://www.cpm.z80.de/download/tools86.zip>, mirrored at
+  <https://cpm.retropc.se/cpm/download/tools86.zip>. `CPM86PR2.ZIP`, the
+  CP/M-86 versions, is beside it.
+- **Provenance:** `upstream/README.md` records the hashes and dates.
+- **In the repo:** neither zip is tracked; `bin/` holds this one's files,
   byte for byte.
+- **Re-making `bin/`:** `fetch_upstream.sh` downloads `tools86.zip` into the
+  gitignored `upstream/` and checks every file against its pin.
+  `make_bin.sh` (which runs it) then re-creates `bin/` from the cache. On a
+  clean checkout it changes nothing.
 - **Licence:** public domain (Digital Research).
 
 - `LINKEXE` writes a DOS `.EXE`, and the cadzilla86 machine can't run one. It is
@@ -58,7 +65,7 @@ The zip's own SHA-256 is
 - `SID86` debugs DOS programs, so it is no use for a `.CMD`. Debug a `.CMD`
   with `DDT86` on the cadzilla86 machine.
 
-The tools are Digital Research's. They are under DRI's terms, as the CP/M
+The tools are Digital Research's, and public domain, as the CP/M
 tools on the `.DSK` images are (`LICENSE`).
 
 ## Running them: `dosrun.py`

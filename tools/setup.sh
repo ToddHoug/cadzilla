@@ -6,15 +6,18 @@
 # every project under software/ -- its work/ machine and disks, and its
 # program -- with tools/build.sh.
 #
-#     tools/setup.sh [--check] [--clean] [--with-gsx] [--verbose]
+#     tools/setup.sh [--check] [--clean] [--fetch-upstream] [--verbose]
 #
 #   --check     check the dependencies only; build nothing
 #   --clean     re-sync every work/ from pristine first, throwing away what
 #               was built on the project disks (tools/build.sh --clean)
-#   --with-gsx  also fetch the upstream archives into tools/altairsim/upstream/
-#               (fetch_upstream.sh). Nothing needs them to build or run: the
-#               GSX software is on the tracked pristine GSX80.DSK. They are
-#               only for re-creating that disk (make_gsxdisk.py)
+#   --fetch-upstream  (or --with-gsx) also download the third-party upstream
+#               archives into their gitignored caches: tools/altairsim/upstream/
+#               and tools/dos86/upstream/ (each dir's fetch_upstream.sh).
+#               Nothing needs them to build or run: what came from them is
+#               tracked on the disk images and in tools/dos86/bin/. They are
+#               only for re-creating those (make_gsxdisk.py, make_bin.sh,
+#               make_cdos86.py)
 #   --verbose   echo every CP/M session
 #
 # Nothing is installed: a missing dependency is reported with how to get it.
@@ -41,9 +44,9 @@ for a in "$@"; do
     --check) CHECK_ONLY=1 ;;
     --clean) PASS+=(--clean) ;;
     --verbose) PASS+=(--verbose) ;;
-    --with-gsx) GSX=1 ;;
-    -h|--help) sed -n '5,28p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    *) echo "Usage: $0 [--check] [--clean] [--with-gsx] [--verbose]" >&2; exit 2 ;;
+    --fetch-upstream|--with-gsx) GSX=1 ;;
+    -h|--help) sed -n '5,31p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "Usage: $0 [--check] [--clean] [--fetch-upstream] [--verbose]" >&2; exit 2 ;;
   esac
 done
 
@@ -158,6 +161,7 @@ fi
 if [ "$GSX" -eq 1 ]; then
   echo
   tools/altairsim/scripts/fetch_upstream.sh
+  tools/dos86/fetch_upstream.sh
 fi
 
 # ---- build -------------------------------------------------------------------
