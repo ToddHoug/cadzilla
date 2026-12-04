@@ -8,11 +8,12 @@
 #
 # upstream/ is a local, gitignored cache: only its README.md (provenance,
 # hashes, licence) is tracked. The software itself is tracked only on disk
-# images: the DRI tools on pristine/CPM22SYS.DSK, the GSX-80 software on
-# pristine/GSX80.DSK. Nothing needs this cache to build or run; it is for
-# re-creating or re-checking those disks (make_gsxdisk.py runs this script
-# first), or for R-ing the DRI tools onto an old project's work/ disk (see
-# "The DRI RMAC/LINK toolchain" in tools/altairsim/REFERENCE.md).
+# images: the DRI and Microsoft tools on pristine/CPM22SYS.DSK, the GSX-80
+# software on pristine/GSX80.DSK. Nothing needs this cache to build or run;
+# it is for re-creating or re-checking those disks (make_gsxdisk.py runs this
+# script first), or for R-ing the tools onto an old project's work/ disk (see
+# "The DRI RMAC/LINK toolchain" and "The M80/L80 toolchain" in
+# tools/altairsim/REFERENCE.md).
 #
 # Every download and every extracted tool is checked against a pinned
 # SHA-256; any mismatch is an error. Already-present files that match are
@@ -23,6 +24,9 @@
 #                                (8" IBM 3740 image: cpmls -f ibm-3740)
 #   upstream/DRI/RMAC.COM LINK.COM LIB.COM XREF.COM
 #                                extracted from yazecpm3.zip, uppercased
+#   upstream/MASM-80.ZIP         Microsoft MACRO-80 3.44 (retroarchive.org)
+#   upstream/MSFT/M80.COM L80.COM LIB80.COM CREF80.COM
+#                                extracted from it: the copies on the disk
 #
 # and, for the GSX disk pristine/GSX80.DSK (make_gsxdisk.py; used by
 # software/rmac/ddcz and tools/demodisk.py):
@@ -62,6 +66,24 @@ YAZE_SHA="0aca05ba29c7d7df3ca108fcd0809fb80d1bde1a28cf3695f968d1ef0887ecd4"
 # Pinned to the z80pack commit that last changed the image (2024-07-24)
 Z80PACK_URL="https://raw.githubusercontent.com/udo-munk/z80pack/2ab004f8e5780531ecda08bf567c9e136030067a/cpmsim/disks/library/cpm3-2.dsk"
 Z80PACK_SHA="45164c4403d70fc2fd17e3184386014e35f61107a2fbf591cd106d3a5234f33e"
+
+# Microsoft MACRO-80: retroarchive.org's CP/M languages page ("straight from
+# the 8 inch distribution"), then two mirrors of it. All three served the
+# same file on 2026-12-04.
+MASM_URLS=(
+  "http://www.retroarchive.org/cpm/lang/MASM-80.ZIP"
+  "https://www.cantrell.org.uk/mirrors/cpm/commercial-software/programming/MASM-80.ZIP"
+  "http://cpmarchives.classiccmp.org/cpm/mirrors/www.retroarchive.org/cpm/lang/MASM-80.ZIP"
+)
+MASM_SHA="1069e78d84f95d62ee743ba5c5d070ac6954be4ad4c7423249bc467ef2906897"
+# The tools taken from it (all four are on pristine/CPM22SYS.DSK, byte for
+# byte): name, SHA-256. Its sample TEN.MAC is left in the zip.
+msft=(
+  "M80.COM    8729b411cb76a0d3bddf84926a2d4245838d39de0bf85e7ca48c4a2d8ba8c663"
+  "L80.COM    7407f61e7788660550ea0a12ba44794f9786235c0a58aafb6d6c4bc3329d2831"
+  "LIB80.COM  28f5af4a73e5317af265abde3d58658df13090bd28a59dafeb5a061f4623aaba"
+  "CREF80.COM 2e616ed60957d3179aca7a1acf0dfcf9e11cc4fbcddb7aacb216cdd8eff72218"
+)
 
 # The tools taken from yazecpm3.zip: CP/M name, name in the zip, SHA-256
 tools=(
@@ -135,6 +157,29 @@ fetch() {
   echo "  fetched $(basename "$dest")"
 }
 
+# fetch_any <dest> <sha256> <url>...: like fetch, trying each URL in turn
+fetch_any() {
+  local dest="$1" want="$2" url
+  shift 2
+  if [ -f "$dest" ] && [ "$(sha "$dest")" = "$want" ]; then
+    echo "  ok      $(basename "$dest")"
+    return
+  fi
+  for url in "$@"; do
+    if curl -sSfL -o "$dest.part" "$url"; then
+      if [ "$(sha "$dest.part")" = "$want" ]; then
+        mv -f "$dest.part" "$dest"
+        echo "  fetched $(basename "$dest") ($url)"
+        return
+      fi
+      echo "  warning: $url: SHA-256 $(sha "$dest.part"), expected $want" >&2
+    fi
+    rm -f "$dest.part"
+  done
+  echo "error: no source gave the pinned $(basename "$dest")" >&2
+  exit 1
+}
+
 mkdir -p "$UP/DRI"
 echo "Upstream cache $UP:"
 fetch "$YAZE_URL" "$UP/yazecpm3.zip" "$YAZE_SHA"
@@ -146,6 +191,17 @@ for t in "${tools[@]}"; do
   unzip -p "$UP/yazecpm3.zip" "$member" > "$dest.part"
   check "$dest" "$want" "$member in yazecpm3.zip"
   echo "  ok      DRI/$name"
+done
+
+# Microsoft MACRO-80
+mkdir -p "$UP/MSFT"
+fetch_any "$UP/MASM-80.ZIP" "$MASM_SHA" "${MASM_URLS[@]}"
+for t in "${msft[@]}"; do
+  read -r name want <<<"$t"
+  dest="$UP/MSFT/$name"
+  unzip -p "$UP/MASM-80.ZIP" "$name" > "$dest.part"
+  check "$dest" "$want" "$name in MASM-80.ZIP"
+  echo "  ok      MSFT/$name"
 done
 
 # GSX-80 1.0 and GSXTEST, for software/rmac/ddcz

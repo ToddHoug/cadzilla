@@ -3,7 +3,8 @@
 This directory is a local cache, gitignored apart from this README. It holds
 the upstream archives and disk images that the third-party software on two
 tracked disk images was taken from:
-- `tools/altairsim/pristine/CPM22SYS.DSK`: the DRI RMAC/LINK tools;
+- `tools/altairsim/pristine/CPM22SYS.DSK`: the DRI RMAC/LINK tools and
+  Microsoft MACRO-80;
 - `tools/altairsim/pristine/GSX80.DSK`: the GSX-80 software.
 
 The software is tracked only on those disk images, so a fresh clone builds
@@ -13,7 +14,8 @@ of where each file came from, are for re-creating or re-checking the disks.
 `tools/altairsim/scripts/fetch_upstream.sh` recreates the cache:
 - it downloads each file;
 - it checks each one against the SHA-256s below and fails on any mismatch;
-- it extracts the tools, uppercased, into `DRI/`.
+- it extracts the tools, uppercased, into `DRI/` (RMAC/LINK), `MSFT/`
+  (MACRO-80) and the GSX directories below.
 
 Re-running it is cheap: files that are already present and correct are
 kept.
@@ -61,6 +63,34 @@ unpatched release. The YAZE copy, the one used here, differs in 38 bytes:
 `MAC.COM` also differs between the two sets (10 bytes, including the
 serial field). It is not taken from here, because the pristine disk
 already has its own `MAC.COM`.
+
+## Microsoft MACRO-80 (on the pristine disk since 2026-09-24)
+
+| File | From | Bytes | SHA-256 |
+|---|---|---|---|
+| `MASM-80.ZIP` | <http://www.retroarchive.org/cpm/lang/MASM-80.ZIP>, on retroarchive.org's "CP/M Programming Languages and Tools" page ("Microsoft M80 package, straight from the 8 inch distribution"). The same file is at <https://www.cantrell.org.uk/mirrors/cpm/commercial-software/programming/MASM-80.ZIP> and <http://cpmarchives.classiccmp.org/cpm/mirrors/www.retroarchive.org/cpm/lang/MASM-80.ZIP>; `fetch_upstream.sh` tries them in that order | 27421 | `1069e78d84f95d62ee743ba5c5d070ac6954be4ad4c7423249bc467ef2906897` |
+
+Retrieved 2026-12-04. The project first took LIB80 and CREF80 from a
+`MASM-80.ZIP` on 2026-09-24 (`REFERENCE.md`, "The M80/L80 toolchain"), but
+that copy's URL wasn't recorded. This one's four tools are byte-identical to
+the copies on `CPM22SYS.DSK`. They were checked against files `W`'d off a
+copy of the disk.
+
+Extracted into `MSFT/`:
+
+| Tool | Version | Size | SHA-256 |
+|---|---|---|---|
+| `M80.COM` | MACRO-80 3.44 | 20096 | `8729b411cb76a0d3bddf84926a2d4245838d39de0bf85e7ca48c4a2d8ba8c663` |
+| `L80.COM` | LINK-80 3.44 | 10752 | `7407f61e7788660550ea0a12ba44794f9786235c0a58aafb6d6c4bc3329d2831` |
+| `LIB80.COM` | LIB-80 | 4736 | `28f5af4a73e5317af265abde3d58658df13090bd28a59dafeb5a061f4623aaba` |
+| `CREF80.COM` | CREF-80 | 3968 | `2e616ed60957d3179aca7a1acf0dfcf9e11cc4fbcddb7aacb216cdd8eff72218` |
+
+The zip also holds `TEN.MAC`, a sample source, which was never on the disk
+and is left in the zip.
+
+M80 and L80 were on the pristine disk before LIB80 and CREF80 came. The
+owner's s100computers.com "Assembler Collection" copy, `Microsoft M80 &
+L80.zip` (`l80.com`, `m80.com`), holds the same two files.
 
 ## The GSX disk, pristine/GSX80.DSK (since 2026-12-04)
 
@@ -131,6 +161,8 @@ Extracted into `GSX/`:
 - **GSXTEST** is under the zlib licence (`GSXTEST.LIC`).
 
 ## Licence
+
+Microsoft MACRO-80 (M80, L80, LIB80, CREF80) is public domain.
 
 The Digital Research software here is public domain:
 - RMAC, LINK, LIB and XREF, from the CP/M 3 (CP/M Plus) distribution;

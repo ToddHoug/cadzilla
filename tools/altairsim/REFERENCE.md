@@ -125,17 +125,20 @@ The pristine CP/M disk also carries Microsoft's MACRO-80 package:
 
 LIB80 and CREF80 were added to the pristine disk on 2026-09-24 from
 `MASM-80.ZIP`, after being validated on a separate test disk. That zip's
-M80/L80 are byte-identical to the copies already on the disk. The
-additions are:
+M80/L80 are byte-identical to the copies already on the disk. The zip is
+retroarchive.org's (`upstream/README.md` has the URLs and pins), and
+`scripts/fetch_upstream.sh` re-downloads it into the gitignored
+`upstream/`, with the four tools in `upstream/MSFT/`. The additions are:
 
 | File | SHA-256 |
 |---|---|
 | `LIB80.COM` | `28f5af4a73e5317af265abde3d58658df13090bd28a59dafeb5a061f4623aaba` |
 | `CREF80.COM` | `2e616ed60957d3179aca7a1acf0dfcf9e11cc4fbcddb7aacb216cdd8eff72218` |
 
-Work disks copied before that date don't have the two new tools;
-re-running `sync_pristine.sh` on a work dir brings them in, but that also
-discards what's built on that disk.
+Work disks copied before that date don't have the two new tools.
+Re-running `sync_pristine.sh` on a work dir brings them in, but that also
+discards what's built on that disk. `R`-ing them from `upstream/MSFT/`
+(after `fetch_upstream.sh`) keeps it.
 
 - **LIB80** combines `.REL` modules into one library:
   - `LIB80 LIB=MOD1,MOD2,.../E` builds it

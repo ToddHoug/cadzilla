@@ -90,10 +90,11 @@ could never be created from the command line in the first place.
   (provenance, SHA-256s, licence) is tracked. Nothing needs the cache to
   build or run; it is only for re-creating or re-checking those disks.
   `scripts/fetch_upstream.sh` (re)creates it:
-  - it downloads `yazecpm3.zip` and z80pack's `Z80PACK-CPM3-2.DSK`, plus
-    GSX-80, GSXTEST, DR Graph and DR Draw;
+  - it downloads `yazecpm3.zip`, z80pack's `Z80PACK-CPM3-2.DSK` and
+    `MASM-80.ZIP`, plus GSX-80, GSXTEST, DR Graph and DR Draw;
   - it checks every download against a pinned SHA-256;
-  - it extracts the DRI tools, uppercased, into `upstream/DRI/`, ready for
+  - it extracts the DRI tools, uppercased, into `upstream/DRI/`, and
+    Microsoft's M80/L80/LIB80/CREF80 into `upstream/MSFT/`, ready for
     `R`, and the GSX software into `upstream/GSX/`, `DRGRAPH/` and
     `DRDRAW/` (this needs cpmtools).
 - `scripts/make_gsxdisk.py` — re-creates `pristine/GSX80.DSK`, the GSX disk,
