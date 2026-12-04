@@ -35,12 +35,10 @@ project is added.
     is 1024x768).
 - **GSX:**
   - With ddcz come `GSX.SYS`, `GENGRAF.COM`, `GSXTEST.COM` and
-    `DEMOGRAF.COM` from `tools/altairsim/upstream/GSX/`.
+    `DEMOGRAF.COM`, PIP'd from the tracked GSX disk
+    `tools/altairsim/pristine/GSX80.DSK`, mounted as B: during the session
+    (`install_gsx.py`). No download is needed.
   - The GSX clients (`GSX_CLIENTS`: cgsxdemo) are `GENGRAF`'d on the disk.
-  - Without the upstream cache, the clients are left off with a warning;
-    `tools/altairsim/scripts/fetch_upstream.sh` fetches it.
-  - The cache is local only (its licence is unsettled), which is one reason
-    the image is never tracked.
 
 A new program needing more than its `.COM` on the disk gets an `EXTRAS`
 entry. A new GSX client gets a `GSX_CLIENTS` entry. A `DESCRIBE` line gives

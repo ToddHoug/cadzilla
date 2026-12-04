@@ -1,0 +1,4 @@
+# tools/build.sh copies the GSX disk's user 0 onto this project's work/ A:
+# (tools/altairsim/scripts/install_gsx.py, from the tracked
+# tools/altairsim/pristine/GSX80.DSK): GSX-80 1.0, GENGRAF, DEMOGRAF,
+# GSXTEST and DR Graph, so GSX programs run here with no download.

@@ -15,6 +15,15 @@ Required switches: `-v -b 460800 -p <tty> -0 <image>`. Optional: `-1/-2/-3
 <image>` for more drives, `-r <n>` read-only on drive n. Image sizes: 330K
 8-inch, 75K minidisk, 8MB.
 
+**Which drive takes which size:**
+- **8MB disks** mount only as drives A: and B: (`-0`, `-1`).
+- **If A: is 8MB**, B: may only be 8MB as well.
+- **C: and D:** (`-2`, `-3`) take only 330K images.
+
+So `pristine/GSX80.DSK` and the other 8MB data disks go on B:, never C:
+or D:. altairsim's CP/M has the same limit: an 8MB image mounted as C:
+reads wrong (`tools/altairsim/REFERENCE.md`, "GSX graphics").
+
 ## Procedure
 
 1. **Confirm with the owner** that the Altair is connected and which board is

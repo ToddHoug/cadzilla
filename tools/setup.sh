@@ -11,9 +11,10 @@
 #   --check     check the dependencies only; build nothing
 #   --clean     re-sync every work/ from pristine first, throwing away what
 #               was built on the project disks (tools/build.sh --clean)
-#   --with-gsx  also fetch the GSX-80 runtime and the other upstream archives
-#               into tools/altairsim/upstream/ (fetch_upstream.sh), for running
-#               GSX programs; building never needs them
+#   --with-gsx  also fetch the upstream archives into tools/altairsim/upstream/
+#               (fetch_upstream.sh). Nothing needs them to build or run: the
+#               GSX software is on the tracked pristine GSX80.DSK. They are
+#               only for re-creating that disk (make_gsxdisk.py)
 #   --verbose   echo every CP/M session
 #
 # Nothing is installed: a missing dependency is reported with how to get it.
@@ -41,7 +42,7 @@ for a in "$@"; do
     --clean) PASS+=(--clean) ;;
     --verbose) PASS+=(--verbose) ;;
     --with-gsx) GSX=1 ;;
-    -h|--help) sed -n '5,27p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '5,28p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "Usage: $0 [--check] [--clean] [--with-gsx] [--verbose]" >&2; exit 2 ;;
   esac
 done
@@ -137,10 +138,10 @@ else
   opt dosbox "only for the x86 projects (tools/dos86/README.md): apt install dosbox, or \$DOSBOX"
 fi
 
-if [ -d tools/altairsim/upstream/GSX ]; then
-  ok gsx "tools/altairsim/upstream/ (fetch_upstream.sh)"
+if [ -f tools/altairsim/pristine/GSX80.DSK ]; then
+  ok gsx "tools/altairsim/pristine/GSX80.DSK (tracked; ddcz's build copies it onto A:)"
 else
-  opt gsx "the GSX-80 runtime, to run GSX programs: tools/setup.sh --with-gsx"
+  miss gsx "tools/altairsim/pristine/GSX80.DSK is tracked: git checkout -- tools/altairsim/pristine"
 fi
 if [ -e "$HOME/Applications/ODAFileConverter.AppImage" ]; then
   ok oda "ODA File Converter (dxfview's tools/dwg2dxf.sh)"

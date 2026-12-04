@@ -54,13 +54,17 @@ LINK DDCZ1K=DDCZ,DM1K,DDATTR,DDPRIM,DDFILL,DDCOL,DDESC,DDINP,DDMATH,B:CZGFX[S,OP
 
 ## Running GSX programs
 
-A program needs the GSX runtime on its disk. The runtime is DRI's and its
-licence is unsettled (`tools/altairsim/upstream/README.md`), so it lives
-only in the local cache and on this project's `work/` disk. To set it up:
-1. run `tools/altairsim/scripts/fetch_upstream.sh` once;
-2. `R` the files you need from `upstream/GSX/` (and `upstream/DRGRAPH/`
-   for DR Graph);
-3. `R` this project's `ASSIGN.SYS` and the drivers.
+A program needs the GSX runtime on its disk. After `./build.sh`, this
+project's `work/` `A:` has everything below, with no download:
+- **The build** puts the drivers and `ASSIGN.SYS` there.
+- **The GSX software** comes from the tracked GSX disk,
+  `tools/altairsim/pristine/GSX80.DSK`. The project's `gsx-runtime` file has
+  `tools/build.sh` copy that disk's user 0 onto `A:`
+  (`tools/altairsim/scripts/install_gsx.py`). It does this once for each
+  version of the disk, and again after `--clean`.
+- **Re-creating the GSX disk** from its upstream archives is
+  `tools/altairsim/scripts/make_gsxdisk.py`
+  (`tools/altairsim/upstream/README.md` gives each file's source).
 
 | File | Is |
 |---|---|
@@ -71,8 +75,9 @@ only in the local cache and on this project's `work/` disk. To set it up:
 | `GSXTEST.COM`, `DEMOGRAF.COM` | test programs, already GENGRAF'd |
 | `GRAPH.COM` + `GRAPH*.OVL`, `GRAPHY.MNU`, `GRAPHZ.TBL` | DR Graph; its sample charts are `SAMPLE1`, `SAMPLE2` |
 
-`R *.*` skips files with no type, so `R SAMPLE1` and the others one at a
-time.
+On the GSX disk, user 0 also holds `GSXTEST.TXT`, GSXTEST's sources and
+licence, and Udo Munk's driver sources (`XTEK.MAC`, `DDXTEK.FOR`). User 1
+holds DR Draw.
 
 **Memory.** GDOS loads the driver below itself, out of the program's TPA.
 On the old 56K CP/M that cost too much: DR Graph needs the driver to be
@@ -110,7 +115,8 @@ have to shrink to about 7K, or keep most of its code in another bank behind a
 small resident stub.
 
 DR Draw's own runtime is GSX-80 1.1 (1 Oct 83). Its GSX loader is 1.1's, so
-use the `GSX.SYS` from `upstream/DRDRAW/`, not GSX-80 1.0 from `upstream/GSX/`.
+use the `GSX.SYS` in user 1 of the GSX disk, beside DR Draw, not GSX-80 1.0
+from user 0.
 
 ## What the driver does
 
@@ -187,7 +193,7 @@ contrl(5) before it returns.
 
 ## Testing
 
-GSXTEST (`upstream/GSX/GSXTEST.TXT` describes each screen) is the main
+GSXTEST (`GSXTEST.TXT` on the GSX disk describes each screen) is the main
 check. `GSXTEST 2` and `GSXTEST 3` open the 800x600 and 640x480 drivers.
 `SET cad0 mode=...` restraps the board to match, and `SET cad0
 mode=1024x768` puts it back.

@@ -1,9 +1,14 @@
-# tools/altairsim/upstream/ — where pristine's third-party tools came from
+# tools/altairsim/upstream/ — where pristine's third-party software came from
 
 This directory is a local cache, gitignored apart from this README. It holds
-the upstream archives and disk images that tools on
-`tools/altairsim/pristine/CPM22SYS.DSK` were taken from. The tools
-themselves are tracked only as part of that disk image.
+the upstream archives and disk images that the third-party software on two
+tracked disk images was taken from:
+- `tools/altairsim/pristine/CPM22SYS.DSK`: the DRI RMAC/LINK tools;
+- `tools/altairsim/pristine/GSX80.DSK`: the GSX-80 software.
+
+The software is tracked only on those disk images, so a fresh clone builds
+and runs everything with no download. This cache, and this README's record
+of where each file came from, are for re-creating or re-checking the disks.
 
 `tools/altairsim/scripts/fetch_upstream.sh` recreates the cache:
 - it downloads each file;
@@ -57,11 +62,23 @@ unpatched release. The YAZE copy, the one used here, differs in 38 bytes:
 serial field). It is not taken from here, because the pristine disk
 already has its own `MAC.COM`.
 
-## GSX-80 runtime and GSXTEST, for software/rmac/ddcz (local only)
+## The GSX disk, pristine/GSX80.DSK (since 2026-12-04)
 
-These files are for developing the CADzilla GSX driver. Unlike the DRI
-tools above, **none of them goes onto the pristine disk.** They are `R`'d
-onto the driver project's own `work/` disk only.
+These files are on `tools/altairsim/pristine/GSX80.DSK`, an 8MB CP/M data
+disk. `tools/altairsim/scripts/make_gsxdisk.py` makes it:
+1. It runs `fetch_upstream.sh`.
+2. It `R`s every file onto a copy of `EMPTY.DSK`, in two user areas:
+   - **user 0:** `GSX/` and `DRGRAPH/`, plus a `README.TXT` listing them;
+   - **user 1:** `DRDRAW/`, so that its `GSX.SYS` (1.1) can sit beside 1.0's.
+3. It `W`s every file back and compares it.
+
+The same inputs give the same image, SHA-256
+`2fd96eb6cbdb853e77f2cb527cacf89bf9bf80fd8f71c53e41533c05504ce0eb`.
+
+How the disk is used:
+- **ddcz:** `tools/build.sh` copies user 0 onto the driver project's `work/`
+  `A:` (`install_gsx.py`).
+- **The demo disk:** `tools/demodisk.py` takes the runtime from it.
 
 | File | From | SHA-256 |
 |---|---|---|
@@ -85,9 +102,12 @@ All six were retrieved on 2026-10-08.
   `07ea53b6db5aac4938d845c050ae0cf3d63d6eb04023e69aef44cf6ed0bf68fd`.
   DR Draw's GSX loader is 1.1's, so use this one with it.
 
-DR Graph and DR Draw are DRI's and are treated like GSX-80: local only. John Elliott updates GSXTEST from time to
-time. A new upload fails its pin; check what changed, then move the pins
-in `fetch_upstream.sh`.
+John Elliott updates GSXTEST from time to time. A new upload fails its pin.
+To take it:
+1. check what changed;
+2. move the pins in `fetch_upstream.sh`;
+3. re-create the disk with `make_gsxdisk.py`;
+4. record the new image's SHA-256 above.
 
 Extracted into `GSX/`:
 - **From the GSX disk:**
@@ -105,25 +125,15 @@ Extracted into `GSX/`:
   - its licence, `GSXTEST.LIC`.
 
 **Licences.**
-- **GSX-80** (`GSX.SYS`, `GENGRAF.COM`) carries DRI's 1982 copyright. It is
-  not part of the CP/M 3 distribution, and whether DRDOS, Inc.'s 2022 grant
-  for "CP/M and its derivatives" covers it hasn't been settled. Keep it to
-  this local cache and the driver project's `work/` disk.
-- **DEMOGRAF** is from the same disk and gets the same treatment.
+- **GSX-80** (`GSX.SYS`, `GENGRAF.COM`), **DEMOGRAF**, **DR Graph** and
+  **DR Draw** are Digital Research's, and public domain.
 - **Munk's driver source** says "All Rights Granted".
 - **GSXTEST** is under the zlib licence (`GSXTEST.LIC`).
 
 ## Licence
 
-RMAC, LINK, LIB and XREF were shipped as part of the CP/M 3 (CP/M Plus)
-distribution. The current licence is the July 2022 statement by Bryan
-Sparks, President of DRDOS, Inc., the successor in interest to Digital
-Research. It grants "a right to use, distribute, modify, enhance, and
-otherwise make available in a nonexclusive manner CP/M and its
-derivatives". It replaces the 2001 Lineo/Caldera email, which limited
-distribution to the Unofficial CP/M Web Site. See
-<http://www.cpm.z80.de/license.html>.
+The Digital Research software here is public domain:
+- RMAC, LINK, LIB and XREF, from the CP/M 3 (CP/M Plus) distribution;
+- GSX-80 1.0 and 1.1, DEMOGRAF, DR Graph and DR Draw.
 
-GSX-80 is a separate DRI product. Whether "CP/M and its derivatives"
-covers it has not been settled here. Decide that before adding any GSX
-files to the pristine disk.
+The other licences are listed under each section above.

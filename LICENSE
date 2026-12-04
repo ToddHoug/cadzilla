@@ -55,7 +55,8 @@ Third-party material (not covered by either license)
 ----------------------------------------------------
 
 These files are included for reference or to run the toolchains. They
-remain the property of their owners and are under their owners' terms:
+are in the public domain where noted; the rest remain the property of their
+owners and are under their owners' terms:
 
   docs/datasheets/             manufacturers' datasheets and manuals (Hitachi,
                                Brooktree, Texas Instruments, Fairchild,
@@ -67,15 +68,19 @@ remain the property of their owners and are under their owners' terms:
     software/m80/czgfx/releases/CZGFXLIB-*.DSK,
     software/m80/czbasic/demodisk/CZBDEMO.DSK
                                These contain Digital Research CP/M 2.2 and its
-                               utilities, and DRI's RMAC, LINK, LIB and XREF,
-                               distributed under the July 2022 grant by
-                               DRDOS, Inc. (http://www.cpm.z80.de/license.html).
-                               CPM22SYS.DSK also carries Microsoft MACRO-80
-                               (M80, L80, LIB80, CREF80) and a MicroPro
-                               International program, which remain under
-                               their owners' copyrights. The CADzilla files
-                               on these disks (czgfx, czbasic) are
-                               GPL-3.0-or-later.
+                               utilities, DRI's RMAC, LINK, LIB and XREF, and
+                               (CPM22SYS.DSK) Microsoft MACRO-80 (M80, L80,
+                               LIB80, CREF80): public domain. CPM22SYS.DSK
+                               also carries a MicroPro International program,
+                               which remains under its owner's copyright. The
+                               CADzilla files on these disks (czgfx, czbasic)
+                               are GPL-3.0-or-later.
+    tools/altairsim/pristine/GSX80.DSK
+                               DRI's GSX-80 1.0 and 1.1, GENGRAF, DEMOGRAF,
+                               DR Graph and DR Draw: public domain. John
+                               Elliott's GSXTEST: zlib licence (GSXTEST.LIC
+                               on the disk). Udo Munk's GSX driver source:
+                               "All Rights Granted".
 
   The x86 side:
     tools/pascal100/pristine/CPM86SYS.DSK, tools/pascal100/pristine/EMPTY.DSK
@@ -91,16 +96,18 @@ remain the property of their owners and are under their owners' terms:
     tools/dos86/bin/           DRI's DOS-hosted RASM86, LINKCMD, LINKEXE,
                                LIB86, XREF86, SID86 and INDEXER
                                (DOS86PR2.ZIP).
-                               These are Digital Research's (and CompuPro's)
-                               software and remain under their owners' terms.
+                               The Digital Research software is public domain.
+                               CompuPro's parts (the CP/M-86 1.1 BIOS and the
+                               Concurrent DOS XIOS) remain under their owners'
+                               terms.
                                The pascal100 machine files they run on
                                (tools/pascal100/pristine/*.toml) are adapted
                                from pascal100 (MIT licence).
 
 See tools/altairsim/upstream/README.md for the provenance of the
-third-party CP/M tools, and for GSX-80 and the other tools that are kept
-out of the repository. tools/pascal100/README.md and tools/dos86/README.md
-give the provenance and SHA-256s of the x86 tools.
+third-party CP/M software on CPM22SYS.DSK and GSX80.DSK: each upstream
+archive's URL, date and SHA-256. tools/pascal100/README.md and
+tools/dos86/README.md give the provenance and SHA-256s of the x86 tools.
 
 
 Hardware notice (CERN-OHL-P-2.0)

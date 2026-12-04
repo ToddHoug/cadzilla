@@ -157,9 +157,11 @@ README covers the GSX side.
   chosen size listed first in `ASSIGN.SYS`; GDOS reserves room for the
   first driver.
 - **The test flow:**
-  - `R` `GSX.SYS`, `GENGRAF.COM`, `GSXTEST.COM` and the rest from
-    `tools/altairsim/upstream/GSX/` (after `fetch_upstream.sh`), plus the
-    driver and an `ASSIGN.SYS`;
+  - the runtime (`GSX.SYS`, `GENGRAF.COM`, `GSXTEST.COM`, DEMOGRAF, DR
+    Graph) comes from the tracked `tools/altairsim/pristine/GSX80.DSK`:
+    `tools/build.sh` PIPs its user 0 onto `A:` for a project with a
+    `gsx-runtime` file (`install_gsx.py`), no download. The build puts the
+    driver and `ASSIGN.SYS` there;
   - run `GSXTEST [device]`;
   - `snapshot` and render it with `tools/altairsim/scripts/cadzilla_png.py`.
 - **Driving GSX programs over MCP:**

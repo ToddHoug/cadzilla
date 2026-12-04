@@ -20,6 +20,10 @@
 #      machine is newer than work/cadzilla.toml;
 #    - a project pinning czgfx (czgfx.version) gets its pinned release as B:
 #      from attach_libdisk.sh; czgfx itself gets its writable build disk;
+#    - a project with a tracked gsx-runtime file (software/rmac/ddcz) gets
+#      the GSX disk's user 0 (GSX-80, GSXTEST, DEMOGRAF, DR Graph) copied
+#      onto its A: by install_gsx.py, from the tracked
+#      tools/altairsim/pristine/GSX80.DSK, with no download;
 #    - --clean re-syncs work/ from pristine first. That throws away
 #      everything on the project's disks, so it is never the default.
 # 2. z88dk and zcc projects are built on the host: tools/z88dk/z88build.sh or
@@ -215,6 +219,7 @@ TOML="$WORK/cadzilla.toml"
 PRISTINE="$REPO_ROOT/tools/altairsim/pristine"
 if [ "$CLEAN" -eq 1 ] || [ ! -f "$TOML" ]; then
   "$SCRIPTS/sync_pristine.sh" "$WORK" | sed 's/^/  /'
+  rm -f "$WORK/.gsx-runtime"            # a fresh A: has no GSX runtime yet
 elif [ "$PROJ/machine.toml" -nt "$TOML" ] || [ "$PRISTINE/cadzilla.toml" -nt "$TOML" ] \
      || [ "$PRISTINE/cadzilla-real.toml" -nt "$WORK/cadzilla-real.toml" ]; then
   "$SCRIPTS/sync_pristine.sh" --machine-only "$WORK" | sed 's/^/  /'
@@ -223,6 +228,15 @@ if [ "$REL" = "software/m80/czgfx" ]; then
   "$SCRIPTS/attach_libdisk.sh" --writable "$WORK" | sed 's/^/  /'
 elif [ -f "$PROJ/czgfx.version" ]; then
   "$SCRIPTS/attach_libdisk.sh" "$WORK" | sed 's/^/  /'
+fi
+# A project with a gsx-runtime file gets the GSX disk's user 0 on its A:, once
+# for each version of tools/altairsim/pristine/GSX80.DSK (work/.gsx-runtime).
+if [ -f "$PROJ/gsx-runtime" ]; then
+  want="$(sha256sum "$PRISTINE/GSX80.DSK" | cut -d' ' -f1)"
+  if [ "$(cat "$WORK/.gsx-runtime" 2>/dev/null)" != "$want" ]; then
+    python3 "$SCRIPTS/install_gsx.py" "$WORK" "${VERBOSE[@]}" | sed 's/^/  /'
+    echo "$want" > "$WORK/.gsx-runtime"
+  fi
 fi
 
 # 2. The host build (z88dk, zcc), which names the .COM to put on the disk.

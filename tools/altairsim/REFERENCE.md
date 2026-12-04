@@ -252,8 +252,9 @@ separate test disks:
   all well-formed.
 
 Where they came from, the licence, and how the two upstream copies of RMAC
-differ are covered in `upstream/README.md`. `scripts/fetch_upstream.sh`
-re-downloads them into the local, gitignored `upstream/`.
+differ are covered in `upstream/README.md`. The tools are tracked only on
+`CPM22SYS.DSK`. `scripts/fetch_upstream.sh` re-downloads their archives into
+the local, gitignored `upstream/`, to re-check them.
 
 | File | SHA-256 |
 |---|---|
@@ -303,17 +304,37 @@ per display mode, built with RMAC + LINK against czgfx.
 - how it's tested, with GSXTEST, DEMOGRAF, DR Graph and
   `software/zcc/cgsxdemo` (a z88dk C client).
 
-The runtime files are cached locally by `scripts/fetch_upstream.sh` and are
-never tracked or put on pristine, because GSX-80's licence is unsettled
-(`upstream/README.md`):
-- the GDOS, `GSX.SYS`;
-- `GENGRAF.COM`, which attaches the GSX loader to a program;
-- the test programs and DR Graph.
+The GSX software is on a tracked disk, `pristine/GSX80.DSK`, so nothing has
+to be downloaded to run it. Each file's source is in `upstream/README.md`.
+- **User 0:**
+  - the GDOS, `GSX.SYS` (GSX-80 1.0);
+  - `GENGRAF.COM`, which attaches the GSX loader to a program;
+  - GSXTEST and DEMOGRAF;
+  - DR Graph and its charts;
+  - GSXTEST's sources and notes, and Munk's driver sources.
+- **User 1:** DR Draw, with its GSX-80 1.1.
 
-To try GSX on a project's `work/` disk, `R` from `upstream/GSX/`:
-- `GSX.SYS` and `GENGRAF.COM`;
-- the driver;
-- an `ASSIGN.SYS` naming the driver for workstation 01.
+It is an 8MB data disk. This BIOS gives only `A:` and `B:` the 8MB format:
+an 8MB image mounted as `C:` reads wrong, with large files missing from
+`DIR` and PIP unable to find them. The real Altair's FDC+ serial disk server
+has the same rule:
+- 8MB disks only as `A:` and `B:`;
+- with an 8MB `A:`, `B:` may only be 8MB;
+- `C:` and `D:` take only 330K images.
+
+See the `cadzilla-fdcsds-serve` skill. So the GSX disk is used from `B:`,
+and only in a copy, never in place:
+- **`scripts/install_gsx.py <work-dir>`** boots that work machine, mounts a
+  copy as `B:` (read-only, before CP/M has touched `B:`), and PIPs user 0
+  onto `A:`. `tools/build.sh` runs it for a project with a `gsx-runtime`
+  file (`software/rmac/ddcz`). `tools/demodisk.py` does the same.
+- **`scripts/make_gsxdisk.py`** re-creates the disk from the upstream
+  archives. It runs `fetch_upstream.sh`, `R`s each file onto a copy of
+  `EMPTY.DSK` and `W`s it back to compare. The same inputs give the same
+  image.
+
+To try GSX on another project's `work/` disk, run `install_gsx.py` on it.
+Then add the driver and an `ASSIGN.SYS` naming it for workstation 01.
 
 Then `GENGRAF` your program and run it. GSX programs need the 62K system
 (above).

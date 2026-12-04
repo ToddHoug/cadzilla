@@ -355,6 +355,17 @@ disconnected (pascal100 is MIT licensed).
 
 The zip itself is `9afc67da8ad55c76f9b9abdfa07add13a345eb4c2cedd0b9007c70fe451bfece`.
 
+**Where the zip came from.**
+- **The original source** (the site it was first downloaded from) is not
+  determined.
+- **The owner's copy** is kept in `Retro Computing/Software/CPM_86/` on the
+  Onyx_D drive. It is dated 1997-09-25, 92733 bytes, and matches the hash
+  above (checked 2026-12-04).
+- **In the repo:** the zip itself is not tracked; its files are on `C:` of the
+  tracked `pristine/CDOS816.DSK`, so a clone needs it only to re-make that
+  disk.
+- **Licence:** public domain (Digital Research).
+
 **A work/ with it.** `sync_pristine.sh --cdos <work>` copies `cdos86.toml` and
 `CDOS816.DSK` beside the cadzilla86 files. `--machine-only --cdos` rewrites
 `cdos86.toml`, and copies the disk again when it is missing or older than

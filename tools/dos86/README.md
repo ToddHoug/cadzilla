@@ -43,6 +43,16 @@ programmer tools, DOS cross-platform versions"). The `READ.ME` is the zip's own.
 The zip's own SHA-256 is
 `ab8041de806c0d68bf3ba96fbd95cfc91a6485eff47aa18b85f9a6a33baf72f5`.
 
+**Where the zip came from.**
+- **The original source** (the site it was first downloaded from) is not
+  determined.
+- **The owner's copy** is kept in `Retro Computing/Software/CPM_86/` on the
+  Onyx_D drive. It is dated 1997-09-25, 103645 bytes, and matches the hash
+  above (checked 2026-12-04).
+- **In the repo:** the zip itself is not tracked; `bin/` holds its files,
+  byte for byte.
+- **Licence:** public domain (Digital Research).
+
 - `LINKEXE` writes a DOS `.EXE`, and the cadzilla86 machine can't run one. It is
   kept because it came in the zip.
 - `SID86` debugs DOS programs, so it is no use for a `.CMD`. Debug a `.CMD`

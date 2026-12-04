@@ -112,7 +112,8 @@ board and can be assembled/run on real S100/Altair bus hardware or altairsim emu
     the same in C, pixel-identical.
 
   See `software/z88dk/cz88gfx/README.md`.
-- `tools/altairsim/pristine/` — master CP/M machine + disk images.
+- `tools/altairsim/pristine/` — master CP/M machine + disk images
+  (`CPM22SYS.DSK`, `EMPTY.DSK`, and `GSX80.DSK`, the GSX software).
   **Never boot, `CONFIG LOAD` or `MOUNT` anything from here**; always use a
   project's own `work/`. Kept read-only on the host; its git status must
   stay clean.
@@ -216,8 +217,11 @@ Software toolchains (`tools/altairsim/README.md`):
   `tools/altairsim/REFERENCE.md`).
   `software/rmac/ddcz` is the CADzilla GSX-80 screen driver built this way
   (`DDCZ1K`/`DDCZ800`/`DDCZ640.PRL`, linked with czgfx); `software/zcc/cgsxdemo`
-  is a zcc GSX client. The GSX runtime is local-only
-  (`tools/altairsim/scripts/fetch_upstream.sh`); see `software/rmac/ddcz/README.md`.
+  is a zcc GSX client. The GSX software (GSX-80, GSXTEST, DEMOGRAF, DR Graph,
+  DR Draw) is on the tracked `tools/altairsim/pristine/GSX80.DSK`;
+  `tools/build.sh` copies its runtime onto ddcz's `work/` A:
+  (`install_gsx.py`), and `make_gsxdisk.py` re-creates the disk from upstream.
+  See `software/rmac/ddcz/README.md`.
 - **z88dk `z80asm`** (snap) — a host cross-assembler for the 8080, 8085 or
   Z80, taking Intel and/or Zilog mnemonics: `src/*.Z88` built on the host by
   `tools/z88dk/z88build.sh` into `build/<NAME>.COM`, which altairsim only

@@ -30,9 +30,9 @@ What goes on the disk:
     That is either its CPU (a Z80 or an 8085 also runs 8080 code) or its cad0
     mode (the machine is strapped 1024x768).
   - With the GSX driver (software/rmac/ddcz) come GSX-80 and its test
-    programs from the local upstream cache. The GSX clients (GSX_CLIENTS)
-    are GENGRAF'd on the disk. Without the cache
-    (tools/altairsim/scripts/fetch_upstream.sh) the clients are left off.
+    programs, PIP'd from the tracked GSX disk,
+    tools/altairsim/pristine/GSX80.DSK (install_gsx.py). The GSX clients
+    (GSX_CLIENTS) are GENGRAF'd on the disk.
 
 A project is first built with tools/build.sh if build/ has no program, or a
 file in its src/ or include/ is newer than that program. --build rebuilds
@@ -56,7 +56,6 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 SCRIPTS = REPO / "tools" / "altairsim" / "scripts"
 PRISTINE = REPO / "tools" / "altairsim" / "pristine"
-UPSTREAM_GSX = REPO / "tools" / "altairsim" / "upstream" / "GSX"
 OUT = REPO / "demodisk"
 DISK = "CADZILLA.DSK"
 MODE = "1024x768"
@@ -65,6 +64,7 @@ sys.dont_write_bytecode = True                      # no __pycache__ in tools/
 sys.path.insert(0, str(SCRIPTS))
 import cpmsession                                   # noqa: E402
 from cpmsession import BuildError, Session, SetupError   # noqa: E402
+import install_gsx                                  # noqa: E402
 
 # Which CPUs' code each machine CPU runs
 RUNS = {"z80": {"z80", "8080"}, "8085": {"8085", "8080"}, "8080": {"8080"}}
@@ -76,7 +76,7 @@ EXTRAS = {
 }
 # Projects whose program is a GSX client, to GENGRAF on the disk
 GSX_CLIENTS = {"zcc/cgsxdemo"}
-# What the GSX driver brings from the upstream cache
+# What the GSX driver brings from the GSX disk (install_gsx.GSXDISK)
 GSX_RUNTIME = ["GSX.SYS", "GENGRAF.COM", "GSXTEST.COM", "DEMOGRAF.COM"]
 
 # README.TXT's line for each file; anything else is listed by name alone
@@ -186,10 +186,9 @@ def stage(projects, cpu, stagedir):
     """Copy the disk's files into stagedir; returns (sections, gengraf, warnings)."""
     warnings, sections, gengraf, seen = [], [], [], {}
     has_driver = any(p.key == "rmac/ddcz" for p in projects)
-    gsx = has_driver and all((UPSTREAM_GSX / f).is_file() for f in GSX_RUNTIME)
+    gsx = has_driver and install_gsx.GSXDISK.is_file()
     if has_driver and not gsx:
-        warnings.append("no GSX-80 in tools/altairsim/upstream/GSX (run "
-                        "tools/altairsim/scripts/fetch_upstream.sh): "
+        warnings.append(f"no {install_gsx.GSXDISK.relative_to(REPO)}: "
                         "GSX clients left off")
 
     def add(section, f):
@@ -218,10 +217,12 @@ def stage(projects, cpu, stagedir):
             add(section, f)
         sections.append(section)
     if gsx:
-        section = ("GSX-80 runtime (tools/altairsim/upstream/GSX, local only)", [])
-        for f in GSX_RUNTIME:
-            add(section, UPSTREAM_GSX / f)
-        sections.append(section)
+        # PIP'd from the GSX disk in make_disk, not staged
+        for name in GSX_RUNTIME:
+            if name in seen:
+                raise SetupError(f"{name} comes from both {seen[name]} and the GSX disk")
+        sections.append(("GSX-80 runtime (tools/altairsim/pristine/GSX80.DSK)",
+                         list(GSX_RUNTIME)))
     return sections, gengraf, warnings
 
 
@@ -306,16 +307,18 @@ def write_machine(d, cpu):
     shutil.copyfile(PRISTINE / "cadzilla-real.toml", d / "cadzilla-real.toml")
 
 
-def close(session):
-    """cpmsession's close, for a machine with drive 0 alone."""
+def close(session, gsx):
+    """cpmsession's close, for drive 0 (and the GSX disk in drive 1)."""
     for _ in range(10):
         out, stopped = session.run(5000)
         if stopped == "idle" and not out:
             break
     session.monitor("UNMOUNT dsk0:drive0")
+    if gsx:
+        session.monitor("UNMOUNT dsk0:drive1")
 
 
-def make_disk(builddir, stagedir, gengraf, log, verbose):
+def make_disk(builddir, stagedir, gengraf, gsx, log, verbose):
     """The CP/M session: R everything onto a copy of the system disk."""
     shutil.copyfile(PRISTINE / "CPM22SYS.DSK", builddir / DISK)
     (builddir / DISK).chmod(0o644)
@@ -327,17 +330,20 @@ def make_disk(builddir, stagedir, gengraf, log, verbose):
             raise SetupError("drive 0 isn't the new writable demo disk:\n" + mounts)
         session.hostdir(stagedir)
         session.cmd("R *.*", 600)
+        if gsx:
+            install_gsx.gsx_session(session, install_gsx.local_copy(builddir),
+                                    GSX_RUNTIME)
         for name in gengraf:
             session.cmd(f"GENGRAF {name}")
         session.cmd("DIR")
-        close(session)
+        close(session, gsx)
     finally:
         session.proc.stdin.close()
         try:
             session.proc.wait(timeout=10)
         except subprocess.TimeoutExpired:
             session.proc.kill()
-    errors = cpmsession.scan(session.transcript)
+    errors = cpmsession.scan(session.transcript, errors=install_gsx.ERRORS)
     if errors:
         raise BuildError("\n".join(errors))
     r = subprocess.run([sys.executable, str(SCRIPTS / "check_dsk.py"), str(builddir / DISK)],
@@ -374,7 +380,8 @@ def main():
         write_machine(builddir, args.cpu)
         log.write_text(f"tools/demodisk.py  ({time.strftime('%Y-%m-%d %H:%M:%S')})\n")
         print(f"== demodisk/{DISK}: {sum(len(n) for _, n in sections) + 1} files")
-        make_disk(builddir, stagedir, gengraf, log, args.verbose)
+        gsx = any(title.startswith("GSX-80 runtime") for title, _ in sections)
+        make_disk(builddir, stagedir, gengraf, gsx, log, args.verbose)
         (builddir / DISK).replace(OUT / DISK)
         write_machine(OUT, args.cpu)
         shutil.rmtree(builddir)

@@ -2,15 +2,17 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Todd Houg
 #
-# Fetch the upstream archives and disk images that third-party CP/M tools on
-# the pristine system disk were taken from, into tools/altairsim/upstream/,
-# and extract those tools there.
+# Fetch the upstream archives and disk images that the third-party CP/M
+# software on the tracked disk images was taken from, into
+# tools/altairsim/upstream/, and extract it there.
 #
 # upstream/ is a local, gitignored cache: only its README.md (provenance,
-# hashes, licence) is tracked. The tools themselves are tracked only as part
-# of pristine/CPM22SYS.DSK. This script recreates the cache on a fresh clone,
-# for re-checking the tools or for R-ing them onto an existing project's
-# work/ disk (see "The DRI RMAC/LINK toolchain" in tools/altairsim/REFERENCE.md).
+# hashes, licence) is tracked. The software itself is tracked only on disk
+# images: the DRI tools on pristine/CPM22SYS.DSK, the GSX-80 software on
+# pristine/GSX80.DSK. Nothing needs this cache to build or run; it is for
+# re-creating or re-checking those disks (make_gsxdisk.py runs this script
+# first), or for R-ing the DRI tools onto an old project's work/ disk (see
+# "The DRI RMAC/LINK toolchain" in tools/altairsim/REFERENCE.md).
 #
 # Every download and every extracted tool is checked against a pinned
 # SHA-256; any mismatch is an error. Already-present files that match are
@@ -22,13 +24,13 @@
 #   upstream/DRI/RMAC.COM LINK.COM LIB.COM XREF.COM
 #                                extracted from yazecpm3.zip, uppercased
 #
-# and, for the GSX driver work (software/rmac/ddcz) -- never tracked, never put on
-# pristine, since GSX-80's licence status is unsettled (upstream/README.md):
+# and, for the GSX disk pristine/GSX80.DSK (make_gsxdisk.py; used by
+# software/rmac/ddcz and tools/demodisk.py):
 #
 #   upstream/gsx80-1.0.tgz       z80pack's GSX-80 1.0 disk, as downloaded
 #   upstream/GSX80-1.0.DSK       the disk image out of it (cpmls -f ibm-3740)
 #   upstream/gsxtest.zip         John Elliott's GSXTEST 2 (zlib licence)
-#   upstream/GSX/                the files R'd onto a work disk: GSX.SYS,
+#   upstream/GSX/                the GSX disk's GSX-80 files: GSX.SYS,
 #                                GENGRAF.COM, DEMOGRAF.COM, GSXTEST.COM, plus
 #                                reference sources (DDXTEK.FOR, XTEK.MAC,
 #                                GSXTEST.ASM, SINES.ASM, GSXTEST.TXT)

@@ -85,13 +85,23 @@ could never be created from the command line in the first place.
   it after
   `sync_pristine.sh --machine-only`, which puts the pristine drive 1 back.
 - `upstream/` — a local, gitignored cache of the upstream archives and disk
-  images that third-party tools on the pristine disk were taken from. Only
-  its `README.md` (provenance, SHA-256s, licence) is tracked.
+  images that the third-party software on the pristine disks
+  (`CPM22SYS.DSK`, `GSX80.DSK`) was taken from. Only its `README.md`
+  (provenance, SHA-256s, licence) is tracked. Nothing needs the cache to
+  build or run; it is only for re-creating or re-checking those disks.
   `scripts/fetch_upstream.sh` (re)creates it:
-  - it downloads `yazecpm3.zip` and z80pack's `Z80PACK-CPM3-2.DSK`;
+  - it downloads `yazecpm3.zip` and z80pack's `Z80PACK-CPM3-2.DSK`, plus
+    GSX-80, GSXTEST, DR Graph and DR Draw;
   - it checks every download against a pinned SHA-256;
   - it extracts the DRI tools, uppercased, into `upstream/DRI/`, ready for
-    `R`.
+    `R`, and the GSX software into `upstream/GSX/`, `DRGRAPH/` and
+    `DRDRAW/` (this needs cpmtools).
+- `scripts/make_gsxdisk.py` — re-creates `pristine/GSX80.DSK`, the GSX disk,
+  from the upstream cache (it runs `fetch_upstream.sh` first). See "GSX
+  graphics" in `REFERENCE.md`.
+- `scripts/install_gsx.py <work-dir>` — copies the GSX disk's user 0 (GSX-80,
+  GSXTEST, DEMOGRAF, DR Graph) onto a work machine's `A:`. `tools/build.sh`
+  runs it for a project with a `gsx-runtime` file.
 - `scripts/check_dsk.py <image.DSK>...` — checks every sector of a CP/M
   disk image for a valid stop byte and checksum; exit status 1 on any bad
   sector. Run it on a project's disks after a session. A bad sector means
@@ -126,6 +136,7 @@ other files that pass through CP/M are.
 |---|---|---|---|
 | `CPM22SYS.DSK` | `pristine/` | the template: CP/M 2.2 (62K) and the dev tools | never — it is only copied |
 | `EMPTY.DSK` | `pristine/` | the template: an empty 8MB volume | never — it is only copied |
+| `GSX80.DSK` | `pristine/` | the GSX software: GSX-80, GSXTEST, DEMOGRAF, DR Graph (user 0) and DR Draw (user 1); made by `make_gsxdisk.py` | never — a copy is mounted as `B:` by `install_gsx.py` and `demodisk.py` |
 | `CPM22SYS.DSK` | `software/<toolchain>/<project>/work/` | the project's own copy of the system disk: CP/M, the tools, and everything built there | drive 0, `A:` |
 | `SCRATCH.DSK` | `software/<toolchain>/<project>/work/` | a copy of `EMPTY.DSK`, for scratch | drive 1, `B:`, in the DRI `ASM` projects |
 | `CZGFXLIB.DSK` | `software/m80/czgfx/libdisk/` | the czgfx library as last built: `CZGFX.INC`, `CZGFX.REL`, `CZLINK.SUB` | drive 1, `B:`, writable, in czgfx's own `work/` only |
