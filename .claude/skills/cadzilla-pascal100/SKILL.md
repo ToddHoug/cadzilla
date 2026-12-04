@@ -31,13 +31,21 @@ procedure.
 
 ## 1. Load the work machine and boot
 
-A `work/` has two run machines, both CompuPro CP/M-86 1.1 on the same
-`CPM86SYS.DSK` (A:) and `SCRATCH.DSK` (B:), so a program on A: runs on either:
+A `work/` has three run machines. Two are CompuPro CP/M-86 1.1 on the same
+`CPM86SYS.DSK` (A:) and `SCRATCH.DSK` (B:); the third is Concurrent DOS 8-16 4.1
+from `CDOS1FD.DSK` (A:), with that same `CPM86SYS.DSK` as B:. So a program a build
+put on `CPM86SYS.DSK` runs on all three (`B:<NAME>` under Concurrent DOS):
 
-| Machine | CPU | Console | CADzilla | Boot |
-|---|---|---|---|---|
-| `cadzilla86.toml` (default) | CPU 86/87, 8086 | Interfacer 1 | `io_decode = "8"` | `run {from: 1048560, until: "A>"}` |
-| `cadzilla286.toml` | CPU 286, 80286 | Interfacer 4, user 7 (Disk 1 routine 3) | `io_decode = "16"` | `run {until: "A>"}` (no `from`) |
+| Machine | System, CPU | Console | CADzilla | Boot | Prompt |
+|---|---|---|---|---|---|
+| `cadzilla86.toml` (default) | CP/M-86 1.1, CPU 86/87 (8086) | Interfacer 1 | `io_decode = "8"` | `run {from: 1048560, until: "A>"}` | `A>` |
+| `cadzilla286.toml` | CP/M-86 1.1, CPU 286 (80286) | Interfacer 4, user 7 (Disk 1 routine 3) | `io_decode = "16"` | `run {until: "A>"}` (no `from`) | `A>` |
+| `cadzilla286cd.toml` | Concurrent DOS 8-16 4.1, CPU 286 | Interfacer 4, user 7 (console 0) | `io_decode = "16"` | `run {until: "0A>", timeout_ms: 30000}` (no `from`) | `0A>` |
+
+**cadzilla286cd never goes idle** (the Concurrent DOS dispatcher always runs):
+close it with `run {timeout_ms: 2000}`, then the unmounts (step 4). Its programs are
+`B:<NAME>`; the commands (`DIR`, `SDIR`, `PIP`, `STAT`, `R`, `W`, `HDIR`, `ED`,
+`DDT86`, ...) are on A: with the SYS attribute and run from any drive.
 
 ```
 monitor {command: "SHOW MOUNTS"}
@@ -125,7 +133,9 @@ git status --short tools/pascal100/pristine               # must be empty
 ```
 
 A match on `A>` is not idle: the BIOS can still be holding a written sector.
-Unmount only after an idle `run`. Close out before any other `CONFIG LOAD`, and
+Unmount only after an idle `run`. **On cadzilla286cd** there is no idle: wait at
+`0A>` with `run {timeout_ms: 2000}` (a closed file is already on the disk), then
+unmount. Close out before any other `CONFIG LOAD`, and
 before handing the `work/` to `p100session.py`.
 
 ## Headless: p100session.py
@@ -134,12 +144,15 @@ before handing the `work/` to `p100session.py`.
 tools/pascal100/scripts/p100session.py smoke <work>               # boot, A:/B:, R/W round trip
 tools/pascal100/scripts/p100session.py exec <work> "DIR" "STAT B:" --hostdir <dir>
 tools/pascal100/scripts/p100session.py smoke <work> --machine cadzilla286   # the 80286 machine
+tools/pascal100/scripts/p100session.py exec <work> --machine cadzilla286cd "B:HELLO86"  # Concurrent DOS
 ```
 
 - `P100Session` (in `p100session.py`) is `tools/altairsim/scripts/cpmsession.py`'s
   `Session` with the pascal100 binary, `A>`, `0xFFFF0` and the `fd0` drives.
-  `Cpu286Session` boots cadzilla286 from its reset state. `--machine` (smoke,
-  exec) picks one from `RUN_MACHINES`; the default is cadzilla86.
+  `Cpu286Session` boots cadzilla286 from its reset state; `Cpu286CdSession`
+  (a `CdosSession`: `0A>`, no idle, a 2 s close) boots cadzilla286cd.
+  `--machine` (smoke, exec) picks one from `RUN_MACHINES`; the default is
+  cadzilla86.
 - It takes `work/.lock`, refuses pristine mounts, always closes idle and
   unmounted, and runs `check_dsk86.py` afterwards.
 - Transcripts go to `<work>/SMOKE.LOG` and `<work>/EXEC.LOG`.

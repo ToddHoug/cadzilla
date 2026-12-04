@@ -133,6 +133,12 @@ board and can be assembled/run on real S100/Altair bus hardware or altairsim emu
     Disk 1 (routine 3: Interfacer 4 console, user 7), the board with
     `io_decode = "16"`, on the same work/ disks. Boot `run {until: "A>"}`
     (no `from`); `p100session.py smoke|exec --machine cadzilla286`.
+  - A third, `cadzilla286cd.toml`: cadzilla286's boards running CompuPro
+    Concurrent DOS 8-16 4.1 from the Disk 1, off `CDOS1FD.DSK` (A:; our
+    loader `cdos1fd/CDOS1LDR.A86` on track 0, CCPM.SYS built from the Q540's
+    XIOS 4.1D kit by `scripts/make_cdos1fd.py`), with the work/'s
+    `CPM86SYS.DSK` as B: (`B:<NAME>` runs a build). Prompt `0A>`, boot
+    `run {until: "0A>"}`, never idle; `--machine cadzilla286cd`.
 - `docs/` — design notes, decisions, datasheets
 - `tools/` — build/assemble/program scripts; `tools/z88dk/` is the z88dk host
   toolchain (`z88build.sh`, README); `tools/dos86/` is the x86 toolchain's

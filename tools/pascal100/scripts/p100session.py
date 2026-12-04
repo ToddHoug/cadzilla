@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Todd Houg
-"""Drive a pascal100 work/ machine (CP/M-86 on an 8086 or 80286) headlessly.
+"""Drive a pascal100 work/ machine (CP/M-86 or Concurrent DOS, 8086 or 80286) headlessly.
 
 The pascal100 twin of tools/altairsim/scripts/cpmsession.py, and built on
 it: P100Session is cpmsession's Session with the pascal100 specifics -- the
@@ -12,7 +12,9 @@ its line-delimited JSON-RPC on stdio, and types one CP/M-86 line per `run`.
 The run machines (sync_pristine.sh puts each in work/; --machine picks one for
 smoke and exec, default cadzilla86): cadzilla86 (CPU 86/87, Interfacer 1
 console) and cadzilla286 (CPU 286, Disk 1 routine 3, Interfacer 4 console,
-io_decode 16). Both mount the same CPM86SYS.DSK and SCRATCH.DSK.
+io_decode 16), which both mount CPM86SYS.DSK and SCRATCH.DSK; and cadzilla286cd,
+Concurrent DOS 8-16 4.1 on cadzilla286's boards, from CDOS1FD.DSK (A:) with
+CPM86SYS.DSK as B: (prompt 0A>, never idle; run a build as B:<NAME>).
 
 Commands:
   smoke <work-dir>            boot, DIR A: and B:, R a host file onto B:, W it
@@ -59,7 +61,7 @@ from cpmsession import (ERRORS, BuildError, Session, SetupError,  # noqa: E402
 DEFAULT_BINARY = Path.home() / "Projects" / "Open_Source" / "pascal100" / "build" / "pascal100"
 MACHINE = "cadzilla86.toml"                   # the default run machine; build's
 BUILD_MACHINE = "cdos86.toml"
-FLOPPIES = ("CPM86SYS.DSK", "SCRATCH.DSK")     # what check_dsk86.py can check
+FLOPPIES = ("CPM86SYS.DSK", "SCRATCH.DSK", "CDOS1FD.DSK")  # what check_dsk86.py can check
 
 
 def find_pascal100():
@@ -103,10 +105,6 @@ class Cpu286Session(P100Session):
             raise SetupError(f"CP/M-86 didn't boot to {self.PROMPT} on the 80286 (stopped: {stopped})")
 
 
-# The run machines: <name>.toml in a work/ -> the session that drives it.
-RUN_MACHINES = {"cadzilla86": P100Session, "cadzilla286": Cpu286Session}
-
-
 class CdosSession(P100Session):
     """One pascal100 --mcp child process on the cdos86 build machine: Concurrent DOS 8-16
     4.1 on an 80286, console tty1, the Q540 hard disk (A:-E:) on hd0."""
@@ -145,6 +143,31 @@ class CdosSession(P100Session):
                 self.proc.wait(timeout=10)
             except subprocess.TimeoutExpired:
                 self.proc.kill()
+
+
+class Cpu286CdSession(CdosSession):
+    """One pascal100 --mcp child process on a cadzilla286cd machine: Concurrent DOS 8-16 4.1
+    on a CPU 286, booted by the Disk 1 from A: (CDOS1FD.DSK), console 0 on user 7 of the
+    Interfacer 4, B: the work/'s CPM86SYS.DSK. CdosSession's drive() and close() (it never
+    goes idle); only the boot differs."""
+
+    NAME = "pascal100 (cadzilla286cd)"
+    DRIVES = ("fd0:drive0", "fd0:drive1")
+
+    def boot(self):
+        """CONFIG LOAD leaves the 80286 at its reset state: run with no `from`. The loader
+        and CCPM.SYS take about 6 s to the 0A> prompt. Returns the sign-on."""
+        out, stopped = self.run(60000, until=self.PROMPT)
+        self._note("boot", out)
+        if stopped != "match":
+            raise SetupError(f"Concurrent DOS didn't boot to {self.PROMPT} from the Disk 1 "
+                             f"(stopped: {stopped}); the end was: {out.strip()[-300:]!r}")
+        return out
+
+
+# The run machines: <name>.toml in a work/ -> the session that drives it.
+RUN_MACHINES = {"cadzilla86": P100Session, "cadzilla286": Cpu286Session,
+                "cadzilla286cd": Cpu286CdSession}
 
 
 class WorkSession:
@@ -425,7 +448,7 @@ def smoke(work, verbose, machine="cadzilla86"):
         if back.read_bytes() != payload:
             raise BuildError(f"the R/W round trip changed the file "
                              f"({len(payload)} bytes in, {back.stat().st_size} back)")
-    print(f"  smoke: {work} boots CP/M-86 on {machine}, both drives work, R/W round trip ok "
+    print(f"  smoke: {work} boots {machine}, both drives work, R/W round trip ok "
           f"(transcript {log.name})")
 
 

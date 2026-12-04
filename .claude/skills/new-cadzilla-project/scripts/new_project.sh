@@ -338,7 +338,7 @@ else
   if [ "$X86" -eq 1 ]; then
   cat > "$OVERLAY" <<EOF
 # software/$TOOLCHAIN/$NAME's own straps on top of each pascal100 run machine in
-# tools/pascal100/pristine/ (cadzilla86.toml, cadzilla286.toml).
+# tools/pascal100/pristine/ (cadzilla86.toml, cadzilla286.toml, cadzilla286cd.toml).
 # tools/pascal100/scripts/sync_pristine.sh merges this into work/<machine>.toml: each
 # key replaces or joins that key in the board with the same id. Only [[board]] tables
 # (and their [board.<sub>] tables) may appear here, for ids every run machine has

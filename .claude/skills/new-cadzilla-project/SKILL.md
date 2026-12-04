@@ -120,8 +120,9 @@ CR/LF:
   `LINK86 <NAME>,PRINT`), which both build hosts run.
 
 `machine.toml` is a pascal100 overlay, on each run machine in `tools/pascal100/pristine/`
-(`cadzilla86.toml`, `cadzilla286.toml`). `work/` holds both, on one pair of disks
-(`tools/pascal100/scripts/sync_pristine.sh`).
+(`cadzilla86.toml`, `cadzilla286.toml`, `cadzilla286cd.toml`). `work/` holds all three
+(`tools/pascal100/scripts/sync_pristine.sh`): the CP/M-86 two on one pair of disks, and
+cadzilla286cd, Concurrent DOS from `CDOS1FD.DSK`, with the same `CPM86SYS.DSK` as its B:.
 `build.sh --host cdos` adds the cdos86 build machine and its 36 MB disk
 (`--cdos`) the first time it is used.
 `--cpu` is refused.

@@ -20,8 +20,9 @@ of two build hosts:
 - **cdos** (`build.sh --host cdos`): DRI RASM86 + LINK86 inside Concurrent DOS
   8-16 on the cdos86 build machine (below).
 
-Either way the `.CMD` is byte-identical, and it runs on either run machine:
-cadzilla86 (an 8086) or cadzilla286 (an 80286), which share their disks.
+Either way the `.CMD` is byte-identical, and it runs on every run machine:
+cadzilla86 (an 8086) or cadzilla286 (an 80286), which share their disks, and
+cadzilla286cd (cadzilla286's boards under Concurrent DOS 8-16, with that disk as B:).
 
 ## Layout
 
@@ -33,6 +34,10 @@ tools/pascal100/
     cadzilla286.toml         the second run machine: CP/M-86 1.1 on a CPU 286, Disk 1,
                              Interfacer 4 console, cad0 io_decode = "16"
     cadzilla286-real.toml    delta: 8 MHz wall-clock 80286, cad0 draw_rate = "real"
+    cadzilla286cd.toml       the third run machine: Concurrent DOS 8-16 4.1 on cadzilla286's
+                             boards (Disk 1 and Interfacer 4 interrupts jumpered)
+    cadzilla286cd-real.toml  delta: 8 MHz wall-clock 80286, cad0 draw_rate = "real"
+    CDOS1FD.DSK              its A:: Concurrent DOS on an 8" floppy for the Disk 1
     CPM86SYS.DSK             A: CompuPro CP/M-86 1.1 + ASM86, GENCMD, DDT86, PIP, ED,
                              SUBMIT, R/W/HDIR.CMD
     EMPTY.DSK                B: blank (all E5), copied as SCRATCH.DSK
@@ -46,11 +51,17 @@ tools/pascal100/
     p100session.py           headless driver: smoke, exec (--machine), build (on cpmsession.py)
     check_dsk86.py           directory sanity check of the 8" images
     make_cdos86.py           remakes CDOS816.DSK from pascal100's disk + CPM86PR2.ZIP
+    make_cdos1fd.py          makes CDOS1FD.DSK: the XIOS kit on CDOS816.DSK, rebuilt for
+                             the Disk 1 machine, + our loader
+  cdos1fd/
+    CDOS1LDR.A86             CDOS1FD.DSK's boot loader (track 0), RASM86 source
 ```
 
 ## The machines
 
-Two run machines, both CompuPro CP/M-86 1.1 on the same disks. Every work/ has both.
+Three run machines. Every work/ has all three. cadzilla86 and cadzilla286 run CompuPro
+CP/M-86 1.1 on the same disks; cadzilla286cd runs Concurrent DOS 8-16 4.1 on cadzilla286's
+boards, with their system disk as its B:.
 
 ### cadzilla86 (the default)
 
@@ -67,7 +78,7 @@ Two run machines, both CompuPro CP/M-86 1.1 on the same disks. Every work/ has b
 ### cadzilla286
 
 The boards of pascal100's `examples/cdos8-16` machine, with a Disk 1 for the
-floppies (Concurrent DOS on it is not done: see below).
+floppies. cadzilla286cd (below) is the same boards under Concurrent DOS.
 
 | Board | id | Where | What |
 |---|---|---|---|
@@ -92,9 +103,8 @@ floppies (Concurrent DOS on it is not done: see below).
   Checked in DDT86: `IN AL,DX` with DX = 0170H reads FF, with 0070H the status.
 - **Board ids** are cadzilla86's, so a project's `machine.toml` (only `cad0`
   today) applies to both machines.
-- **Concurrent DOS on this machine is not done.** The Disk 1 ROM boots only 8"
-  floppies, and CDOS 8-16 exists here only on the Q540 image, which boots
-  through a Disk 1A (routine 5) and a DISK 3 (as `cdos86.toml` does).
+- **Concurrent DOS** on these boards is cadzilla286cd (below), from its own
+  floppy: the Q540 image boots only through a Disk 1A and a DISK 3.
 
 **Tested on cadzilla286** (2026-12-03, every program built with the dos host):
 
@@ -106,6 +116,76 @@ floppies (Concurrent DOS on it is not done: see below).
 | `CZPTST86` | the documented pascal100 output (`PAINT . 00`, `ELPS . 00`, `EARC . C`, `CAP ... . 000 .`) |
 | `AUTODM86` | all seven screens and back to 1; `Q` quits |
 | `ROCKFL86` | runs, takes keys, `Q` quits |
+
+### cadzilla286cd
+
+cadzilla286's boards under CompuPro **Concurrent DOS 8-16 4.1**, booted by the
+Disk 1 from an 8" floppy. Only jumpers differ from cadzilla286: CompuPro's XIOS
+is interrupt driven, where CP/M-86 1.1's BIOS polls.
+
+| Board | id | Where | What |
+|---|---|---|---|
+| CompuPro CPU 286 | `cpu` | | as cadzilla286 |
+| Interfacer 4 | `if4` | 10-17 | users 4-7; **user 7 is console 0**; receive interrupts on VI2, transmit on VI3 |
+| Disk 1 | `fd0` | C0 | routine 3, **765 INT on VI4**; `drive0` = A: `CDOS1FD.DSK`, `drive1` = B: `CPM86SYS.DSK` |
+| System Support 1 | `ss1` | 50-5F | the 8259As, the tick (timer 0, slave IR1), clock |
+| CADzilla | `cad0` | 70-77 | as cadzilla286 (`io_decode = "16"`) |
+| host bridge | `hb0` | B0 | `R`, `W`, `HDIR` (on A:, SYS) |
+| memory | `mem0` | | 1 MB RAM |
+
+- **Boot:** `CONFIG LOAD <work>/cadzilla286cd.toml`, then `run {until: "0A>",
+  timeout_ms: 30000}` (no `from`; about 6 s). The prompt is `0A>`.
+- **It never goes idle** (the dispatcher always runs): close with
+  `run {timeout_ms: 2000}`, then `UNMOUNT fd0:drive0` and `fd0:drive1`.
+- **Running a build:** B: is the work/'s `CPM86SYS.DSK`, where the x86
+  build puts its `.CMD`; Concurrent DOS reads it as its 8" type 6 (the same
+  DPB and skew). So `B:HELLO86` runs a fresh build with no copying. The
+  commands on A: have the SYS attribute and run from any drive.
+- **Headless:** `p100session.py smoke|exec <work> --machine cadzilla286cd`
+  (`Cpu286CdSession`).
+
+```
+CompuPro XIOS Ver 4.1D
+ Total Memory: 1 Megabyte
+Disk 1 Controller present:
+            8 inch Drives as      A: B:     C: D:
+Concurrent DOS 4.1
+    CompuPro CDOS V4.1 (Wotan's Eye)
+0A>
+```
+
+**How it boots.** The Disk 1 ROM's routine 3 reads track 0, sectors 1-4 to
+0000:0100. That is the start of our loader, `cdos1fd/CDOS1LDR.A86` (RASM86, 1.2K):
+it moves itself to 9000:0000, reads the rest of track 0, sets up the Interfacer 4's
+user 7 as the XIOS does, finds `CCPM.SYS` in the directory, loads it at its code
+base (0060:0000) and jumps there with DS = its data base, as CompuPro's own
+loader (LDCCPM) does. CompuPro's prebuilt loaders on the Q540's A:
+(`LCCPM*.86`) don't fit: the serial-console one (`LCCPMP18.86`) never
+initializes the UART it writes to, so its first character waits forever.
+
+**The system.** `CCPM.SYS` is built from the Q540's XIOS 4.1D kit (D:) with
+GENCCPM, changed for these boards: 8" floppies only (A:-D:); no DISK 3, PC
+Video or SPUZ; one console (console 0 = usart 8 = Interfacer 4 user 7, the
+VANILLA terminal table); two printers (users 4, 5) and one auxiliary device
+(user 6); and the Disk 1 taken as a Disk 1. Its own test can't tell: it waits
+for board status bit 0 to read 0, which pascal100's Disk 1 does at once. The
+floppy driver needs nothing else for a Disk 1: drive ready comes from the
+765, not the Disk 1A's status bits, and a Disk 1A-only OUT to C0 is not decoded.
+`make_cdos1fd.py`'s `KIT_PATCHES` list each change and why.
+
+**Tested on cadzilla286cd** (2026-12-03, the pristine floppy; programs built by
+`tools/build.sh` with the dos host, run from B: with `p100session.py exec
+--machine cadzilla286cd`; `cadzilla286cd-real.toml` boots in 6.8 s and runs
+`HELLO86`):
+
+| Program | Result |
+|---|---|
+| `HELLO86` | prints, ACRTC status 23H |
+| `DEMO86` | `pixel at 150,150: 05H`, as on cadzilla86; `wiring ok` |
+| `CZDIAG86 ALL` | 28 passed, 1 failed (RCR): the same as CP/M-86 |
+| `AUTODM86` | 1024x768; all seven screens and back to 1 in 45 s; `Q` quits (`AUTODM86 done.`) |
+| `ROCKFL86` | runs, takes keys, `Q` quits (`ROCKFL86 over.`) |
+| `DIR`, `SDIR`, `SHOW`, `R`, `W`, `HDIR` | work; `DIR B:` lists the CP/M-86 disk |
 
 **Disks.** The disks are CompuPro 8" double density, 625,920 bytes each: track 0
 is 26×128, tracks 1-76 are 8×1024, with 2K blocks and 128 directory entries. They
@@ -146,7 +226,9 @@ The second form keeps the disks and refreshes only the machine files.
 | `cadzilla86.toml` | **the one to load**: the pristine machine with the project's `machine.toml` overlay merged in, one file |
 | `cadzilla86-real.toml` | the real-time delta on top of `cadzilla86.toml` |
 | `cadzilla286.toml`, `cadzilla286-real.toml` | the same two for cadzilla286 |
-| `CPM86SYS.DSK`, `SCRATCH.DSK` | the A: and B: disks |
+| `cadzilla286cd.toml`, `cadzilla286cd-real.toml` | the same two for cadzilla286cd |
+| `CPM86SYS.DSK`, `SCRATCH.DSK` | the A: and B: disks (`CPM86SYS.DSK` is cadzilla286cd's B:) |
+| `CDOS1FD.DSK` | cadzilla286cd's A:, the Concurrent DOS floppy; `--machine-only` copies it when missing or older than pristine's |
 
 **The merge.** pascal100 refuses a board id used twice in one file, so the
 overlay can't be appended to the machine as altairsim's is.
@@ -299,12 +381,57 @@ monitor {command: "UNMOUNT hd0:drive0"}
 `check_dsk86.py` doesn't know the hard disk's format, so there is no disk check
 after a cdos86 session.
 
+## The Concurrent DOS floppy: `make_cdos1fd.py`
+
+```bash
+tools/pascal100/scripts/make_cdos1fd.py               # --host cdos: about 42 min
+tools/pascal100/scripts/make_cdos1fd.py --host dos --out /tmp/X.DSK   # about 5 min
+```
+
+It makes `pristine/CDOS1FD.DSK` (read-only), cadzilla286cd's A:, on copies in a
+temporary folder:
+1. It checks pinned SHA-256s: `CDOS816.DSK`, `EMPTY.DSK` and each kit file it changes.
+2. It boots the cdos86 build machine, `W`s the 75 kit files off D:, and changes
+   them (`KIT_PATCHES`).
+3. It builds `XIOS.CON`, by `--host`:
+   - **cdos** (the default): the changed files back onto D:, then the kit's own
+     `SUBMIT XIOS`, with A:'s RASM86 1.2 and LINK86, as CompuPro built it.
+     RASM86 1.2 is slow under Concurrent DOS on pascal100 (49 s for TICK.A86's
+     386 lines), so SUBMIT XIOS takes about 35 minutes. It is the build the pristine
+     floppy comes from.
+   - **dos**: the same `.SUB` lines with RASM86 1.4a and LINKCMD 2.02 in DOSBox,
+     in seconds. 1.4 has the 186/286 and 8087 instructions that 1.2 needed code
+     macros and `8087DEF.A86` for, so three files change for it (`TOOL_PATCHES`:
+     DENTRY's macro names, the include's ST equates, LINK's `HARD8087`). It isn't
+     byte-identical to 1.2's: the unchanged kit built this way has the size of D:'s
+     `XIOS.CON`, but its code moves by a few bytes. Use it for trying things.
+4. It `R`s `XIOS.CON` onto D: and runs `GENCCPM <XIOS.IN` (`gensys` at its menu).
+   The system is 121K (code at 0060, end of OS at 1FF5).
+5. It assembles the loader: RASM86 1.4 + LINK86 2.02 on C: (cdos) or in DOSBox
+   (dos). It `W`s `CCPM.SYS` and the commands (`FLOPPY_FILES`) back.
+6. On the host, it writes the floppy from `EMPTY.DSK`: the loader's code on track 0,
+   then `CCPM.SYS` and 30 files from the Q540's A:. The commands get SYS.
+   About 400K of 600K are used.
+7. It boots the floppy on `cadzilla286cd.toml` to `0A>`, checks the sign-on,
+   `SDIR` and `DIR B:`, and checks both images (`check_dsk86.py`).
+8. Only then does it write the disk. `--keep` keeps `MAKE.LOG`, `VERIFY.LOG`,
+   the changed kit and everything `W`'d back.
+
+The pristine floppy is the `--host cdos` build of 2026-12-03 (SHA-256
+`08552ab1...674dbc1`, 42 minutes). Two `--host dos` runs give the same image as
+each other.
+
+The disk contents keep their owners' terms: Concurrent DOS is Digital
+Research's, the XIOS and CompuPro's commands are CompuPro's (Viasyn), and `R`,
+`W`, `HDIR` are pascal100's (MIT). The loader is ours (GPL-3.0-or-later).
+
 ## Headless
 
 ```bash
 tools/pascal100/scripts/p100session.py smoke <work-dir>
 tools/pascal100/scripts/p100session.py exec <work-dir> "DIR" "STAT B:" [--hostdir DIR]
 tools/pascal100/scripts/p100session.py smoke|exec ... --machine cadzilla286
+tools/pascal100/scripts/p100session.py smoke|exec ... --machine cadzilla286cd   # "B:<NAME>" runs a build
 tools/pascal100/scripts/p100session.py build software/x86/<name> [--host dos|cdos] [--name N]
 ```
 
@@ -319,7 +446,8 @@ it.
   undefined-symbol table, an unknown command) fails the build, and the program
   isn't pulled back. The transcript goes to `build/<NAME>.LOG`.
 - `CdosSession` (Concurrent DOS: `0A>`, boot by running, `drive()`, a 2 s close)
-  sits beside `P100Session` in the same script.
+  sits beside `P100Session` in the same script. `Cpu286CdSession` is a
+  `CdosSession` that boots cadzilla286cd from the Disk 1.
 
 - `smoke` boots, lists both drives, round-trips a file through `R`/`W`, and
   closes.

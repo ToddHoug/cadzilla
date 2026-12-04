@@ -6,11 +6,12 @@
 # disk images into a work directory, creating it if needed.
 # The pascal100 twin of tools/altairsim/scripts/sync_pristine.sh.
 #
-# The run machines (RUN_MACHINES below), all CompuPro CP/M-86 1.1 on the same
-# two disks:
-#   cadzilla86             CPU 86/87 (8086), Interfacer 1 console
-#   cadzilla286            CPU 286 (80286), Disk 1 routine 3, Interfacer 4
-#                          console, the CADzilla with io_decode = "16"
+# The run machines (RUN_MACHINES below):
+#   cadzilla86             CP/M-86 1.1 on a CPU 86/87 (8086), Interfacer 1 console
+#   cadzilla286            CP/M-86 1.1 on a CPU 286 (80286), Disk 1 routine 3,
+#                          Interfacer 4 console, the CADzilla with io_decode = "16"
+#   cadzilla286cd          Concurrent DOS 8-16 4.1 on cadzilla286's boards, from
+#                          CDOS1FD.DSK (A:); B: is CPM86SYS.DSK
 #
 # What lands in <dest-dir>, for each run machine <m>:
 #   <m>.toml               generated: pristine/<m>.toml, the whole machine, with
@@ -20,8 +21,11 @@
 #                          inherits the overlay)
 # and once, shared by every run machine:
 #   CPM86SYS.DSK           the A: disk: CompuPro CP/M-86 1.1 + ASM86, GENCMD,
-#                          DDT86, R/W/HDIR.CMD
+#                          DDT86, R/W/HDIR.CMD (cadzilla286cd's B:)
 #   SCRATCH.DSK            the B: disk, from pristine/EMPTY.DSK (blank)
+#   CDOS1FD.DSK            cadzilla286cd's A:: the Concurrent DOS floppy
+#                          (make_cdos1fd.py). With --machine-only it is copied
+#                          when missing or older than pristine's.
 #
 # Why a merge and not an appended overlay (as altairsim does): pascal100
 # refuses a board id used twice in one file. merge_machine.py puts each overlay
@@ -69,16 +73,18 @@ fi
 DEST="$1"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd -P)"
 PRISTINE="$REPO_ROOT/tools/pascal100/pristine"
-RUN_MACHINES=(cadzilla86 cadzilla286)
+RUN_MACHINES=(cadzilla86 cadzilla286 cadzilla286cd)
 SYSDSK="$PRISTINE/CPM86SYS.DSK"
 EMPTYDSK="$PRISTINE/EMPTY.DSK"
+CDOSFD="$PRISTINE/CDOS1FD.DSK"
+CDOSFD_REFRESHED=0
 CDOSTOML="$PRISTINE/cdos86.toml"
 CDOSDSK="$PRISTINE/CDOS816.DSK"
 MACHINE_FILES=()
 for m in "${RUN_MACHINES[@]}"; do
   MACHINE_FILES+=("$PRISTINE/$m.toml" "$PRISTINE/$m-real.toml")
 done
-for t in "${MACHINE_FILES[@]}" "$SYSDSK" "$EMPTYDSK" "$CDOSTOML" "$CDOSDSK"; do
+for t in "${MACHINE_FILES[@]}" "$SYSDSK" "$EMPTYDSK" "$CDOSFD" "$CDOSTOML" "$CDOSDSK"; do
   if [ ! -f "$t" ]; then
     echo "error: $t not found" >&2
     exit 1
@@ -93,7 +99,7 @@ fi
 
 # Pristine is never written. Git doesn't track write permission, so re-assert
 # it on every sync: something pointed at pristine by mistake then fails to write.
-chmod a-w "${MACHINE_FILES[@]}" "$SYSDSK" "$EMPTYDSK" "$CDOSTOML" "$CDOSDSK"
+chmod a-w "${MACHINE_FILES[@]}" "$SYSDSK" "$EMPTYDSK" "$CDOSFD" "$CDOSTOML" "$CDOSDSK"
 
 OVERLAY="$(cd "$DEST/.." && pwd -P)/machine.toml"
 if [ -f "$OVERLAY" ]; then
@@ -151,9 +157,18 @@ if [ "$CDOS" -eq 1 ]; then
   fi
 fi
 
+# cadzilla286cd's system floppy: refreshed by --machine-only when missing or older
+# than pristine's (it holds the system; a build's .CMD goes on CPM86SYS.DSK).
+if [ "$MACHINE_ONLY" -eq 1 ] && { [ ! -f "$DEST/CDOS1FD.DSK" ] || [ "$CDOSFD" -nt "$DEST/CDOS1FD.DSK" ]; }; then
+  cp -f "$CDOSFD" "$DEST/CDOS1FD.DSK"
+  chmod u+w "$DEST/CDOS1FD.DSK"
+  CDOSFD_REFRESHED=1
+fi
+
 if [ "$MACHINE_ONLY" -eq 1 ]; then
   echo "Synced pristine pascal100 machines (CP/M-86 disks untouched) into $DEST:"
   say_machine
+  [ "$CDOSFD_REFRESHED" -eq 1 ] && printf '  CDOS1FD.DSK (cadzilla286cd'"'"'s A:: missing or older than pristine'"'"'s)\n'
   [ "$CDOS" -eq 1 ] && printf '  cdos86.toml (the cdos build machine)\n'
   [ "$CDOS_REFRESHED" -eq 1 ] && printf '  CDOS816.DSK (its build disk: missing or older than pristine'"'"'s)\n'
   exit 0
@@ -161,11 +176,12 @@ fi
 
 cp -f "$SYSDSK" "$DEST/CPM86SYS.DSK"
 cp -f "$EMPTYDSK" "$DEST/SCRATCH.DSK"
-chmod u+w "$DEST/CPM86SYS.DSK" "$DEST/SCRATCH.DSK"
+cp -f "$CDOSFD" "$DEST/CDOS1FD.DSK"
+chmod u+w "$DEST/CPM86SYS.DSK" "$DEST/SCRATCH.DSK" "$DEST/CDOS1FD.DSK"
 
 echo "Synced pristine pascal100 machines + disks into $DEST:"
 say_machine
-printf '  CPM86SYS.DSK\n  SCRATCH.DSK (from EMPTY.DSK)\n'
+printf '  CPM86SYS.DSK\n  SCRATCH.DSK (from EMPTY.DSK)\n  CDOS1FD.DSK (cadzilla286cd'"'"'s A:)\n'
 if [ "$CDOS" -eq 1 ]; then
   cp -f --sparse=always "$CDOSDSK" "$DEST/CDOS816.DSK"
   chmod u+w "$DEST/CDOS816.DSK"

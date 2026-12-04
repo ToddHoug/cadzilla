@@ -36,6 +36,7 @@
 # The x86 toolchain (software/x86/) runs on pascal100 instead of altairsim
 # (tools/pascal100/README.md). Its work/ holds the run machines (CP/M-86 1.1:
 # cadzilla86 on an 8086, cadzilla286 on an 80286, sharing one A: disk;
+# cadzilla286cd, Concurrent DOS 8-16 from CDOS1FD.DSK, with that disk as B:;
 # sync_pristine.sh of tools/pascal100). The project's src/<NAME>.SUB runs on
 # one of two build hosts, to a byte-identical .CMD:
 #    --host dos   (default, about 15 s) DRI's DOS RASM86 + LINKCMD in a headless
@@ -154,6 +155,7 @@ if [ "$TC" = x86 ]; then
   if [ "$CLEAN" -eq 1 ] || [ ! -f "$TOML" ]; then
     "$P100/scripts/sync_pristine.sh" "${CDOS[@]}" "$WORK" | sed 's/^/  /'
   elif stale_machine \
+       || [ ! -f "$WORK/CDOS1FD.DSK" ] || [ "$P100/pristine/CDOS1FD.DSK" -nt "$WORK/CDOS1FD.DSK" ] \
        || { [ ${#CDOS[@]} -gt 0 ] && { [ ! -f "$WORK/CDOS816.DSK" ] \
               || [ "$P100/pristine/cdos86.toml" -nt "$WORK/cdos86.toml" ] \
               || [ "$P100/pristine/CDOS816.DSK" -nt "$WORK/CDOS816.DSK" ]; }; }; then

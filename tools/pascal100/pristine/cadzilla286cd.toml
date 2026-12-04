@@ -1,0 +1,144 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Todd Houg
+#
+# THE PRISTINE CADZILLA286CD MACHINE: CompuPro Concurrent DOS 8-16 4.1 on a CPU 286 (80286),
+# booted from an 8" floppy by the Disk 1 boot ROM, with a CADzilla in 16-bit mode and 16-bit
+# I/O decode, for pascal100. The boards of cadzilla286 (CP/M-86 1.1) with its jumpers set for
+# Concurrent DOS: the third x86 run machine.
+#
+# NEVER LOAD THIS FILE FROM HERE. CONFIG LOAD, MOUNT or boot only a project's own copy,
+# software/<toolchain>/<project>/work/cadzilla286cd.toml, which tools/pascal100/scripts/
+# sync_pristine.sh makes: this file with the project's machine.toml overlay merged into it
+# (merge_machine.py; the lines the overlay set end with `# overlay`). Booting it here would
+# let Concurrent DOS write into the master disks.
+#
+# THE DISKS. A: is CDOS1FD.DSK, the system floppy that tools/pascal100/scripts/
+# make_cdos1fd.py makes: our loader on track 0 (tools/pascal100/cdos1fd/CDOS1LDR.A86),
+# CCPM.SYS built from CompuPro's XIOS 4.1D kit for these boards, and the commands. B: is the
+# work/'s CPM86SYS.DSK, the CP/M-86 1.1 disk that cadzilla86 and cadzilla286 boot and that an
+# x86 build puts its .CMD on: Concurrent DOS reads it as its 8" type 6, so `B:HELLO86` runs a
+# fresh build with no copying. Load one machine at a time: all three mount that disk.
+#
+# BOOT. CONFIG LOAD leaves the 80286 at its reset state: run {until: "0A>"}, no `from`; it
+# takes about 6 s. The Disk 1 boot ROM's routine 3 reads track 0 sectors 1-4 to 0000:0100;
+# CDOS1LDR reads the rest of track 0, signs on, loads CCPM.SYS from A: and starts it.
+#
+# THE CONSOLE is user 7 of the Interfacer 4 (its relative user 3), Concurrent DOS's console 0
+# (XIOS usart 8), on `console`: under --mcp, the run/send/recv tools; at a terminal, stdio.
+# The prompt is 0A> (user 0, drive A). Concurrent DOS never goes idle (its dispatcher always
+# runs): to close, run {timeout_ms: 2000}, then UNMOUNT fd0:drive0 and fd0:drive1.
+#
+# WHAT DIFFERS FROM CADZILLA286, and why: only jumpers. The CompuPro XIOS is interrupt
+# driven (CP/M-86 1.1's BIOS polls), and its interrupt table (PIC.EQU) is the one CompuPro
+# shipped for MP/M 8-16 and Concurrent DOS:
+#   - the Disk 1's 765 INT on VI4 (FLPY_IR 4 on the master 8259A; FD.A86 waits on it);
+#   - the Interfacer 4's receive interrupts on VI2 and transmit interrupts on VI3 (I3_IN_IR,
+#     I3_OUT_IR; JS6 and JS5 in its manual), as on the cdos86 machine;
+#   - the tick is the System Support 1's timer 0, on the slave 8259A's IR1 (TICK_IR; no jumper).
+# The disks differ (above). No board is added: the system was built for exactly these boards
+# (make_cdos1fd.py: no DISK 3, PC Video or SPUZ; 8" floppies only).
+
+[machine]
+name    = "cadzilla286-cdos"
+startup = ["RUN"]         # not run under --mcp; boot with run {until: "0A>"}
+
+# THE CPU 286: an 80286 on a 16-bit IEEE 696 bus, real mode, no 80287. J3-J6 as shipped
+# (mm_lines = F): the memory manager drives A20-A23, cleared at reset. clock_hz = 0 runs flat out.
+[[board]]
+type = "cpu286"
+id   = "cpu"
+
+# THE CONSOLE: an Interfacer 4 at 10-17 with users 4-7 (the high half of group 0). Console 0 is
+# user 7 (relative user 3); printer 0 (user 4, the Centronics port), printer 1 (user 5) and the
+# auxiliary device (user 6) are not connected. Interrupts: receive on VI2, transmit on VI3.
+[[board]]
+type  = "interfacer4"
+id    = "if4"
+port  = 10
+users = "4-7"
+
+  [board.unit.centronics]
+  tx_int  = "vi3"
+  connect = "null"          # printer 0 (user 4)
+
+  [board.unit.parallel]
+  rx_int = "vi2"
+
+  [board.unit.user1]
+  tx_int  = "vi3"
+  rx_int  = "vi2"
+  connect = "null"          # printer 1 (user 5)
+
+  [board.unit.user2]
+  tx_int  = "vi3"
+  rx_int  = "vi2"
+  connect = "null"          # the auxiliary device (user 6)
+
+  [board.unit.user3]
+  tx_int  = "vi3"
+  rx_int  = "vi2"
+  connect = "console"       # user 7: Concurrent DOS console 0
+
+# THE DISK 1 at C0, boot routine 3 (8086 code), its 765 INT on VI4. Two 8" drives: A: the
+# Concurrent DOS floppy, B: the work/'s CP/M-86 disk.
+[[board]]
+type      = "disk1"
+id        = "fd0"
+port      = C0
+routine   = 3
+interrupt = "vi4"
+
+  [[board.drive]]
+  unit  = 0
+  mount = "CDOS1FD.DSK"
+
+  [[board.drive]]
+  unit  = 1
+  mount = "CPM86SYS.DSK"
+
+# THE SYSTEM SUPPORT 1 at 50-5F: the two 8259As (master 50-51, slave 52-53), the timer (the
+# system tick) and the clock. Its serial port is not the console.
+[[board]]
+type = "ss1"
+id   = "ss1"
+base = 50
+
+  [board.unit.serial]
+  connect = "null"
+
+# THE CADZILLA at 70-77: 70 ACRTC address (OUT) / status (IN), 71 MODE (OUT only), 72-73 the
+# ACRTC data port, 74-77 the Bt453. A project's machine.toml may change mode, host_bus,
+# io_decode or draw_rate. As on cadzilla286: host_bus = "16", io_decode = "16" (only ports
+# 0070-0077 answer), interrupt = "none".
+[[board]]
+type      = "cadzilla"
+id        = "cad0"
+port      = 70
+mode      = "1024x768"
+host_bus  = "16"
+io_decode = "16"
+draw_rate = "full"
+interrupt = "none"
+
+# THE HOST BRIDGE at B0, for R.CMD, W.CMD and HDIR.CMD (on A: with the SYS attribute, so they
+# run from any drive). hostdir "" = the folder pascal100 started in; a session sets it with
+# SET hb0 HOSTDIR=<dir>.
+[[board]]
+type    = "hostbridge"
+id      = "hb0"
+port    = B0
+hostdir = ""
+
+# 1 MB of RAM at 00000-FFFFF. ext = true: the board decodes A16-A23. The Disk 1 boot ROM answers
+# every read while it boots; writes must still reach RAM.
+[[board]]
+type           = "memory"
+id             = "mem0"
+ext            = true
+fill           = "zero"
+honors_phantom = "read"
+
+  [[board.region]]
+  type = "ram"
+  at   = 000000
+  size = "1M"

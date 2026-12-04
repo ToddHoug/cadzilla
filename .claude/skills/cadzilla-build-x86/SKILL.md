@@ -23,7 +23,8 @@ tracked `src/<NAME>.SUB` lists the build: one `RASM86` line per module, then
 - **The program runs on cadzilla86**, CP/M-86 1.1 on an 8086 with the
   CADzilla in 16-bit mode, from the project's `work/`, or on **cadzilla286**,
   the same system on an 80286 with an Interfacer 4 console and the board's
-  16-bit I/O decode. Both mount the same A:.
+  16-bit I/O decode. Both mount the same A:. **cadzilla286cd** is those boards
+  under Concurrent DOS 8-16 (from `CDOS1FD.DSK`), with that A: as its B:.
 - **Why cdos86 and not cadzilla86 for `cdos`:** RASM86 1.4 and LINK86 2.02
   need BDOS functions 44 (multi-sector count) and 143 (terminate). CP/M-86 1.1
   doesn't have them: RASM86 then reads only 128 bytes of each 1K of source and
@@ -99,17 +100,23 @@ names. `LINKEXE` writes a DOS `.EXE`, which cadzilla86 can't run, and
 ("By hand over MCP"). That machine never goes idle: wait 2 s, then
 `UNMOUNT hd0:drive0`.
 
-## Run and debug on cadzilla86 (or cadzilla286)
+## Run and debug on cadzilla86 (or cadzilla286, cadzilla286cd)
 
-The build puts the `.CMD` on `work/CPM86SYS.DSK`, the A: of both run machines:
-cadzilla86 (8086) and cadzilla286 (80286, Interfacer 4 console, the board with
-`io_decode = "16"`). For cadzilla286 load `cadzilla286.toml` and boot with
-`run {until: "A>"}` (no `from`), or add `--machine cadzilla286` headless.
+The build puts the `.CMD` on `work/CPM86SYS.DSK`, the A: of the CP/M-86 run
+machines: cadzilla86 (8086) and cadzilla286 (80286, Interfacer 4 console, the
+board with `io_decode = "16"`). For cadzilla286 load `cadzilla286.toml` and boot
+with `run {until: "A>"}` (no `from`), or add `--machine cadzilla286` headless.
+
+The same disk is **B: of cadzilla286cd** (Concurrent DOS 8-16 4.1 on the same
+boards, A: = `CDOS1FD.DSK`), so a fresh build runs there as `B:<NAME>` with no
+copying. Load `cadzilla286cd.toml`, boot with `run {until: "0A>"}`, prompt `0A>`;
+it never goes idle, so close with `run {timeout_ms: 2000}` and the unmounts.
 
 Headless:
 ```bash
 tools/pascal100/scripts/p100session.py exec software/x86/<name>/work "<NAME>"
 tools/pascal100/scripts/p100session.py exec --machine cadzilla286 software/x86/<name>/work "<NAME>"
+tools/pascal100/scripts/p100session.py exec --machine cadzilla286cd software/x86/<name>/work "B:<NAME>"
 ```
 
 Over MCP (`cadzilla-pascal100` skill, steps 1-4):

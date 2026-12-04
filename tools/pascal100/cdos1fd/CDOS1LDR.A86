@@ -1,0 +1,466 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; CDOS1LDR.A86 -- Concurrent DOS 8-16 boot loader for a CompuPro Disk 1 and an 8" floppy
+;
+; The boot tracks of tools/pascal100/pristine/CDOS1FD.DSK, which
+; tools/pascal100/scripts/make_cdos1fd.py assembles (RASM86 CDOS1LDR, LINK86
+; CDOS1LDR, on the cdos86 build machine) and writes to track 0. The image is the
+; .CMD's code group, at most 26 x 128 = 3,328 bytes: all of track 0.
+;
+; CompuPro's own Concurrent DOS loaders (A:LCCPM*.86 on the Q540 disk) don't suit
+; this machine: the serial-console one, LCCPMP18.86, writes to an Interfacer 3/4 user
+; that it never initializes, so its first character waits forever. This one is
+; written for the cadzilla286cd machine and does only what CompuPro's LDCCPM does:
+; find CCPM.SYS on the floppy, check its two group descriptors, load it, and jump.
+;
+; HOW IT STARTS. The Disk 1 boot ROM (routines 0-3, 8086 code) reads track 0,
+; sectors 1-4 (512 bytes, single density) to 0000:0100 and jumps there with the
+; routine's console code in CL. Those 512 bytes are the first part of this image:
+;   1. copy themselves to LDRSEG:0000 and jump there;
+;   2. specify and recalibrate the 765, and read the rest of track 0 (sectors 5-26)
+;      to LDRSEG:0200 -- the rest of this image;
+;   3. go on to MAIN.
+; MAIN initializes the console (Interfacer 3/4 user 7, the XIOS's console 0, as
+; i3_init in the XIOS does), reads the directory, and loads CCPM.SYS.
+;
+; THE DISK. CompuPro 8" single-sided double density: track 0 is 26 x 128 (FM),
+; tracks 1-76 are 8 x 1024 (MFM); two system tracks; 2K blocks, 300 of them, with
+; 16-bit pointers; 128 directory entries in blocks 0-1; logical sector s of a track is
+; physical sector XLT[s] (the XIOS's XLT8D3: 0,3,6,1,4,7,2,5; IDs are 1-based).
+; Concurrent DOS reads it as its 8" type 6 (DPBS.TBL, DPBF8D6).
+;
+; CCPM.SYS (GENCCPM's output) is a .CMD-style file: record 0 is the header, with
+; group 1 the code (form 1) and group 2 the data (form 2), each 9 bytes: form,
+; length, base, minimum, maximum (paragraphs). The data must follow the code. The
+; records after the header are the code and then the data, so the whole file is
+; read to (code base * 16) - 128 and the header lands just below the code. Then,
+; as LDCCPM does: DS = the data base, JMPF code base:0000.
+;
+; THE DISK 1 (pascal100 docs/boards/compupro-disk1.md): C0 the 765 main status
+; register (IN), C1 the 765 data register, C2 OUT the DMA address (three bytes, high
+; first) / IN board status (bit 7 = the 765's INT), C3 OUT bit 0 = 0 turns the boot
+; ROM off (the ROM did that). No drive select, motor or ready bits: the loader polls
+; INT and uses drive 0, head 0 only. No terminal count: a read ends at the EOT sector
+; with ST0 = 40H (abnormal) and ST1 = 80H (end of cylinder), which is a good read.
+;
+LDRSEG  EQU     9000H           ;the loader runs here (linear 90000H); CCPM.SYS must end below
+STKTOP  EQU     0F000H          ;its stack
+LDRLO   EQU     0000H           ;LDRSEG * 16: low word ...
+LDRHI   EQU     09H             ;... and high byte (keep them in step with LDRSEG)
+DIRBUF  EQU     1000H           ;one directory sector (1,024 bytes)
+HDRBUF  EQU     1400H           ;the first 1K of CCPM.SYS, for its header
+CODELEN EQU     26*128          ;the whole image: track 0
+;
+FDCS    EQU     0C0H            ;765 main status register
+FDCD    EQU     0C1H            ;765 data register
+FDMA    EQU     0C2H            ;DMA address (OUT), board status (IN): bit 7 = INT
+;
+I3DATA  EQU     10H             ;Interfacer 3/4: data, status, mode, command, user select
+I3STAT  EQU     11H
+I3MODE  EQU     12H
+I3CMD   EQU     13H
+I3SEL   EQU     17H
+CONUSR  EQU     7               ;user 7: the console (XIOS usart 8)
+;
+CR      EQU     0DH
+LF      EQU     0AH
+;
+        CSEG
+;
+;---- THE BOOT SECTOR: track 0, sectors 1-4, run at 0000:0100 by the Disk 1 ROM ----------
+;
+START:  CLI
+        CLD
+        MOV     BL,CL           ;the ROM's console code (kept, not used)
+        MOV     AX,CS
+        MOV     DS,AX
+        MOV     SI,100H         ;this image, as the ROM loaded it
+        MOV     AX,LDRSEG
+        MOV     ES,AX
+        XOR     DI,DI
+        MOV     CX,256          ;512 bytes: the boot sector
+        REP     MOVSW
+        DB      0EAH            ;JMPF LDRSEG:RELOC
+        DW      OFFSET RELOC
+        DW      LDRSEG
+RELOC:  MOV     AX,CS
+        MOV     DS,AX
+        MOV     ES,AX
+        MOV     SS,AX
+        MOV     SP,STKTOP
+        MOV     BOOTCL,BL
+        MOV     SI,OFFSET SPEC  ;specify: step rate, head times, DMA mode
+        MOV     CX,3
+        CALL    FDCMD
+        CALL    RECAL
+        MOV     AX,200H         ;the rest of track 0 -> LDRSEG:0200
+        XOR     DL,DL
+        CALL    LINEAR
+        MOV     SI,OFFSET RDT0
+        CALL    FDREAD
+        JNZ     BOOTER
+        JMP     MAIN
+BOOTER: MOV     AL,'?'          ;no console yet: a byte to user 7 as it stands, then stop
+        OUT     I3DATA,AL
+        JMPS    $
+;
+; LINEAR: DL:AX = LDRSEG:AX as a 24-bit address, into DMAADR (high byte first).
+LINEAR: ADD     AX,LDRLO
+        ADC     DL,LDRHI
+        MOV     DMAADR,DL
+        MOV     DMAADR+1,AH
+        MOV     DMAADR+2,AL
+        RET
+;
+; FDREAD: read with the 9-byte Read Data command at SI, to DMAADR. Seeks to its
+; cylinder first. Retries 8 times, recalibrating at the half. Z = good.
+FDREAD: MOV     RETRY,8
+FDRD1:  PUSH    SI
+        MOV     AL,2[SI]        ;cylinder
+        CALL    SEEK
+        POP     SI
+        PUSH    SI
+        MOV     CX,3
+        MOV     BX,OFFSET DMAADR
+FDRD2:  MOV     AL,[BX]
+        OUT     FDMA,AL
+        INC     BX
+        LOOP    FDRD2
+        MOV     CX,9
+        CALL    FDCMD
+        CALL    WAITINT
+        MOV     CX,7            ;ST0 ST1 ST2 C H R N
+        MOV     DI,OFFSET RESULT
+FDRD3:  CALL    FDIN
+        STOSB
+        LOOP    FDRD3
+        POP     SI
+        MOV     AL,RESULT
+        AND     AL,0C0H
+        JZ      FDRDX           ;normal termination
+        CMP     AL,40H
+        JNZ     FDRD4
+        CMP     RESULT+1,80H    ;abnormal, end of cylinder only: the EOT sector was read
+        JZ      FDRDX
+FDRD4:  DEC     RETRY
+        JZ      FDRDE
+        CMP     RETRY,4
+        JNZ     FDRD1
+        CALL    RECAL
+        JMPS    FDRD1
+FDRDE:  OR      AL,0FFH         ;NZ
+FDRDX:  RET
+;
+; SEEK: to cylinder AL (no-op when there). RECAL: to cylinder 0.
+SEEK:   CMP     AL,CURCYL
+        JZ      SEEKX
+        MOV     SKCMD+2,AL
+        MOV     CURCYL,AL
+        MOV     SI,OFFSET SKCMD
+        MOV     CX,3
+        JMPS    MOVE
+RECAL:  MOV     CURCYL,0
+        MOV     SI,OFFSET RECCMD
+        MOV     CX,2
+MOVE:   CALL    FDCMD
+        CALL    WAITINT
+        MOV     AL,08H          ;sense interrupt status: ST0, PCN
+        CALL    FDOUT
+        CALL    FDIN
+        CALL    FDIN
+SEEKX:  RET
+;
+; FDCMD: send CX bytes at SI to the 765.
+FDCMD:  LODSB
+        CALL    FDOUT
+        LOOP    FDCMD
+        RET
+FDOUT:  PUSH    AX
+FDOUT1: IN      AL,FDCS
+        AND     AL,0C0H
+        CMP     AL,80H          ;RQM, and DIO = to the 765
+        JNZ     FDOUT1
+        POP     AX
+        OUT     FDCD,AL
+        RET
+FDIN:   IN      AL,FDCS
+        AND     AL,0C0H
+        CMP     AL,0C0H         ;RQM, and DIO = to the host
+        JNZ     FDIN
+        IN      AL,FDCD
+        RET
+WAITINT:IN      AL,FDMA         ;board status bit 7: the 765's INT
+        TEST    AL,80H
+        JZ      WAITINT
+        RET
+;
+SPEC    DB      03H,0DFH,46H    ;specify: SRT 3 ms, HUT 240 ms; HLT 35 ms, DMA mode
+RECCMD  DB      07H,00H         ;recalibrate drive 0
+SKCMD   DB      0FH,00H,00H     ;seek drive 0, head 0, cylinder
+RDT0    DB      06H,00H,00H,00H,05H,00H,26,07H,80H  ;FM, C0 H0, sectors 5-26 of 128
+;
+; What the boot sector uses lives in the boot sector: reading sectors 5-26 doesn't
+; overwrite it.
+BOOTCL  DB      0               ;the boot ROM's CL
+RETRY   DB      0
+CURCYL  DB      0
+DMAADR  DB      0,0,0           ;24-bit, high byte first
+RESULT  DB      0,0,0,0,0,0,0   ;ST0 ST1 ST2 C H R N
+BOOTEND RB      0               ;must be <= 200H (the listing shows it)
+;
+;---- MAIN: track 0, sectors 5-26 -----------------------------------------------------
+;
+MAIN:   CALL    CONINIT
+        MOV     SI,OFFSET SIGNON
+        CALL    PMSG
+        ; search the four directory sectors for CCPM.SYS, extent by extent: an
+        ; extent number not found ends the file
+        MOV     NEXTEX,0
+        MOV     LSEC,0          ;logical 1K sectors of the file read so far
+FILE1:  CALL    FINDEXT         ;-> SI = entry of extent NEXTEX, or C = none
+        JC      FILE9
+        CALL    LOADEXT
+        JZ      FILE2
+        JMP     RDERR
+FILE2:  INC     NEXTEX
+        JMPS    FILE1
+FILE9:  CMP     NEXTEX,0
+        JZ      FILE10
+        JMP     GO
+FILE10: MOV     SI,OFFSET NOFILE
+        JMP     STOP
+;
+; FINDEXT: SI = the directory entry of user 0 CCPM.SYS with extent number NEXTEX
+; (EX + 32 * S2), C if there is none.
+FINDEXT:MOV     DIRSEC,0
+FINDE1: MOV     BL,DIRSEC       ;directory = logical sectors 0-3 of track 2
+        XOR     BH,BH
+        MOV     AL,XLT[BX]
+        INC     AL
+        MOV     RDDD+4,AL       ;R
+        MOV     RDDD+6,AL       ;EOT: one sector
+        MOV     RDDD+2,2        ;C
+        MOV     AX,DIRBUF
+        XOR     DL,DL
+        CALL    LINEAR
+        MOV     SI,OFFSET RDDD
+        CALL    FDREAD
+        JZ      FINDE0
+        JMP     RDERR
+FINDE0: MOV     SI,DIRBUF
+        MOV     CX,32
+FINDE2: CMP     BYTE PTR [SI],0 ;user 0
+        JNZ     FINDE4
+        PUSH    CX
+        PUSH    SI
+        INC     SI
+        MOV     DI,OFFSET CCPMNM
+        MOV     CX,11
+FINDE3: LODSB
+        AND     AL,7FH          ;attribute bits
+        CMP     AL,[DI]
+        JNZ     FINDE5
+        INC     DI
+        LOOP    FINDE3
+        CMP     AL,AL           ;all 11 matched: Z (INC DI cleared it)
+FINDE5: POP     SI
+        POP     CX
+        JNZ     FINDE4
+        MOV     AL,14[SI]       ;S2
+        MOV     AH,0
+        MOV     DX,32
+        MUL     DX
+        MOV     DL,12[SI]       ;EX
+        AND     DL,1FH
+        MOV     DH,0
+        ADD     AX,DX
+        CMP     AX,NEXTEX
+        JNZ     FINDE4
+        CLC
+        RET
+FINDE4: ADD     SI,32
+        LOOP    FINDE2
+        INC     DIRSEC
+        CMP     DIRSEC,4
+        JNB     FINDE6
+        JMP     FINDE1
+FINDE6: STC
+        RET
+;
+; LOADEXT: read the records of the entry at SI, block by block (2K = two 1K
+; sectors), to the next place in memory. The first sector of the file is read to
+; HDRBUF first, for the header; that gives the load address of everything.
+LOADEXT:MOV     AL,15[SI]       ;RC: records in this extent (128 = full, 16K)
+        MOV     AH,0
+        MOV     RECS,AX
+        ADD     SI,16           ;the 8 block pointers
+        MOV     BLKPTR,SI
+        MOV     BLKN,8
+LOADE1: CMP     RECS,0
+        JZ      LOADE9
+        MOV     SI,BLKPTR
+        MOV     AX,[SI]
+        ADD     BLKPTR,2
+        OR      AX,AX
+        JZ      LOADE9
+        SHL     AX,1            ;first logical 1K sector of the block
+        MOV     BLKSEC,AX
+        CALL    LOADSEC
+        JNZ     LOADEX
+        INC     BLKSEC
+        CALL    LOADSEC
+        JNZ     LOADEX
+        DEC     BLKN
+        JNZ     LOADE1
+LOADE9: XOR     AL,AL           ;Z
+LOADEX: RET
+;
+; LOADSEC: the file's next 1K (logical sector BLKSEC of the data area), if RECS
+; says the extent has it; RECS counts down by 8 records.
+LOADSEC:CMP     RECS,0
+        JNZ     LOADS0
+        RET                     ;Z: nothing to read
+LOADS0: MOV     AX,BLKSEC
+        MOV     BX,AX
+        AND     BX,7
+        MOV     BL,XLT[BX]
+        INC     BL
+        MOV     RDDD+4,BL       ;R
+        MOV     RDDD+6,BL       ;EOT
+        MOV     CL,3
+        SHR     AX,CL
+        ADD     AL,2            ;two system tracks
+        MOV     RDDD+2,AL       ;C
+        CMP     LSEC,0
+        JNZ     LOADS1
+        MOV     AX,HDRBUF       ;the file's first 1K: read it here for the header
+        XOR     DL,DL
+        CALL    LINEAR
+        MOV     SI,OFFSET RDDD
+        CALL    FDREAD
+        JNZ     LOADSX
+        CALL    HEADER          ;sets DESTLO/DESTHI, or stops
+        MOV     SI,OFFSET LOADING
+        CALL    PMSG
+LOADS1: MOV     AX,DESTLO       ;then every sector (the first again) where it belongs
+        MOV     DL,DESTHI
+        MOV     DMAADR,DL
+        MOV     DMAADR+1,AH
+        MOV     DMAADR+2,AL
+        MOV     SI,OFFSET RDDD
+        CALL    FDREAD
+        JNZ     LOADSX
+        ADD     DESTLO,1024
+        ADC     DESTHI,0
+        INC     LSEC
+        MOV     AL,'.'
+        CALL    CONOUT
+        SUB     RECS,8
+        JNC     LOADS2
+        MOV     RECS,0
+LOADS2: CMP     DESTHI,LDRHI    ;must stay below the loader
+        JB      LOADS3
+        MOV     SI,OFFSET TOOBIG
+        JMP     STOP
+LOADS3: XOR     AL,AL
+LOADSX: RET
+;
+; HEADER: check CCPM.SYS's group descriptors (as LDCCPM does) and set the load
+; address: (code base * 16) - 128.
+HEADER: MOV     SI,HDRBUF
+        CMP     BYTE PTR [SI],1 ;group 1: code
+        JNZ     BADHDR
+        CMP     BYTE PTR 9[SI],2 ;group 2: data
+        JNZ     BADHDR
+        MOV     AX,3[SI]        ;code base
+        MOV     CODESEG,AX
+        ADD     AX,1[SI]        ;+ code length
+        CMP     AX,12[SI]       ;= data base
+        JNZ     BADHDR
+        MOV     DATASEG,AX
+        ADD     AX,10[SI]       ;+ data length
+        CMP     AX,LDRSEG
+        JA      TOOBG
+        MOV     AX,CODESEG
+        MOV     DX,AX
+        MOV     CL,4
+        SHL     AX,CL
+        MOV     CL,12
+        SHR     DX,CL
+        SUB     AX,128
+        SBB     DL,0
+        MOV     DESTLO,AX
+        MOV     DESTHI,DL
+        RET
+BADHDR: MOV     SI,OFFSET BADGRP
+        JMP     STOP
+TOOBG:  MOV     SI,OFFSET TOOBIG
+        JMP     STOP
+;
+; GO: start the system: DS = its data segment, JMPF code:0000.
+GO:     MOV     SI,OFFSET GOMSG
+        CALL    PMSG
+        MOV     AX,CODESEG
+        MOV     GOSEG,AX
+        MOV     AX,DATASEG
+        MOV     DS,AX
+        JMPF    DWORD PTR GOOFF
+;
+RDERR:  MOV     SI,OFFSET RDMSG
+STOP:   CALL    PMSG
+        JMPS    $
+;
+; The console: Interfacer 3/4 user 7, as the XIOS's i3_init sets it up: async 16x,
+; 8 bits, no parity, 1 stop, 19200 baud; transmitter and receiver on.
+CONINIT:MOV     AL,CONUSR
+        OUT     I3SEL,AL
+        MOV     AL,01101110B
+        OUT     I3MODE,AL
+        MOV     AL,01111111B
+        OUT     I3MODE,AL
+        MOV     AL,00100111B
+        OUT     I3CMD,AL
+        RET
+CONOUT: PUSH    AX
+        MOV     AL,CONUSR
+        OUT     I3SEL,AL
+CONO1:  IN      AL,I3STAT
+        TEST    AL,01H          ;TxRDY
+        JZ      CONO1
+        POP     AX
+        OUT     I3DATA,AL
+        RET
+PMSG:   LODSB                   ;the string at SI, to a 0
+        OR      AL,AL
+        JZ      PMSGX
+        CALL    CONOUT
+        JMPS    PMSG
+PMSGX:  RET
+;
+SIGNON  DB      CR,LF,'Concurrent DOS 8-16 loader for the CompuPro Disk 1 (CADzilla)',CR,LF,0
+LOADING DB      'Loading CCPM.SYS',0
+GOMSG   DB      CR,LF,0
+NOFILE  DB      CR,LF,'No CCPM.SYS on drive 0',CR,LF,0
+RDMSG   DB      CR,LF,'Disk read error',CR,LF,0
+BADGRP  DB      CR,LF,'CCPM.SYS: bad group header',CR,LF,0
+TOOBIG  DB      CR,LF,'CCPM.SYS: too big for the memory below the loader',CR,LF,0
+CCPMNM  DB      'CCPM    SYS'
+XLT     DB      0,3,6,1,4,7,2,5 ;logical -> physical sector, 8 x 1024
+RDDD    DB      46H,00H,00H,00H,01H,03H,01H,35H,0FFH ;MFM, one 1024-byte sector
+;
+GOOFF   DW      0
+GOSEG   DW      0
+CODESEG DW      0
+DATASEG DW      0
+DESTLO  DW      0
+DESTHI  DB      0
+NEXTEX  DW      0
+LSEC    DW      0
+RECS    DW      0
+BLKPTR  DW      0
+BLKSEC  DW      0
+BLKN    DB      0
+DIRSEC  DB      0
+;
+        END
