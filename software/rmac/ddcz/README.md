@@ -89,10 +89,17 @@ before then is still 56K, so re-sync it.
 DR Graph is the tightest fit. The 62K system gives it room for a driver of
 roughly 12 KB, and its larger overlays (`GRAPHC.OVL`) failed with a 12.4 KB
 build of this driver. Check DR Graph again after any change that grows the
-driver. Last checked on 2026-12-02 in altairsim with the czgfx 1.7 build
-(2C39H): RECALL and EDIT of `SAMPLE1`, its chart displayed, and MULTIPLE
-graphs (format 1) showing `SAMPLE1`'s bars beside `SAMPLE2`'s pie, all
-drawn, with no errors.
+driver.
+
+DR Graph's checks, all in altairsim with the czgfx 1.7 build (2C39H):
+- **2026-12-02:** RECALL and EDIT of `SAMPLE1`, its chart displayed, and
+  MULTIPLE graphs (format 1) showing `SAMPLE1`'s bars beside `SAMPLE2`'s
+  pie. Everything drew, with no errors.
+- **2026-12-04:** rechecked with DR Graph copied onto `A:` from the tracked
+  GSX disk, `GSX80.DSK`, by `tools/build.sh`. Every file was there,
+  including the overlays over 16 KB. RECALL of `SAMPLE1` displayed its full
+  chart, and MULTIPLE format 1 again showed `SAMPLE1` beside `SAMPLE2`'s
+  pie. Exiting without saving left the disk clean (`check_dsk.py`).
 
 **DR Draw doesn't run yet.** It was tried on 2026-10-09 on a CP/M 3 for this
 machine (`cpm3-fdcplus-8mb`, a non-banked CP/M 3 for the FDC+ 8MB drives,
