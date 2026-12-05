@@ -117,6 +117,40 @@ On the real board, with the same build:
   - RETURN, `0` and `0` exited to `A0>` with nothing saved.
   - MULTIPLE was not tried.
 
+**GSXTEST on board B (2026-12-04, suspended part way).** Run from a copy of
+`demodisk/GSXDEMO.DSK` (`tools/gsxdemodisk.py`, 8080), served by fdcsds,
+with `DDCZ1K` (device 1), the same build as above. The owner checked each
+screen against `GSXTEST.TXT`.
+
+| Group | Result |
+|---|---|
+| X background | pass |
+| L line 1-6 | pass (5-6: every width drawn 1 pixel, as expected) |
+| F fill 1-5 | pass (5: 14 octagons, hollow, solid, halftone 1-6, hatch 1-6) |
+| M marker 1-4 | pass |
+| T text 1-6 | pass after a reset; see the hang below |
+| G general 1-4 | pass (3: an 8x8 grid, colours 0-63; 4: arcs, no AARC hang) |
+| G general 5-A | **not run yet**: arc pattern and width, pie slices, circles |
+| C colour, A cell array, E escape, I input, W workstation info | **not run yet** |
+
+- **One hang, not reproduced.** The first time, text test 2 hung with a
+  blank screen (no background), and RETURN got no answer. That run was
+  about 17 tests into one GSXTEST session, straight after text test 1.
+  - The same test draws correctly in altairsim.
+  - After a bus reset, text test 2 alone, then test 1 followed by test 2,
+    both passed.
+  - Suspected, not shown: the 62K BIOS's console `OUT` at E06E is followed
+    by a fetch at E070. On rev A, that writes each character into the
+    ACRTC's AR, and ddcz never resets AR. Text test 1 is the first test that
+    prints while the workstation is open.
+  - `DDCZ1K.PRL` itself has no `IN`/`OUT` whose next fetch is at xx70-77H.
+    The PRL keeps each address's low byte, so this scan holds wherever GDOS
+    loads it.
+  - If it happens again, cold boot **without** a bus reset and read the
+    ACRTC status first (`IN 70H` in DDT). CCH means a command error.
+- **To continue:** boot the GSXDEMO copy, run `GSXTEST`, and go to `G` test 5
+  onward, then `C`, `A`, `E`, `I` and `W`.
+
 **DR Draw doesn't run yet.** It was tried on 2026-10-09 on a CP/M 3 for this
 machine (`cpm3-fdcplus-8mb`, a non-banked CP/M 3 for the FDC+ 8MB drives,
 47K TPA). It needs three things:
