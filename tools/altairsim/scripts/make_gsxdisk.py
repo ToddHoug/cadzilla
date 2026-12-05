@@ -5,10 +5,11 @@
 
     make_gsxdisk.py [--out DSK] [--verbose]
 
-GSX80.DSK is a tracked 8MB CP/M data disk holding the GSX-80 software, so that
-a fresh clone runs GSX programs with no download. A project gets a read-only
-copy of it as C: (attach_gsxdisk.sh), and tools/demodisk.py copies the runtime
-from it. This script is only for re-creating it from upstream.
+GSX80.DSK is a tracked 8MB CP/M disk holding the GSX-80 software, so that a
+fresh clone runs GSX programs with no download. tools/build.sh (install_gsx.py)
+and tools/demodisk.py mount a read-only copy of it as B: and PIP the runtime
+from it. Its system tracks are the pristine CPM22SYS.DSK's, so it also boots
+CP/M 2.2 (62K) on its own. This script is only for re-creating it from upstream.
 
 What goes on it (tools/altairsim/upstream/README.md has each file's source):
   user 0  GSX-80 1.0 (GSX.SYS, GENGRAF.COM), DEMOGRAF.COM, GSXTEST with its
@@ -25,7 +26,9 @@ How:
   2. on a temporary copy of the pristine machine, R each file onto a copy of
      the pristine EMPTY.DSK in B: (user 0, then user 1), W each one back and
      compare it with the original;
-  3. only if every file came back intact and check_dsk.py passes, write the
+  3. copy the two system tracks (the boot loader, CCP, BDOS and BIOS) from
+     the pristine CPM22SYS.DSK, as SYSGEN would;
+  4. only if every file came back intact and check_dsk.py passes, write the
      disk to --out, by default the pristine GSX80.DSK, read-only.
 
 The same inputs give the same image (the disk has no time stamps). It takes
@@ -47,6 +50,9 @@ SCRIPTS = Path(__file__).resolve().parent
 REPO = SCRIPTS.parent.parent.parent
 PRISTINE = SCRIPTS.parent / "pristine"
 UPSTREAM = SCRIPTS.parent / "upstream"
+
+# The 8MB disk's two system tracks: 32 sectors of 137 bytes each.
+SYSTRACKS = 2 * 32 * 137
 
 sys.dont_write_bytecode = True                      # no __pycache__ in tools/
 sys.path.insert(0, str(SCRIPTS))
@@ -75,8 +81,9 @@ GSX80.DSK -- the GSX-80 disk for CADzilla
 =========================================
 
 Made by tools/altairsim/scripts/make_gsxdisk.py from the upstream archives
-listed in tools/altairsim/upstream/README.md. Mounted read-only; copy what a
-program needs onto its own disk with PIP.
+listed in tools/altairsim/upstream/README.md. It boots CP/M 2.2 (62K), the
+system of CPM22SYS.DSK. Mounted read-only; copy what a program needs onto its
+own disk with PIP.
 
 User 0
   GSX.SYS       GSX-80 1.0 (15 Nov 82), the GDOS (DRI)
@@ -93,7 +100,7 @@ User 0
   README.TXT    this file
 
   Run GSX programs with the CADzilla drivers (software/rmac/ddcz):
-    PIP A:=C:*.*[V]      then ASSIGN.SYS and DDCZ*.PRL on A:
+    PIP A:=B:*.*[V]      then ASSIGN.SYS and DDCZ*.PRL on A:
 
 User 1 (USER 1)
   DR Draw: DRAW.COM, DRAW.001-009, FONTA-C.BIN, KEYS.DRW, DRMSG40/80.TXT,
@@ -189,6 +196,12 @@ def main():
             finally:
                 if session.proc.poll() is None:
                     session.proc.kill()
+            system = (PRISTINE / "CPM22SYS.DSK").read_bytes()[:SYSTRACKS]
+            image = disk.read_bytes()
+            if image[:SYSTRACKS].count(0xE5) < SYSTRACKS // 2:
+                raise BuildError("the new disk's system tracks are not empty")
+            disk.write_bytes(system + image[SYSTRACKS:])
+
             errors = cpmsession.scan(session.transcript, prompts=("A0>", "B0>", "B1>"))
             bad = [n for n in names0 if not came_back(u0 / n, b0 / n)]
             bad += [f"user 1 {n}" for n in names1 if not came_back(u1 / n, b1 / n)]

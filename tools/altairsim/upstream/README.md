@@ -94,16 +94,19 @@ L80.zip` (`l80.com`, `m80.com`), holds the same two files.
 
 ## The GSX disk, pristine/GSX80.DSK (since 2026-12-04)
 
-These files are on `tools/altairsim/pristine/GSX80.DSK`, an 8MB CP/M data
-disk. `tools/altairsim/scripts/make_gsxdisk.py` makes it:
+These files are on `tools/altairsim/pristine/GSX80.DSK`, an 8MB CP/M disk
+that boots CP/M 2.2 (62K). `tools/altairsim/scripts/make_gsxdisk.py` makes
+it:
 1. It runs `fetch_upstream.sh`.
 2. It `R`s every file onto a copy of `EMPTY.DSK`, in two user areas:
    - **user 0:** `GSX/` and `DRGRAPH/`, plus a `README.TXT` listing them;
    - **user 1:** `DRDRAW/`, so that its `GSX.SYS` (1.1) can sit beside 1.0's.
 3. It `W`s every file back and compares it.
+4. It copies the two system tracks (boot loader, CCP, BDOS, BIOS) from the
+   pristine `CPM22SYS.DSK`, as SYSGEN would (since 2026-12-04).
 
 The same inputs give the same image, SHA-256
-`2fd96eb6cbdb853e77f2cb527cacf89bf9bf80fd8f71c53e41533c05504ce0eb`.
+`473a70829752b3b25c0756eb90257de910a46ba2dd0c06cd9391f192c1967910`.
 
 How the disk is used:
 - **ddcz:** `tools/build.sh` copies user 0 onto the driver project's `work/`

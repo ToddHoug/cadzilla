@@ -20,8 +20,8 @@ Required switches: `-v -b 460800 -p <tty> -0 <image>`. Optional: `-1/-2/-3
 - **If A: is 8MB**, B: may only be 8MB as well.
 - **C: and D:** (`-2`, `-3`) take only 330K images.
 
-So `pristine/GSX80.DSK` and the other 8MB data disks go on B:, never C:
-or D:. altairsim's CP/M has the same limit: an 8MB image mounted as C:
+So an 8MB data disk goes on B:, never C: or D:. `pristine/GSX80.DSK`
+boots CP/M 2.2 (62K), so it can also be A: on its own. altairsim's CP/M has the same limit: an 8MB image mounted as C:
 reads wrong (`tools/altairsim/REFERENCE.md`, "GSX graphics").
 
 ## Procedure

@@ -137,7 +137,7 @@ other files that pass through CP/M are.
 |---|---|---|---|
 | `CPM22SYS.DSK` | `pristine/` | the template: CP/M 2.2 (62K) and the dev tools | never — it is only copied |
 | `EMPTY.DSK` | `pristine/` | the template: an empty 8MB volume | never — it is only copied |
-| `GSX80.DSK` | `pristine/` | the GSX software: GSX-80, GSXTEST, DEMOGRAF, DR Graph (user 0) and DR Draw (user 1); made by `make_gsxdisk.py` | never — a copy is mounted as `B:` by `install_gsx.py` and `demodisk.py` |
+| `GSX80.DSK` | `pristine/` | the GSX software: GSX-80, GSXTEST, DEMOGRAF, DR Graph (user 0) and DR Draw (user 1); boots CP/M 2.2 (62K); made by `make_gsxdisk.py` | never — a copy is mounted as `B:` by `install_gsx.py` and `demodisk.py` |
 | `CPM22SYS.DSK` | `software/<toolchain>/<project>/work/` | the project's own copy of the system disk: CP/M, the tools, and everything built there | drive 0, `A:` |
 | `SCRATCH.DSK` | `software/<toolchain>/<project>/work/` | a copy of `EMPTY.DSK`, for scratch | drive 1, `B:`, in the DRI `ASM` projects |
 | `CZGFXLIB.DSK` | `software/m80/czgfx/libdisk/` | the czgfx library as last built: `CZGFX.INC`, `CZGFX.REL`, `CZLINK.SUB` | drive 1, `B:`, writable, in czgfx's own `work/` only |

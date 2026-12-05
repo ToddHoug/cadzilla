@@ -317,7 +317,10 @@ to be downloaded to run it. Each file's source is in `upstream/README.md`.
   - GSXTEST's sources and notes, and Munk's driver sources.
 - **User 1:** DR Draw, with its GSX-80 1.1.
 
-It is an 8MB data disk. This BIOS gives only `A:` and `B:` the 8MB format:
+It is an 8MB disk, and boots CP/M 2.2 (62K) on its own: its two system
+tracks are the pristine `CPM22SYS.DSK`'s. It has no PIP, STAT or toolchain,
+so the build flow doesn't boot it. This BIOS gives only `A:` and `B:` the
+8MB format:
 an 8MB image mounted as `C:` reads wrong, with large files missing from
 `DIR` and PIP unable to find them. The real Altair's FDC+ serial disk server
 has the same rule:
