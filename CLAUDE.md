@@ -160,6 +160,10 @@ board and can be assembled/run on real S100/Altair bus hardware or altairsim emu
   - `tools/demodisk.py` gathers every program but the hello examples
     onto one bootable 8MB disk, the gitignored `demodisk/CADZILLA.DSK`, with
     a Z80 machine to boot it (skill `cadzilla-demo-disk`).
+  - `tools/gsxdemodisk.py` makes the bootable GSX demo disk,
+    `demodisk/GSXDEMO.DSK`: the GSX software PIP'd from `GSX80.DSK`, the
+    ddcz drivers and `ASSIGN.SYS`, and the GSX clients GENGRAF'd, with an
+    8080 machine (same skill).
 - `tests/` — emulator test programs and expected output
 
 ## Conventions

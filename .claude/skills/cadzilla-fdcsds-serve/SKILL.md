@@ -39,6 +39,8 @@ reads wrong (`tools/altairsim/REFERENCE.md`, "GSX graphics").
 
    `demodisk/` is gitignored. Make the image first with
    `tools/demodisk.py` (skill `cadzilla-demo-disk`) if it is missing or old.
+   For GSX programs (the ddcz drivers, DR Graph, GSXTEST, cgsxdemo), serve a
+   copy of `demodisk/GSXDEMO.DSK` instead, made by `tools/gsxdemodisk.py`.
    A project's `work/CPM22SYS.DSK` also boots, if it is built.
 3. **Start it** in a Terminal tab (title `fdcsds`, cwd the repo root):
 

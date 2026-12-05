@@ -62,6 +62,11 @@ project's `work/` `A:` has everything below, with no download:
   `tools/build.sh` copy that disk's user 0 onto `A:`
   (`tools/altairsim/scripts/install_gsx.py`). It does this once for each
   version of the disk, and again after `--clean`.
+- **A bootable disk with all of it** is `tools/gsxdemodisk.py`, which makes
+  the gitignored `demodisk/GSXDEMO.DSK`. It holds the GSX disk's user 0, the
+  drivers, `ASSIGN.SYS` and the GSX clients (cgsxdemo, GENGRAF'd), with an
+  8080 machine, `demodisk/gsxdemo.toml`. Serve a copy of it to the real
+  Altair with fdcsds (skill `cadzilla-fdcsds-serve`).
 - **Re-creating the GSX disk** from its upstream archives is
   `tools/altairsim/scripts/make_gsxdisk.py`
   (`tools/altairsim/upstream/README.md` gives each file's source).
@@ -100,6 +105,17 @@ DR Graph's checks, all in altairsim with the czgfx 1.7 build (2C39H):
   including the overlays over 16 KB. RECALL of `SAMPLE1` displayed its full
   chart, and MULTIPLE format 1 again showed `SAMPLE1` beside `SAMPLE2`'s
   pie. Exiting without saving left the disk clean (`check_dsk.py`).
+
+On the real board, with the same build:
+- **2026-12-04, board B:** the first ddcz run on hardware.
+  - The Altair booted a copy of `GSX80.DSK`, served by fdcsds from
+    `demodisk/` (skill `cadzilla-fdcsds-serve`).
+  - That copy had `ASSIGN.SYS` and the three drivers added to `A:`.
+  - `GRAPH` loaded GSX-80 1.0 and `DDCZ1K` (1024x768, workstation 01).
+  - RECALL `SAMPLE1`, then `9` (Display Graph), drew the chart correctly,
+    as the owner saw on the screen.
+  - RETURN, `0` and `0` exited to `A0>` with nothing saved.
+  - MULTIPLE was not tried.
 
 **DR Draw doesn't run yet.** It was tried on 2026-10-09 on a CP/M 3 for this
 machine (`cpm3-fdcplus-8mb`, a non-banked CP/M 3 for the FDC+ 8MB drives,

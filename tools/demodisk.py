@@ -74,7 +74,8 @@ EXTRAS = {
     "m80/czbasic": ["src/CZDEMO.BAS", "demos/*.BAS"],
     "rmac/ddcz": ["src/ASSIGN.SYS"],
 }
-# Projects whose program is a GSX client, to GENGRAF on the disk
+# Projects whose program is a GSX client, to GENGRAF on the disk. The GSX
+# demo disk (tools/gsxdemodisk.py) takes its clients from here too.
 GSX_CLIENTS = {"zcc/cgsxdemo"}
 # What the GSX driver brings from the GSX disk (install_gsx.GSXDISK)
 GSX_RUNTIME = ["GSX.SYS", "GENGRAF.COM", "GSXTEST.COM", "DEMOGRAF.COM"]

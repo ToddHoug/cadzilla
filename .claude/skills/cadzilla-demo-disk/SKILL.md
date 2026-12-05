@@ -1,6 +1,6 @@
 ---
 name: cadzilla-demo-disk
-description: Gathers every CADzilla program -- the drawing demos and examples from all the software projects (firstdraw, drawdemo, gfxdemo, testpat, czbasic and its .BAS demos, the ddcz GSX drivers with the GSX-80 runtime, z88demo, cgfxdemo, cgsxdemo, dxfview and its drawings), but not the hello examples or the libraries' link checks -- onto one bootable 8MB CP/M 2.2 disk image, demodisk/CADZILLA.DSK, with a machine that boots it (Z80 by default, 1024x768), by running tools/demodisk.py, which first rebuilds any project whose program is missing or out of date. The image is gitignored and made again from scratch every run. Use this whenever the user wants a demo disk, a debug disk, all the programs on one disk, to show off or try every program, to refresh/regather/rebuild the demo disk, or to boot or run something from it. To build or debug one project on its own work/ disk, use that project's cadzilla-build-* skill instead.
+description: Gathers every CADzilla program -- the drawing demos and examples from all the software projects (firstdraw, drawdemo, gfxdemo, testpat, czbasic and its .BAS demos, the ddcz GSX drivers with the GSX-80 runtime, z88demo, cgfxdemo, cgsxdemo, dxfview and its drawings), but not the hello examples or the libraries' link checks -- onto one bootable 8MB CP/M 2.2 disk image, demodisk/CADZILLA.DSK, with a machine that boots it (Z80 by default, 1024x768), by running tools/demodisk.py, which first rebuilds any project whose program is missing or out of date. The image is gitignored and made again from scratch every run. Use this whenever the user wants a demo disk, a debug disk, all the programs on one disk, to show off or try every program, to refresh/regather/rebuild the demo disk, or to boot or run something from it. It also covers the GSX demo disk, demodisk/GSXDEMO.DSK, made by tools/gsxdemodisk.py: a bootable disk with the GSX software from GSX80.DSK (GSXTEST, DEMOGRAF, DR Graph), the ddcz drivers, ASSIGN.SYS and the GENGRAF'd GSX clients, on an 8080 machine -- use it whenever the user wants a GSX disk, a disk to run DR Graph or the GSX driver on (in altairsim or on the real Altair). To build or debug one project on its own work/ disk, use that project's cadzilla-build-* skill instead.
 ---
 
 # The CADzilla demo disk
@@ -93,6 +93,40 @@ To check a picture, `snapshot` it and render it with
 
 Running programs writes to the image, as on any CP/M disk. That's fine: the
 next `tools/demodisk.py` makes it again.
+
+## The GSX demo disk
+
+`tools/gsxdemodisk.py` makes `demodisk/GSXDEMO.DSK`, a bootable disk for
+GSX-80 programs, beside `CADZILLA.DSK`:
+
+| File | What |
+|---|---|
+| `GSXDEMO.DSK` | the 62K CP/M 2.2 system disk, plus the GSX software, the drivers, the clients and a `README.TXT` |
+| `gsxdemo.toml` | its machine: drive 0 alone, 1024x768, the `--cpu` CPU (8080 by default, like the real Altair) |
+| `gsxdemo-real.toml` | the same at 2 MHz, drawing at the board's real speed |
+| `GSXDEMO.LOG` | the CP/M session that made the disk |
+
+What goes on it:
+- **The GSX software:** all of user 0 of `tools/altairsim/pristine/GSX80.DSK`,
+  PIP'd from it in B: (`install_gsx.gsx_session`). That's GSX-80 1.0, GENGRAF,
+  GSXTEST, DEMOGRAF, DR Graph with its charts, and the sources and notes.
+  The GSX disk's `README.TXT` becomes `GSX80.TXT`. DR Draw is left off,
+  because it needs CP/M Plus.
+- **The driver:** `software/rmac/ddcz`'s `DDCZ*.PRL` and `ASSIGN.SYS`.
+- **The clients:** every project in demodisk.py's `GSX_CLIENTS`, GENGRAF'd,
+  if the machine's CPU runs it. A new client added there goes on both disks.
+
+```bash
+tools/gsxdemodisk.py              # rebuild ddcz/the clients only if out of date
+tools/gsxdemodisk.py --build      # rebuild them first
+tools/gsxdemodisk.py --cpu z80    # a Z80 machine
+cd demodisk && altairsim gsxdemo.toml
+```
+
+It shares demodisk.py's lock, makes the disk in `demodisk/.gsxbuild/`, and
+moves it into place only when it is good. The exit codes are demodisk.py's.
+For the real Altair, serve a copy with fdcsds (skill
+`cadzilla-fdcsds-serve`), never `GSXDEMO.DSK` itself.
 
 **Close the session out** when done. Get back to `A0>`, `run` with no input
 until it is idle, then `monitor {command: "UNMOUNT dsk0:drive0"}` and
