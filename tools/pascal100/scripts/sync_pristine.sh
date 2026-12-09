@@ -12,9 +12,8 @@
 #                          Interfacer 4 console, the CADzilla with io_decode = "16"
 #   cadzilla286cd          Concurrent DOS 8-16 4.1 on cadzilla286's boards, from
 #                          CDOS1FD.DSK (A:); B: is CPM86SYS.DSK
-#   cadzilla88             CP/M 8-16 1.1PD on a CPU 8085/88 (8088, 8-bit bus) from
-#                          a Q540 on a Disk 3; G: is CPM86SYS.DSK. Its two system
-#                          disks come only with --88 (below)
+#   cadzilla88             CP/M 8-16 1.1R on a CPU 8085/88 (8088, 8-bit bus) from
+#                          CPM816FD.DSK (A:); B: is CPM86SYS.DSK
 #
 # What lands in <dest-dir>, for each run machine <m>:
 #   <m>.toml               generated: pristine/<m>.toml, the whole machine, with
@@ -29,6 +28,10 @@
 #   CDOS1FD.DSK            cadzilla286cd's A:: the Concurrent DOS floppy
 #                          (make_cdos1fd.py). With --machine-only it is copied
 #                          when missing or older than pristine's.
+#   CPM816FD.DSK           cadzilla88's A:: the CP/M 8-16 1.1R system floppy, with
+#                          R/W/HDIR.CMD. --machine-only copies it as CDOS1FD.DSK.
+# A CPM816HD.DSK left in <dest-dir> by an older sync (cadzilla88's 37 MB Q540,
+# from when it had a Disk 3) is deleted.
 #
 # Why a merge and not an appended overlay (as altairsim does): pascal100
 # refuses a board id used twice in one file. merge_machine.py puts each overlay
@@ -55,31 +58,25 @@
 # --machine-only, cdos86.toml is rewritten, and CDOS816.DSK copied when it is
 # missing or older than pristine's (it is only a build disk).
 #
-# --88 also copies cadzilla88's two CP/M 8-16 disks, which are not tracked (the
-# hard disk is 37 MB), from pascal100's examples/cpm8-16 ($CPM816_DIR, default
-# ~/Projects/Open_Source/pascal100/examples/cpm8-16):
-#   CPM816FD.DSK           its boot floppy, F: (cpm816pd-boot.dsk)
-#   CPM816HD.DSK           its Q540 hard disk, A:-E: (q540.dsk)
-# Without --machine-only they are reset to pascal100's; with it, each is copied
-# only when missing or older than pascal100's. Without --88 they are left alone.
+# --88 is accepted and ignored: it copied cadzilla88's disks from pascal100
+# before they were pristine's.
 #
-# Usage: sync_pristine.sh [--machine-only] [--cdos] [--88] <dest-dir>
+# Usage: sync_pristine.sh [--machine-only] [--cdos] <dest-dir>
 set -euo pipefail
 
 MACHINE_ONLY=0
 CDOS=0
 CDOS_REFRESHED=0
-CPM816=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --machine-only) MACHINE_ONLY=1; shift ;;
     --cdos) CDOS=1; shift ;;
-    --88) CPM816=1; shift ;;
+    --88) shift ;;                         # obsolete: CPM816FD.DSK is pristine now
     *) break ;;
   esac
 done
 if [ $# -ne 1 ]; then
-  echo "Usage: $0 [--machine-only] [--cdos] [--88] <dest-dir>" >&2
+  echo "Usage: $0 [--machine-only] [--cdos] <dest-dir>" >&2
   exit 1
 fi
 
@@ -93,27 +90,18 @@ CDOSFD="$PRISTINE/CDOS1FD.DSK"
 CDOSFD_REFRESHED=0
 CDOSTOML="$PRISTINE/cdos86.toml"
 CDOSDSK="$PRISTINE/CDOS816.DSK"
-CPM816_DIR="${CPM816_DIR:-$HOME/Projects/Open_Source/pascal100/examples/cpm8-16}"
-CPM816FD="$CPM816_DIR/cpm816pd-boot.dsk"
-CPM816HD="$CPM816_DIR/q540.dsk"
+CPM816FD="$PRISTINE/CPM816FD.DSK"
+CPM816FD_REFRESHED=0
 MACHINE_FILES=()
 for m in "${RUN_MACHINES[@]}"; do
   MACHINE_FILES+=("$PRISTINE/$m.toml" "$PRISTINE/$m-real.toml")
 done
-for t in "${MACHINE_FILES[@]}" "$SYSDSK" "$EMPTYDSK" "$CDOSFD" "$CDOSTOML" "$CDOSDSK"; do
+for t in "${MACHINE_FILES[@]}" "$SYSDSK" "$EMPTYDSK" "$CDOSFD" "$CPM816FD" "$CDOSTOML" "$CDOSDSK"; do
   if [ ! -f "$t" ]; then
     echo "error: $t not found" >&2
     exit 1
   fi
 done
-if [ "$CPM816" -eq 1 ]; then
-  for t in "$CPM816FD" "$CPM816HD"; do
-    if [ ! -f "$t" ]; then
-      echo "error: $t not found (set CPM816_DIR to pascal100's examples/cpm8-16)" >&2
-      exit 1
-    fi
-  done
-fi
 
 mkdir -p "$DEST"
 if [ "$(cd "$DEST" && pwd -P)" = "$PRISTINE" ]; then
@@ -123,7 +111,7 @@ fi
 
 # Pristine is never written. Git doesn't track write permission, so re-assert
 # it on every sync: something pointed at pristine by mistake then fails to write.
-chmod a-w "${MACHINE_FILES[@]}" "$SYSDSK" "$EMPTYDSK" "$CDOSFD" "$CDOSTOML" "$CDOSDSK"
+chmod a-w "${MACHINE_FILES[@]}" "$SYSDSK" "$EMPTYDSK" "$CDOSFD" "$CPM816FD" "$CDOSTOML" "$CDOSDSK"
 
 OVERLAY="$(cd "$DEST/.." && pwd -P)/machine.toml"
 if [ -f "$OVERLAY" ]; then
@@ -189,26 +177,24 @@ if [ "$MACHINE_ONLY" -eq 1 ] && { [ ! -f "$DEST/CDOS1FD.DSK" ] || [ "$CDOSFD" -n
   CDOSFD_REFRESHED=1
 fi
 
-# cadzilla88's CP/M 8-16 disks (--88): with --machine-only, only when missing
-# or older than pascal100's; otherwise reset to pascal100's.
-CPM816_COPIED=()
-if [ "$CPM816" -eq 1 ]; then
-  for pair in "$CPM816FD:CPM816FD.DSK" "$CPM816HD:CPM816HD.DSK"; do
-    src="${pair%:*}" dst="$DEST/${pair##*:}"
-    if [ "$MACHINE_ONLY" -eq 0 ] || [ ! -f "$dst" ] || [ "$src" -nt "$dst" ]; then
-      cp -f --sparse=always "$src" "$dst"
-      chmod u+w "$dst"
-      CPM816_COPIED+=("${pair##*:}")
-    fi
-  done
+# cadzilla88's Q540 from when it had a Disk 3: 37 MB that nothing mounts now.
+# Its CPM816FD.DSK is then the old 1.1PD floppy, which needs the Disk 3, so it
+# is replaced whatever its date.
+OLD_HD=0
+if [ -f "$DEST/CPM816HD.DSK" ]; then
+  rm -f "$DEST/CPM816HD.DSK"
+  OLD_HD=1
 fi
-say_cpm816() {
-  for f in "${CPM816_COPIED[@]}"; do
-    case "$f" in
-      CPM816FD.DSK) printf '  CPM816FD.DSK (cadzilla88'"'"'s boot floppy F:, from %s)\n' "$CPM816FD" ;;
-      CPM816HD.DSK) printf '  CPM816HD.DSK (cadzilla88'"'"'s Q540, A:-E:, from %s)\n' "$CPM816HD" ;;
-    esac
-  done
+
+# cadzilla88's system floppy: the same rule as CDOS1FD.DSK.
+if [ "$MACHINE_ONLY" -eq 1 ] && { [ "$OLD_HD" -eq 1 ] || [ ! -f "$DEST/CPM816FD.DSK" ] || [ "$CPM816FD" -nt "$DEST/CPM816FD.DSK" ]; }; then
+  cp -f "$CPM816FD" "$DEST/CPM816FD.DSK"
+  chmod u+w "$DEST/CPM816FD.DSK"
+  CPM816FD_REFRESHED=1
+fi
+say_old_hd() {
+  [ "$OLD_HD" -eq 1 ] && printf '  (deleted CPM816HD.DSK: cadzilla88 has no Disk 3 now)\n'
+  return 0
 }
 
 if [ "$MACHINE_ONLY" -eq 1 ]; then
@@ -217,21 +203,23 @@ if [ "$MACHINE_ONLY" -eq 1 ]; then
   [ "$CDOSFD_REFRESHED" -eq 1 ] && printf '  CDOS1FD.DSK (cadzilla286cd'"'"'s A:: missing or older than pristine'"'"'s)\n'
   [ "$CDOS" -eq 1 ] && printf '  cdos86.toml (the cdos build machine)\n'
   [ "$CDOS_REFRESHED" -eq 1 ] && printf '  CDOS816.DSK (its build disk: missing or older than pristine'"'"'s)\n'
-  say_cpm816
+  [ "$CPM816FD_REFRESHED" -eq 1 ] && printf '  CPM816FD.DSK (cadzilla88'"'"'s A:: missing or older than pristine'"'"'s)\n'
+  say_old_hd
   exit 0
 fi
 
 cp -f "$SYSDSK" "$DEST/CPM86SYS.DSK"
 cp -f "$EMPTYDSK" "$DEST/SCRATCH.DSK"
 cp -f "$CDOSFD" "$DEST/CDOS1FD.DSK"
-chmod u+w "$DEST/CPM86SYS.DSK" "$DEST/SCRATCH.DSK" "$DEST/CDOS1FD.DSK"
+cp -f "$CPM816FD" "$DEST/CPM816FD.DSK"
+chmod u+w "$DEST/CPM86SYS.DSK" "$DEST/SCRATCH.DSK" "$DEST/CDOS1FD.DSK" "$DEST/CPM816FD.DSK"
 
 echo "Synced pristine pascal100 machines + disks into $DEST:"
 say_machine
-printf '  CPM86SYS.DSK\n  SCRATCH.DSK (from EMPTY.DSK)\n  CDOS1FD.DSK (cadzilla286cd'"'"'s A:)\n'
+printf '  CPM86SYS.DSK\n  SCRATCH.DSK (from EMPTY.DSK)\n  CDOS1FD.DSK (cadzilla286cd'"'"'s A:)\n  CPM816FD.DSK (cadzilla88'"'"'s A:)\n'
 if [ "$CDOS" -eq 1 ]; then
   cp -f --sparse=always "$CDOSDSK" "$DEST/CDOS816.DSK"
   chmod u+w "$DEST/CDOS816.DSK"
   printf '  cdos86.toml + CDOS816.DSK (the cdos build machine)\n'
 fi
-say_cpm816
+say_old_hd

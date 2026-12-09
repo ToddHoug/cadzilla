@@ -13,9 +13,9 @@ gitignored demodisk/ (made again from scratch every run):
   cadzilla86.toml     CP/M-86 on the CPU 86/87 (8086), SW1-6 16-bit (word I/O)
   cadzilla286.toml    CP/M-86 on the CPU 286 (80286), SW1-6 16-bit (word I/O)
   cadzilla88.toml     CP/M 8-16 on the CPU 8085/88 (8088), SW1-6 8-bit (byte
-                      I/O): CADZ86.DSK is its G:. Needs CPM816FD.DSK and
-                      CPM816HD.DSK, copied from pascal100's examples/cpm8-16
-                      ($CPM816_DIR) when there; else left off, with a warning
+                      I/O): CADZ86.DSK is its B:
+  CPM816FD.DSK        cadzilla88's A:, the CP/M 8-16 system floppy, copied
+                      from tools/pascal100/pristine/
   <machine>-real.toml each at the hardware's speed, drawing in real time
   CADZ86.LOG          the CP/M-86 session that made the disk
 
@@ -39,7 +39,6 @@ Exit status: 0 made, 1 a build or the CP/M session failed, 2 usage or setup.
 """
 import argparse
 import fcntl
-import os
 import shutil
 import subprocess
 import sys
@@ -55,9 +54,6 @@ DISK = "CADZ86.DSK"
 DISKB = "CADZ86B.DSK"
 LOGNAME = "CADZ86.LOG"
 MODE = "1024x768"
-CPM816_DIR = Path(os.environ.get(
-    "CPM816_DIR", Path.home() / "Projects" / "Open_Source" / "pascal100" / "examples" / "cpm8-16"))
-CPM816 = {"CPM816FD.DSK": "cpm816pd-boot.dsk", "CPM816HD.DSK": "q540.dsk"}
 
 sys.dont_write_bytecode = True                      # no __pycache__ in tools/
 sys.path.insert(0, str(P100 / "scripts"))
@@ -70,7 +66,7 @@ from p100session import P100Session                          # noqa: E402
 MACHINES = {
     "cadzilla86": ("8086, CP/M-86 1.1, SW1-6 16-bit (word I/O)", "16", "A:"),
     "cadzilla286": ("80286, CP/M-86 1.1, SW1-6 16-bit (word I/O)", "16", "A:"),
-    "cadzilla88": ("8088, CP/M 8-16 1.1, SW1-6 8-bit (byte I/O)", "8", "G:"),
+    "cadzilla88": ("8088, CP/M 8-16 1.1, SW1-6 8-bit (byte I/O)", "8", "B:"),
 }
 MOUNTS = {'mount = "CPM86SYS.DSK"': f'mount = "{DISK}"',
           'mount = "SCRATCH.DSK"': f'mount = "{DISKB}"'}
@@ -210,20 +206,15 @@ def write_machines(d, machines):
             (d / real.name).chmod(0o644)
 
 
-def cpm816_disks(warnings):
-    """Copy cadzilla88's CP/M 8-16 disks into OUT when missing or older than
-    pascal100's. Returns whether cadzilla88 can be written."""
-    for name, src in CPM816.items():
-        s, t = CPM816_DIR / src, OUT / name
-        if not s.is_file():
-            if t.is_file():
-                continue
-            warnings.append(f"no {s}: cadzilla88 left off (set $CPM816_DIR)")
-            return False
-        if not t.is_file() or t.stat().st_mtime < s.stat().st_mtime:
-            shutil.copyfile(s, t)
-            t.chmod(0o644)
-    return True
+def cpm816_disk():
+    """cadzilla88's system floppy into OUT, from pristine, when missing or older;
+    and the 37 MB Q540 from when cadzilla88 had a Disk 3 out of it."""
+    s, t, old_hd = PRISTINE / "CPM816FD.DSK", OUT / "CPM816FD.DSK", OUT / "CPM816HD.DSK"
+    # With the old Q540 there, t is the 1.1PD floppy, which needs the Disk 3.
+    if old_hd.is_file() or not t.is_file() or t.stat().st_mtime < s.stat().st_mtime:
+        shutil.copyfile(s, t)
+        t.chmod(0o644)
+    old_hd.unlink(missing_ok=True)
 
 
 def make_disk(builddir, stagedir, log, verbose):
@@ -281,9 +272,8 @@ def main():
         stagedir = builddir / "stage"
         stagedir.mkdir(parents=True)
         sections, warnings = stage(projects, stagedir)
-        machines = ["cadzilla86", "cadzilla286"]
-        if cpm816_disks(warnings):
-            machines.append("cadzilla88")
+        machines = ["cadzilla86", "cadzilla286", "cadzilla88"]
+        cpm816_disk()
         (stagedir / "README.TXT").write_bytes(readme(sections, machines))
         write_machines(builddir, ["cadzilla86"])
         log.write_text(f"tools/demodisk86.py  ({time.strftime('%Y-%m-%d %H:%M:%S')})\n")

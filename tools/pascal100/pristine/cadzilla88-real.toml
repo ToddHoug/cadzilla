@@ -10,7 +10,7 @@
 #          clocks (S4 at 6 MHz, X2), held to wall-clock time.
 #   - cad0 draw_rate = "real": each ACRTC command takes its HD63484 data-sheet time.
 #
-# For running, not building. Both files mount the same disks, so a program on G: (the work/'s
+# For running, not building. Both files mount the same disks, so a program on B: (the work/'s
 # CPM86SYS.DSK) under cadzilla88.toml is already there.
 #
 # Never load this from tools/pascal100/pristine/: use a project's work/cadzilla88-real.toml.

@@ -146,9 +146,9 @@ are `.CMD`s, so demodisk.py leaves them off its 8-bit disk.
 | `CADZ86B.DSK` | an empty B: |
 | `cadzilla86.toml` | the 8086, CP/M-86 1.1, `host_bus = "16"`; programs on A: |
 | `cadzilla286.toml` | the 80286, CP/M-86 1.1, `host_bus = "16"`; programs on A: |
-| `cadzilla88.toml` | the 8088, CP/M 8-16, `host_bus = "8"`; `CADZ86.DSK` is G: |
+| `cadzilla88.toml` | the 8088, CP/M 8-16, `host_bus = "8"`; `CADZ86.DSK` is B: |
 | `<machine>-real.toml` | each at the hardware's speed |
-| `CPM816FD.DSK`, `CPM816HD.DSK` | cadzilla88's boot floppy and 37 MB hard disk, copied from pascal100's `examples/cpm8-16` (`$CPM816_DIR`) when missing or older; without them cadzilla88 is left off with a warning |
+| `CPM816FD.DSK` | cadzilla88's A:, the CP/M 8-16 system floppy, copied from `tools/pascal100/pristine/` when missing or older (an old `CPM816HD.DSK` is deleted) |
 | `CADZ86.LOG` | the CP/M-86 session that made the disk |
 
 ```bash
@@ -170,5 +170,4 @@ cd demodisk && pascal100 cadzilla86.toml
 
 Over MCP, boot as `cadzilla-pascal100` says: cadzilla86 with
 `run {from: 1048560, until: "A>"}`, cadzilla286 and cadzilla88 with
-`run {until: "A>"}`. On cadzilla88 the programs are `G:<NAME>`, and closing
-it also unmounts `hd0:drive0`.
+`run {until: "A>"}`. On cadzilla88 the programs are `B:<NAME>`.

@@ -143,12 +143,11 @@ board and can be assembled/run on real S100/Altair bus hardware or altairsim emu
     XIOS 4.1D kit by `scripts/make_cdos1fd.py`), with the work/'s
     `CPM86SYS.DSK` as B: (`B:<NAME>` runs a build). Prompt `0A>`, boot
     `run {until: "0A>"}`, never idle; `--machine cadzilla286cd`.
-  - A fourth, `cadzilla88.toml`: CP/M 8-16 1.1PD on a CPU 8085/88, whose 8088
-    has an 8-bit bus (no SIXTN*, so a word OUT is two byte cycles), with the
-    work/'s `CPM86SYS.DSK` as G: (`G:<NAME>` runs a build). Its two CP/M 8-16
-    disks aren't tracked: `sync_pristine.sh --88` copies them from pascal100.
-    Boot `run {until: "A>"}` (no `from`); unmount `hd0:drive0` too;
-    `--machine cadzilla88`.
+  - A fourth, `cadzilla88.toml`: CP/M 8-16 1.1R on a CPU 8085/88, whose 8088
+    has an 8-bit bus (no SIXTN*, so a word OUT is two byte cycles). Floppies
+    only, no Disk 3: pristine's `CPM816FD.DSK` (A:), with the work/'s
+    `CPM86SYS.DSK` as B: (`B:<NAME>` runs a build). Boot `run {until: "A>"}`
+    (no `from`); `--machine cadzilla88`.
 - `docs/` — design notes, decisions, datasheets
 - `tools/` — build/assemble/program scripts; `tools/z88dk/` is the z88dk host
   toolchain (`z88build.sh`, README); `tools/dos86/` is the x86 toolchain's
@@ -176,8 +175,7 @@ board and can be assembled/run on real S100/Altair bus hardware or altairsim emu
   - `tools/demodisk86.py` makes the x86 demo disk, `demodisk/CADZ86.DSK`:
     the CP/M-86 system disk plus every x86 program but hello86, with
     pascal100 machines to boot it: `cadzilla86.toml`, `cadzilla286.toml`
-    and, from pascal100's CP/M 8-16 disks, `cadzilla88.toml` at
-    `host_bus = "8"` (same skill).
+    and `cadzilla88.toml` at `host_bus = "8"` (same skill).
 - `tests/` — emulator test programs and expected output
 
 ## Conventions
