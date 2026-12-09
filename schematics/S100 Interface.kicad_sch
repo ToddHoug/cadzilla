@@ -5264,6 +5264,26 @@
 			(embedded_fonts no)
 		)
 	)
+	(text "DONE"
+		(exclude_from_sim no)
+		(at 254 88.392 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+		)
+		(uuid "1cac0c5b-b421-4d56-937a-253f802b5b2c")
+	)
+	(text "NE765"
+		(exclude_from_sim no)
+		(at 186.944 93.726 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+		)
+		(uuid "2eb057c8-3166-4b97-a237-b599627f4fbb")
+	)
 	(junction
 		(at 137.16 111.76)
 		(diameter 0)
