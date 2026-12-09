@@ -1,6 +1,6 @@
 ---
 name: cadzilla-pascal100
-description: Runs and debugs CADzilla software on pascal100, the IEEE 696 (16-bit S-100) sibling of altairsim -- an 8086 CompuPro CPU 86/87 booting CompuPro CP/M-86 1.1 with the CADzilla board in 16-bit mode (host_bus SW1-6, io_decode SW1-7, word OUT DX,AX to the ACRTC at 72H) -- on a project's own work/ copy of the tracked pristine cadzilla86 machine, driven through the pascal100 MCP server (mcp__pascal100__* tools) or headlessly with tools/pascal100/scripts/p100session.py. Use this whenever the user mentions pascal100, IEEE 696, the 16-bit bus, 16-bit I/O, the 8086/8088/80286, CP/M-86, ASM86, GENCMD, DDT86, .CMD or .A86 files, the cadzilla86 machine, host_bus or io_decode, or wants to run, test or debug something "on the 16-bit machine" or "under CP/M-86", or to run a program built by the x86 toolchain (software/x86/: cadzilla-build-x86 builds on this skill). For 8-bit CP/M 2.2 work on altairsim use the cadzilla-build-* skills (asm, m80, rmac, z88dk, zcc) instead.
+description: Runs and debugs CADzilla software on pascal100, the IEEE 696 (16-bit S-100) sibling of altairsim -- an 8086 CompuPro CPU 86/87 booting CompuPro CP/M-86 1.1 with the CADzilla board in 16-bit mode (host_bus SW1-6, io_decode SW1-7, word OUT DX,AX to the ACRTC at 72H), an 80286 under CP/M-86 or Concurrent DOS, or an 8088 (CPU 8085/88) under CP/M 8-16 whose 8-bit bus splits a word OUT into two byte cycles -- on a project's own work/ copy of the tracked pristine machines (cadzilla86, cadzilla286, cadzilla286cd, cadzilla88), driven through the pascal100 MCP server (mcp__pascal100__* tools) or headlessly with tools/pascal100/scripts/p100session.py. Use this whenever the user mentions pascal100, IEEE 696, the 16-bit bus, 16-bit I/O, the 8086/8088/80286, the CPU 8085/88, CP/M-86, CP/M 8-16, ASM86, GENCMD, DDT86, .CMD or .A86 files, the cadzilla86/cadzilla286/cadzilla286cd/cadzilla88 machines, host_bus or io_decode, 8-bit versus 16-bit host bus detection, or wants to run, test or debug something "on the 16-bit machine" or "under CP/M-86", or to run a program built by the x86 toolchain (software/x86/: cadzilla-build-x86 builds on this skill). For 8-bit CP/M 2.2 work on altairsim use the cadzilla-build-* skills (asm, m80, rmac, z88dk, zcc) instead.
 ---
 
 # CADzilla on pascal100 (CP/M-86, 16-bit bus)
@@ -22,6 +22,10 @@ procedure.
 - **Make or refresh it** with `tools/pascal100/scripts/sync_pristine.sh <work>`.
   `--machine-only` keeps the disks. A full sync resets the disks to pristine and
   discards everything built there, so ask first if the `work/` already exists.
+  cadzilla88 also needs `--88`, which copies its two CP/M 8-16 disks from the
+  pascal100 checkout (`$CPM816_DIR`, default
+  `~/Projects/Open_Source/pascal100/examples/cpm8-16`); with `--machine-only` only
+  when they are missing or older.
 - **Never** `CONFIG LOAD`, `MOUNT` or boot anything under
   `tools/pascal100/pristine/`. If `SHOW MOUNTS` names pristine, stop and reload
   the work machine. A write-protect error means you are on the wrong path:
@@ -31,21 +35,35 @@ procedure.
 
 ## 1. Load the work machine and boot
 
-A `work/` has three run machines. Two are CompuPro CP/M-86 1.1 on the same
+A `work/` has four run machines. Two are CompuPro CP/M-86 1.1 on the same
 `CPM86SYS.DSK` (A:) and `SCRATCH.DSK` (B:); the third is Concurrent DOS 8-16 4.1
-from `CDOS1FD.DSK` (A:), with that same `CPM86SYS.DSK` as B:. So a program a build
-put on `CPM86SYS.DSK` runs on all three (`B:<NAME>` under Concurrent DOS):
+from `CDOS1FD.DSK` (A:), with that same `CPM86SYS.DSK` as B:; the fourth is CP/M 8-16
+1.1PD on an 8088, from a Q540 hard disk (`CPM816HD.DSK`, A:-E:) and its boot floppy
+(`CPM816FD.DSK`, F:), with `CPM86SYS.DSK` as G:. So a program a build put on
+`CPM86SYS.DSK` runs on all four (`B:<NAME>` under Concurrent DOS, `G:<NAME>` under
+CP/M 8-16):
 
 | Machine | System, CPU | Console | CADzilla | Boot | Prompt |
 |---|---|---|---|---|---|
 | `cadzilla86.toml` (default) | CP/M-86 1.1, CPU 86/87 (8086) | Interfacer 1 | `io_decode = "8"` | `run {from: 1048560, until: "A>"}` | `A>` |
 | `cadzilla286.toml` | CP/M-86 1.1, CPU 286 (80286) | Interfacer 4, user 7 (Disk 1 routine 3) | `io_decode = "16"` | `run {until: "A>"}` (no `from`) | `A>` |
 | `cadzilla286cd.toml` | Concurrent DOS 8-16 4.1, CPU 286 | Interfacer 4, user 7 (console 0) | `io_decode = "16"` | `run {until: "0A>", timeout_ms: 30000}` (no `from`) | `0A>` |
+| `cadzilla88.toml` | CP/M 8-16 1.1PD, CPU 8085/88 (8088) | Interfacer 1 (Disk 1 routine 4) | `io_decode = "8"` | `run {until: "A>", timeout_ms: 30000}` (no `from`) | `A>` |
 
 **cadzilla286cd never goes idle** (the Concurrent DOS dispatcher always runs):
 close it with `run {timeout_ms: 2000}`, then the unmounts (step 4). Its programs are
 `B:<NAME>`; the commands (`DIR`, `SDIR`, `PIP`, `STAT`, `R`, `W`, `HDIR`, `ED`,
 `DDT86`, ...) are on A: with the SYS attribute and run from any drive.
+
+**cadzilla88** is the 8-bit-bus case: the 8088 never asserts sXTRQ*, so a word
+`OUT DX,AX` to 72H is a byte cycle at 72H (low byte) then one at 73H (high byte),
+which the board doesn't decode. With the base `host_bus = "16"` the ACRTC takes the
+first as the word FF*nn* (CER is set), so a program that must draw on it needs a
+`host_bus = "8"` overlay and byte I/O at 72H, high byte first. Its programs are
+`G:<NAME>` (no `R` needed); A: holds CP/M 8-16's commands (`R`, `W`, `HDIR`,
+`DDT86`, `PIP`, `STAT`, ...), and B:-E: are empty hard disk drives. The 8085 starts
+it: `CONFIG LOAD` sets its PC to 0000 and the Disk 1 boot ROM hands the bus to the
+8088.
 
 ```
 monitor {command: "SHOW MOUNTS"}
@@ -67,8 +85,9 @@ run {from: 1048560, until: "A>", timeout_ms: 15000}
   `work/`'s `CPM86SYS.DSK`, `CONFIG LOAD` again and boot clean. Never `MOUNT` a
   disk under a running CP/M.
 - For real-time pacing, `CONFIG LOAD <abs>/work/cadzilla86-real.toml` (or
-  `cadzilla286-real.toml`) instead: an 8 MHz CPU and `draw_rate = "real"`. Use it for running, not for
-  assembling.
+  `cadzilla286-real.toml`, `cadzilla286cd-real.toml`, `cadzilla88-real.toml`) instead:
+  an 8 MHz CPU (cadzilla88: 8 MHz 8088, 6 MHz 8085) and `draw_rate = "real"`. Use it
+  for running, not for assembling.
 
 ## 2. Move files, run, check the board
 
@@ -109,7 +128,14 @@ board_get {id: "cad0"}
   seg:off; `step`; `mem_dump` takes 24-bit addresses.
 - `breakpoints` on ports compare all 16 bits above `0xFF`. `bus_io` and
   `bus_trace` show the actual 8- or 16-bit cycles, which is the way to confirm a
-  SIXTN* word transfer at 72.
+  SIXTN* word transfer at 72. Each cycle has `xtrq` (the master asked for 16 bits)
+  and `responder` (null: no board decoded it).
+- **Checking a few instructions' bus cycles:** `DDT86 <G:>FOO.CMD` gives a code
+  segment in the TPA (DDT86 alone defaults to segment 0000, which is the system on
+  CP/M 8-16: don't assemble there). `A<seg>:0`, type the instructions, then `.`;
+  `run {input: "G<seg>:0\r", stop_at: <linear address after them>}` and
+  `bus_trace {count: 12}`. To leave DDT86 without a control key, assemble
+  `MOV CX,0 / MOV DX,0 / INT E0` and `G` it (BDOS 0, back to `A>`).
 - `SHOW cad0` at the monitor lists the board's settings and live values
   (`acrtc_bus`, `amode`, `olen`, `olsel`, `status`).
 - If a `run` times out, call `run` again with no input. Never `reset` while the
@@ -124,6 +150,7 @@ board_get {id: "cad0"}
 run {timeout_ms: 5000}                    # repeat until stopped: "idle" and no output
 monitor {command: "UNMOUNT fd0:drive0"}
 monitor {command: "UNMOUNT fd0:drive1"}
+monitor {command: "UNMOUNT hd0:drive0"}       # cadzilla88 only: its Q540
 monitor {command: "DISPLAY CLOSE"}            # the video window: the server outlives the work
 ```
 
@@ -145,12 +172,16 @@ tools/pascal100/scripts/p100session.py smoke <work>               # boot, A:/B:,
 tools/pascal100/scripts/p100session.py exec <work> "DIR" "STAT B:" --hostdir <dir>
 tools/pascal100/scripts/p100session.py smoke <work> --machine cadzilla286   # the 80286 machine
 tools/pascal100/scripts/p100session.py exec <work> --machine cadzilla286cd "B:HELLO86"  # Concurrent DOS
+tools/pascal100/scripts/p100session.py exec <work> --machine cadzilla88 "G:HELLO86"      # the 8088
 ```
 
 - `P100Session` (in `p100session.py`) is `tools/altairsim/scripts/cpmsession.py`'s
   `Session` with the pascal100 binary, `A>`, `0xFFFF0` and the `fd0` drives.
   `Cpu286Session` boots cadzilla286 from its reset state; `Cpu286CdSession`
   (a `CdosSession`: `0A>`, no idle, a 2 s close) boots cadzilla286cd.
+  `Cpu88Session` boots cadzilla88 from 0000, unmounts `hd0:drive0` too, and its
+  smoke also lists G:; it refuses a `work/` without `CPM816FD.DSK` and
+  `CPM816HD.DSK` (`sync_pristine.sh --machine-only --88`).
   `--machine` (smoke, exec) picks one from `RUN_MACHINES`; the default is
   cadzilla86.
 - It takes `work/.lock`, refuses pristine mounts, always closes idle and

@@ -12,6 +12,9 @@
 #                          Interfacer 4 console, the CADzilla with io_decode = "16"
 #   cadzilla286cd          Concurrent DOS 8-16 4.1 on cadzilla286's boards, from
 #                          CDOS1FD.DSK (A:); B: is CPM86SYS.DSK
+#   cadzilla88             CP/M 8-16 1.1PD on a CPU 8085/88 (8088, 8-bit bus) from
+#                          a Q540 on a Disk 3; G: is CPM86SYS.DSK. Its two system
+#                          disks come only with --88 (below)
 #
 # What lands in <dest-dir>, for each run machine <m>:
 #   <m>.toml               generated: pristine/<m>.toml, the whole machine, with
@@ -52,34 +55,47 @@
 # --machine-only, cdos86.toml is rewritten, and CDOS816.DSK copied when it is
 # missing or older than pristine's (it is only a build disk).
 #
-# Usage: sync_pristine.sh [--machine-only] [--cdos] <dest-dir>
+# --88 also copies cadzilla88's two CP/M 8-16 disks, which are not tracked (the
+# hard disk is 37 MB), from pascal100's examples/cpm8-16 ($CPM816_DIR, default
+# ~/Projects/Open_Source/pascal100/examples/cpm8-16):
+#   CPM816FD.DSK           its boot floppy, F: (cpm816pd-boot.dsk)
+#   CPM816HD.DSK           its Q540 hard disk, A:-E: (q540.dsk)
+# Without --machine-only they are reset to pascal100's; with it, each is copied
+# only when missing or older than pascal100's. Without --88 they are left alone.
+#
+# Usage: sync_pristine.sh [--machine-only] [--cdos] [--88] <dest-dir>
 set -euo pipefail
 
 MACHINE_ONLY=0
 CDOS=0
 CDOS_REFRESHED=0
+CPM816=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --machine-only) MACHINE_ONLY=1; shift ;;
     --cdos) CDOS=1; shift ;;
+    --88) CPM816=1; shift ;;
     *) break ;;
   esac
 done
 if [ $# -ne 1 ]; then
-  echo "Usage: $0 [--machine-only] [--cdos] <dest-dir>" >&2
+  echo "Usage: $0 [--machine-only] [--cdos] [--88] <dest-dir>" >&2
   exit 1
 fi
 
 DEST="$1"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd -P)"
 PRISTINE="$REPO_ROOT/tools/pascal100/pristine"
-RUN_MACHINES=(cadzilla86 cadzilla286 cadzilla286cd)
+RUN_MACHINES=(cadzilla86 cadzilla286 cadzilla286cd cadzilla88)
 SYSDSK="$PRISTINE/CPM86SYS.DSK"
 EMPTYDSK="$PRISTINE/EMPTY.DSK"
 CDOSFD="$PRISTINE/CDOS1FD.DSK"
 CDOSFD_REFRESHED=0
 CDOSTOML="$PRISTINE/cdos86.toml"
 CDOSDSK="$PRISTINE/CDOS816.DSK"
+CPM816_DIR="${CPM816_DIR:-$HOME/Projects/Open_Source/pascal100/examples/cpm8-16}"
+CPM816FD="$CPM816_DIR/cpm816pd-boot.dsk"
+CPM816HD="$CPM816_DIR/q540.dsk"
 MACHINE_FILES=()
 for m in "${RUN_MACHINES[@]}"; do
   MACHINE_FILES+=("$PRISTINE/$m.toml" "$PRISTINE/$m-real.toml")
@@ -90,6 +106,14 @@ for t in "${MACHINE_FILES[@]}" "$SYSDSK" "$EMPTYDSK" "$CDOSFD" "$CDOSTOML" "$CDO
     exit 1
   fi
 done
+if [ "$CPM816" -eq 1 ]; then
+  for t in "$CPM816FD" "$CPM816HD"; do
+    if [ ! -f "$t" ]; then
+      echo "error: $t not found (set CPM816_DIR to pascal100's examples/cpm8-16)" >&2
+      exit 1
+    fi
+  done
+fi
 
 mkdir -p "$DEST"
 if [ "$(cd "$DEST" && pwd -P)" = "$PRISTINE" ]; then
@@ -165,12 +189,35 @@ if [ "$MACHINE_ONLY" -eq 1 ] && { [ ! -f "$DEST/CDOS1FD.DSK" ] || [ "$CDOSFD" -n
   CDOSFD_REFRESHED=1
 fi
 
+# cadzilla88's CP/M 8-16 disks (--88): with --machine-only, only when missing
+# or older than pascal100's; otherwise reset to pascal100's.
+CPM816_COPIED=()
+if [ "$CPM816" -eq 1 ]; then
+  for pair in "$CPM816FD:CPM816FD.DSK" "$CPM816HD:CPM816HD.DSK"; do
+    src="${pair%:*}" dst="$DEST/${pair##*:}"
+    if [ "$MACHINE_ONLY" -eq 0 ] || [ ! -f "$dst" ] || [ "$src" -nt "$dst" ]; then
+      cp -f --sparse=always "$src" "$dst"
+      chmod u+w "$dst"
+      CPM816_COPIED+=("${pair##*:}")
+    fi
+  done
+fi
+say_cpm816() {
+  for f in "${CPM816_COPIED[@]}"; do
+    case "$f" in
+      CPM816FD.DSK) printf '  CPM816FD.DSK (cadzilla88'"'"'s boot floppy F:, from %s)\n' "$CPM816FD" ;;
+      CPM816HD.DSK) printf '  CPM816HD.DSK (cadzilla88'"'"'s Q540, A:-E:, from %s)\n' "$CPM816HD" ;;
+    esac
+  done
+}
+
 if [ "$MACHINE_ONLY" -eq 1 ]; then
   echo "Synced pristine pascal100 machines (CP/M-86 disks untouched) into $DEST:"
   say_machine
   [ "$CDOSFD_REFRESHED" -eq 1 ] && printf '  CDOS1FD.DSK (cadzilla286cd'"'"'s A:: missing or older than pristine'"'"'s)\n'
   [ "$CDOS" -eq 1 ] && printf '  cdos86.toml (the cdos build machine)\n'
   [ "$CDOS_REFRESHED" -eq 1 ] && printf '  CDOS816.DSK (its build disk: missing or older than pristine'"'"'s)\n'
+  say_cpm816
   exit 0
 fi
 
@@ -187,3 +234,4 @@ if [ "$CDOS" -eq 1 ]; then
   chmod u+w "$DEST/CDOS816.DSK"
   printf '  cdos86.toml + CDOS816.DSK (the cdos build machine)\n'
 fi
+say_cpm816

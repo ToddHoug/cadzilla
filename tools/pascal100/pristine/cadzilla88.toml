@@ -1,0 +1,129 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Todd Houg
+#
+# THE PRISTINE CADZILLA88 MACHINE: CompuPro CP/M 8-16 1.1PD on a CPU 8085/88 (an 8085 and an
+# 8088 on one card), from a Quantum Q540 hard disk on a CompuPro Disk 3, with a CADzilla.
+# The fourth x86 run machine, beside cadzilla86 (8086), cadzilla286 and cadzilla286cd (80286):
+# the 8088 has an 8-bit data bus and never asserts sXTRQ*, so a word OUT DX,AX to 72H is two
+# byte cycles, 72H then 73H. Adapted from pascal100's examples/cpm8-16/cpm816-console.toml
+# (pascal100 is MIT licensed), with cadzilla86.toml's cad0 added.
+#
+# NEVER LOAD THIS FILE FROM HERE. CONFIG LOAD, MOUNT or boot only a project's own copy,
+# software/<toolchain>/<project>/work/cadzilla88.toml, which tools/pascal100/scripts/
+# sync_pristine.sh makes: this file with the project's machine.toml overlay merged into it
+# (merge_machine.py; the lines the overlay set end with `# overlay`).
+#
+# THE DISKS. sync_pristine.sh --88 copies pascal100's two CP/M 8-16 disks into the work/
+# (they are not tracked: the hard disk is 37 MB) as CPM816FD.DSK (the boot floppy) and
+# CPM816HD.DSK (the Q540). The work/'s own CPM86SYS.DSK, where a build puts its .CMD, is the
+# second floppy drive, G:. So G:HELLO86 runs a fresh build with no copying.
+#
+#   A:-E:  the Q540 (hd0:drive0); A: holds the CP/M 8-16 file set and R/W/HDIR.CMD
+#   F:     the boot floppy (fd0:drive0); the same files as A:
+#   G:     the work/'s CPM86SYS.DSK (fd0:drive1)
+#
+# BOOT. CONFIG LOAD leaves the 8085 on line at its reset state (PC 0000): boot with
+# run {until: "A>"} and no `from`. The Disk 1 boot ROM (routine 4) answers the 8085's memory
+# reads, reads the floppy's boot sector and does IN FD: the CPU 8085/88 hands the bus to the
+# 8088, which loads CPM.SYS (CompuPro's CPM340.SYS: one Q540 on a Disk 3). The prompt is A>.
+#
+# THE CONSOLE is channel A of the Interfacer 1 on `console`: under --mcp, the run/send/recv
+# tools; at a terminal, stdio.
+
+[machine]
+name    = "cadzilla88-cpm816"
+startup = ["RUN 0"]       # not run under --mcp; boot with run {until: "A>"}
+
+# THE CPU 8085/88: an 8085 and an 8088 on one card; the 8085 starts, the swap port is FD.
+# clock_hz_8085 = clock_hz_8088 = 0 runs flat out.
+[[board]]
+type = "cpu8588"
+id   = "cpu"
+
+# THE CONSOLE: channel A of an Interfacer 1 at 00-01. Channel B is not connected.
+[[board]]
+type = "interfacer1"
+id   = "if1"
+
+  # The loader waits until DSR or CTS reads 1 (OFF). `open` is a 3-wire cable: nothing drives
+  # those inputs, and an open input reads OFF, as on the real board.
+  [board.unit.a]
+  rs232_inputs = "open"
+  connect      = "console"
+
+# THE DISK 1 at C0, boot routine 4 (console on the Interfacer 1). Drive 0 is the CP/M 8-16
+# boot floppy (F:), drive 1 the work/'s CP/M-86 disk (G:).
+[[board]]
+type    = "disk1"
+id      = "fd0"
+port    = C0
+routine = 4
+
+  [[board.drive]]
+  unit  = 0
+  mount = "CPM816FD.DSK"
+
+  [[board.drive]]
+  unit  = 1
+  mount = "CPM86SYS.DSK"
+
+# THE DISK 3 at 90: CompuPro's port, DMA priority 9. The BIOS polls STATUS, so no interrupt.
+[[board]]
+type = "disk3"
+id   = "hd0"
+
+  # A Quantum Q540 (512 cylinders, 8 heads, 9 x 1024), formatted by CompuPro's DISK3.CMD.
+  # A: to E: are its five partitions.
+  [[board.drive]]
+  unit  = 0
+  mount = "CPM816HD.DSK"
+
+# THE SYSTEM SUPPORT 1 at 50-5F, for its clock (CLOCK.CMD). Serial port unused.
+[[board]]
+type = "ss1"
+id   = "ss1"
+base = 50
+
+  [board.unit.serial]
+  connect = "null"
+
+# THE CADZILLA at 70-77: 70 ACRTC address (OUT) / status (IN), 71 MODE (OUT only), 72-73 the
+# ACRTC data port, 74-77 the Bt453. A project's machine.toml may change mode, host_bus,
+# io_decode or draw_rate. No port clash: the other boards are at 00-01, 50-5F, 90, B0, C0
+# and FD.
+#
+# host_bus = "16" (SW1-6 off), as cadzilla86. But the 8088 makes only 8-bit cycles: a word
+# OUT DX,AX to 72H is a byte cycle at 72 (the board drives D0-D7 only, so the ACRTC takes
+# FFnn) and a byte cycle at 73, which the board does not decode. So on this CPU a working
+# driver needs host_bus = "8" (a machine.toml overlay) and byte I/O at 72, high byte first.
+# io_decode = "8" (SW1-7 off): A0-A7 only. interrupt = "none" (SW1-8 off).
+[[board]]
+type      = "cadzilla"
+id        = "cad0"
+port      = 70
+mode      = "1024x768"
+host_bus  = "16"
+io_decode = "8"
+draw_rate = "full"
+interrupt = "none"
+
+# THE HOST BRIDGE at B0, for R.CMD, W.CMD and HDIR.CMD (on A: and F:). hostdir "" = the folder
+# pascal100 started in; a session sets it with SET hb0 HOSTDIR=<dir>.
+[[board]]
+type    = "hostbridge"
+id      = "hb0"
+port    = B0
+hostdir = ""
+
+# 1 MB of RAM at 00000-FFFFF. ext = true: the board decodes A16-A23, as the 8088 needs.
+[[board]]
+type           = "memory"
+id             = "mem0"
+ext            = true
+fill           = "zero"
+honors_phantom = "read"
+
+  [[board.region]]
+  type = "ram"
+  at   = 000000
+  size = "1M"

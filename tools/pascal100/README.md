@@ -21,8 +21,9 @@ of two build hosts:
   8-16 on the cdos86 build machine (below).
 
 Either way the `.CMD` is byte-identical, and it runs on every run machine:
-cadzilla86 (an 8086) or cadzilla286 (an 80286), which share their disks, and
-cadzilla286cd (cadzilla286's boards under Concurrent DOS 8-16, with that disk as B:).
+cadzilla86 (an 8086) or cadzilla286 (an 80286), which share their disks,
+cadzilla286cd (cadzilla286's boards under Concurrent DOS 8-16, with that disk as B:),
+and cadzilla88 (an 8088 under CP/M 8-16, with that disk as G:).
 
 ## Layout
 
@@ -38,6 +39,9 @@ tools/pascal100/
                              boards (Disk 1 and Interfacer 4 interrupts jumpered)
     cadzilla286cd-real.toml  delta: 8 MHz wall-clock 80286, cad0 draw_rate = "real"
     CDOS1FD.DSK              its A:: Concurrent DOS on an 8" floppy for the Disk 1
+    cadzilla88.toml          the fourth run machine: CP/M 8-16 1.1PD on a CPU 8085/88 (8088,
+                             8-bit bus), Q540 on a Disk 3; its two disks are pascal100's
+    cadzilla88-real.toml     delta: 6 MHz 8085 + 8 MHz 8088, wall-clock, cad0 draw_rate = "real"
     CPM86SYS.DSK             A: CompuPro CP/M-86 1.1 + ASM86, GENCMD, DDT86, PIP, ED,
                              SUBMIT, R/W/HDIR.CMD
     EMPTY.DSK                B: blank (all E5), copied as SCRATCH.DSK
@@ -46,7 +50,7 @@ tools/pascal100/
   scripts/
     sync_pristine.sh         pristine -> a work/ dir: every run machine (+ the project's
                              machine.toml) and one set of disks;
-                             --cdos adds the build machine
+                             --cdos adds the build machine; --88 cadzilla88's disks
     merge_machine.py         merges a project's machine.toml into a run machine (one file)
     p100session.py           headless driver: smoke, exec (--machine), build (on cpmsession.py)
     check_dsk86.py           directory sanity check of the 8" images
@@ -59,9 +63,10 @@ tools/pascal100/
 
 ## The machines
 
-Three run machines. Every work/ has all three. cadzilla86 and cadzilla286 run CompuPro
-CP/M-86 1.1 on the same disks; cadzilla286cd runs Concurrent DOS 8-16 4.1 on cadzilla286's
-boards, with their system disk as its B:.
+Four run machines. Every work/ has all four machine files. cadzilla86 and cadzilla286 run
+CompuPro CP/M-86 1.1 on the same disks; cadzilla286cd runs Concurrent DOS 8-16 4.1 on
+cadzilla286's boards, with their system disk as its B:; cadzilla88 runs CP/M 8-16 on an 8088,
+with that disk as its G: (its own two disks come with `sync_pristine.sh --88`).
 
 ### cadzilla86 (the default)
 
@@ -192,6 +197,57 @@ is 26×128, tracks 1-76 are 8×1024, with 2K blocks and 128 directory entries. T
 are raw sector images with no checksums, and cpmtools/libdsk can't read them.
 `check_dsk86.py` checks the directory.
 
+### cadzilla88
+
+The 8-bit-bus case. pascal100's `examples/cpm8-16` machine (CompuPro CP/M 8-16 1.1PD from a
+Quantum Q540 on a Disk 3) with cadzilla86's `cad0`. The 8088 never asserts sXTRQ*, so the
+board never answers SIXTN*: a word `OUT DX,AX` to 72H is two byte cycles, 72H then 73H.
+
+| Board | id | Where | What |
+|---|---|---|---|
+| CompuPro CPU 8085/88 | `cpu` | FD | the 8085 starts; the boot hands the bus to the 8088. Flat out |
+| Interfacer 1 | `if1` | 00-01 | console (channel A, `rs232_inputs = "open"`) |
+| Disk 1 | `fd0` | C0 | **routine 4**; `drive0` = F: `CPM816FD.DSK`, `drive1` = G: the work/'s `CPM86SYS.DSK` |
+| Disk 3 | `hd0` | 90 | `drive0` = A:-E: `CPM816HD.DSK`, the Q540 |
+| System Support 1 | `ss1` | 50-5F | clock |
+| CADzilla | `cad0` | 70-77 | as cadzilla86: `host_bus = "16"`, `io_decode = "8"`, `mode = "1024x768"` |
+| host bridge | `hb0` | B0 | `R`, `W`, `HDIR` (on A: and F:) |
+| memory | `mem0` | | 1 MB RAM |
+
+- **The disks.** `CPM816FD.DSK` (the boot floppy, 1.2 MB) and `CPM816HD.DSK` (the Q540,
+  37 MB) are not tracked. `sync_pristine.sh --88 <work>` copies them from pascal100's
+  `examples/cpm8-16` (`cpm816pd-boot.dsk`, `q540.dsk`; set `$CPM816_DIR` to point
+  elsewhere). With `--machine-only --88` each is copied only when missing or older than
+  pascal100's. `p100session.py` refuses cadzilla88 without them.
+- **A build runs from G:, as it is.** CP/M 8-16's BIOS reads the work/'s CP/M-86 disk in the
+  second floppy drive with no help: `DIR G:` lists it and `G:HELLO86` runs. It writes it too
+  (`PIP G:ZZ.TMP=A:READ.ME`, then CP/M-86 1.1 on cadzilla86 reads and erases the file), and
+  `check_dsk86.py` still passes. So no `R` is needed: the `.CMD` a build puts on
+  `CPM86SYS.DSK` is already on G:. A: and B: are the hard disk (B:-E: empty).
+- **Boot:** `CONFIG LOAD <work>/cadzilla88.toml` (its `startup` sets PC 0000 for the 8085),
+  then `run {until: "A>", timeout_ms: 30000}` (no `from`; well under a second). The prompt is `A>`.
+- **Close** as cadzilla86: an idle `run`, then `UNMOUNT fd0:drive0`, `fd0:drive1` **and
+  `hd0:drive0`**.
+- **Headless:** `p100session.py smoke|exec <work> --machine cadzilla88` (`Cpu88Session`).
+  Smoke also lists G:.
+- **host_bus.** The base is cadzilla86's `"16"`, which an 8088 can't drive: the byte at 72H
+  reaches the chip as the word FF*nn*, and the byte at 73H isn't decoded. A driver that
+  works on this CPU needs a `host_bus = "8"` overlay and byte I/O at 72H, high byte first.
+  cz86gfx 1.8 and later pick byte I/O by themselves (`CZBUS`), and with `"16"` print
+  `CZMBUS` and exit. To try 8 over MCP: `CONFIG LOAD`, `SET cad0 host_bus=8`,
+  `reset {kind: "bus"}`, then boot. A SET alone waits for the ACRTC's next reset.
+
+**Checked** (2026-12-09, `software/x86/hello86/work`): smoke passes (8 s); `exec G:HELLO86`
+prints `ACRTC status: 23H`; `cadzilla88-real.toml` boots and runs it. A word OUT, in DDT86:
+
+```
+MOV DX,72 / MOV AX,1234 / OUT DX,AX         -> bus_trace:
+iowrite 0072 data 34  xtrq false  responder cad0
+iowrite 0073 data 12  xtrq false  responder (none)
+```
+
+and the ACRTC status became A3H (CER): with `host_bus = "16"` it took FF34H as a command.
+
 ## One-time setup
 
 The binary is `~/Projects/Open_Source/pascal100/build/pascal100`. Scripts find
@@ -229,6 +285,8 @@ The second form keeps the disks and refreshes only the machine files.
 | `cadzilla286cd.toml`, `cadzilla286cd-real.toml` | the same two for cadzilla286cd |
 | `CPM86SYS.DSK`, `SCRATCH.DSK` | the A: and B: disks (`CPM86SYS.DSK` is cadzilla286cd's B:) |
 | `CDOS1FD.DSK` | cadzilla286cd's A:, the Concurrent DOS floppy; `--machine-only` copies it when missing or older than pristine's |
+| `cadzilla88.toml`, `cadzilla88-real.toml` | the same two for cadzilla88 |
+| `CPM816FD.DSK`, `CPM816HD.DSK` | cadzilla88's boot floppy (F:) and Q540 (A:-E:), from pascal100; only with `--88` |
 
 **The merge.** pascal100 refuses a board id used twice in one file, so the
 overlay can't be appended to the machine as altairsim's is.
@@ -445,6 +503,7 @@ tools/pascal100/scripts/p100session.py smoke <work-dir>
 tools/pascal100/scripts/p100session.py exec <work-dir> "DIR" "STAT B:" [--hostdir DIR]
 tools/pascal100/scripts/p100session.py smoke|exec ... --machine cadzilla286
 tools/pascal100/scripts/p100session.py smoke|exec ... --machine cadzilla286cd   # "B:<NAME>" runs a build
+tools/pascal100/scripts/p100session.py smoke|exec ... --machine cadzilla88      # "G:<NAME>" runs a build
 tools/pascal100/scripts/p100session.py build software/x86/<name> [--host dos|cdos] [--name N]
 ```
 

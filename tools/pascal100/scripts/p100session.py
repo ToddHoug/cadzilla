@@ -14,7 +14,10 @@ smoke and exec, default cadzilla86): cadzilla86 (CPU 86/87, Interfacer 1
 console) and cadzilla286 (CPU 286, Disk 1 routine 3, Interfacer 4 console,
 io_decode 16), which both mount CPM86SYS.DSK and SCRATCH.DSK; and cadzilla286cd,
 Concurrent DOS 8-16 4.1 on cadzilla286's boards, from CDOS1FD.DSK (A:) with
-CPM86SYS.DSK as B: (prompt 0A>, never idle; run a build as B:<NAME>).
+CPM86SYS.DSK as B: (prompt 0A>, never idle; run a build as B:<NAME>); and
+cadzilla88, CP/M 8-16 1.1PD on a CPU 8085/88 (the 8088's 8-bit bus: a word OUT
+is two byte cycles), A:-E: the Q540 (CPM816HD.DSK), F: its boot floppy, G: the
+work/'s CPM86SYS.DSK (run a build as G:<NAME>; sync_pristine.sh --88 first).
 
 Commands:
   smoke <work-dir>            boot, DIR A: and B:, R a host file onto B:, W it
@@ -87,6 +90,7 @@ class P100Session(Session):
     PROMPT = "A>"
     BOOT = 0xFFFF0
     DRIVES = ("fd0:drive0", "fd0:drive1")
+    SMOKE_EXTRA = ()                              # more commands smoke types after DIR B:
     find_binary = staticmethod(find_pascal100)
 
 
@@ -165,9 +169,22 @@ class Cpu286CdSession(CdosSession):
         return out
 
 
+class Cpu88Session(P100Session):
+    """One pascal100 --mcp child process on a cadzilla88 machine: CompuPro CP/M 8-16 1.1PD on a
+    CPU 8085/88, console channel A of the Interfacer 1. The 8085 starts at 0000 and the Disk 1
+    boot ROM (routine 4) answers it; the boot sector's IN FD hands the bus to the 8088, which
+    loads CPM.SYS from the floppy. A:-E: are the Q540 on the Disk 3 (hd0), F: the boot floppy,
+    G: the work/'s CPM86SYS.DSK. The BIOS polls, so CP/M-86's idle close works."""
+
+    NAME = "pascal100 (cadzilla88)"
+    BOOT = 0x0000                                 # the 8085's reset address
+    DRIVES = ("fd0:drive0", "fd0:drive1", "hd0:drive0")
+    SMOKE_EXTRA = ("DIR G:",)                     # the work/'s CP/M-86 disk
+
+
 # The run machines: <name>.toml in a work/ -> the session that drives it.
 RUN_MACHINES = {"cadzilla86": P100Session, "cadzilla286": Cpu286Session,
-                "cadzilla286cd": Cpu286CdSession}
+                "cadzilla286cd": Cpu286CdSession, "cadzilla88": Cpu88Session}
 
 
 class WorkSession:
@@ -181,6 +198,11 @@ class WorkSession:
         if not (self.work / f"{machine}.toml").is_file():
             raise SetupError(f"no {self.work / (machine + '.toml')} -- run "
                              "tools/pascal100/scripts/sync_pristine.sh on it first")
+        if machine == "cadzilla88":
+            missing = [d for d in ("CPM816FD.DSK", "CPM816HD.DSK") if not (self.work / d).is_file()]
+            if missing:
+                raise SetupError(f"no {', '.join(missing)} in {self.work} -- run "
+                                 "tools/pascal100/scripts/sync_pristine.sh --machine-only --88 on it")
         if "pristine" in self.work.parts:
             raise SetupError("refusing to touch pristine/")
         self.log, self.verbose = log, verbose
@@ -435,6 +457,8 @@ def smoke(work, verbose, machine="cadzilla86"):
         with WorkSession(work, log, verbose, machine) as s:
             s.cmd("DIR A:")
             out = s.cmd("DIR B:")
+            for c in s.SMOKE_EXTRA:
+                s.cmd(c)
             s.hostdir(tmp)
             s.cmd("R SMOKE.BIN B:SMOKE.BIN")
             out = s.cmd("DIR B:")
