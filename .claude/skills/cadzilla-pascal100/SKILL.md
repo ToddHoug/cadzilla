@@ -107,7 +107,13 @@ board_get {id: "cad0"}
 - **Check the drawing** with `board_get cad0`:
   - `wiring` should say `ok` (8 bpp, GAI +8). Anything else names the wrong
     register.
-  - `picture` should be full size `at (0,0)` for the `mode`.
+  - `picture` gives the programmed size and position in the monitor's frame.
+    pascal100 places it the way the HD63484 manual says (HDW+1 fetches,
+    starting at HDS+1). The library tables are tuned to the real chip instead,
+    which fetches one word more (HDW = words-2, from scope measurements on
+    board B). So pascal100 reports them one 16-pixel word narrower and 16
+    pixels to the left: at 1024x768, `1008x768 at (-16,0)` is correct. A
+    different size or position means a timing table changed.
   - `video` should be on.
   - `status` is the ACRTC SR, and CER must be clear.
   - `snapshot` saves the cad0 frame and overlay too, as altairsim's does
