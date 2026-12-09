@@ -110,8 +110,12 @@ board_get {id: "cad0"}
   - `picture` should be full size `at (0,0)` for the `mode`.
   - `video` should be on.
   - `status` is the ACRTC SR, and CER must be clear.
-  - `snapshot` saves machine state only, not the frame, so there is no
-    framebuffer decode here as there is on altairsim.
+  - `snapshot` saves the cad0 frame and overlay too, as altairsim's does
+    (snapshot format 6). The cad0 block is 2360563 bytes, with the frame at
+    0x1A3: 8 bpp, row 0 at the top. To prove two runs drew the same (word
+    against byte host-bus I/O, say), diff the cad0 blocks of two snapshots.
+    Only about 18 register and host-interface bytes outside the frame and
+    overlay should differ.
 - **16-bit I/O.** With `host_bus = "16"` (the pristine default), write the
   ACRTC address at 70 with a byte `OUT`. Use word `OUT DX,AX` / `IN AX,DX` with
   `DX = 72H` for register and FIFO data. A byte OUT to 72 puts `FF` in the high

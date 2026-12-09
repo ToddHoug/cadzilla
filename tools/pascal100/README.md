@@ -566,4 +566,4 @@ it.
 | disk check | `check_dsk.py` (88-DCDD checksums) | `check_dsk86.py` (directory) |
 | CPU id | `cpu0` | `cpu` |
 | addresses | `who.addr` 0-FFFF, 8-bit ports | 0-FFFFFF; 16-bit ports; `disasm` takes `segment` |
-| display | `snapshot` holds the frame | `snapshot` is machine state only: check `board_get cad0` |
+| display | `snapshot` holds the frame | `snapshot` holds it too (same cad0 block: 2360563 bytes, frame at 0x1A3); `board_get cad0` for a quick check |
