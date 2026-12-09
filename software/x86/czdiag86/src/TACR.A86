@@ -18,6 +18,7 @@
         EXTRN   ABORT:NEAR,CLS:NEAR,CRLF:NEAR,DRAIN:NEAR,GETW:NEAR,LDDPAR:NEAR,LDMODE:NEAR,MDWORD:NEAR,PDEC:NEAR,PHEX2:NEAR,PHEX4:NEAR,PINFO:NEAR,PMSG:NEAR,PSTR:NEAR,PUTW:NEAR,RPR:NEAR,RREG:NEAR,TBEGB:NEAR,TBEGIN:NEAR,TEND:NEAR,TMISM:NEAR,TMSG:NEAR,TSTAT:NEAR,WAITB:NEAR,WCED:NEAR,WCEDS:NEAR,WPR:NEAR,WREG:NEAR,WRTAB:NEAR
         DSEG
         EXTRN   CCRSH:BYTE
+        EXTRN   HBUS:BYTE
         EXTRN   LSR:BYTE
         EXTRN   MODELD:BYTE
         EXTRN   RPOST:BYTE
@@ -261,13 +262,17 @@ UNIQV:
         RET
 ;
 ; TAUTO -- AR steps by itself through r80-rFF, on writes and reads,
-; and stays put below r80
+; and stays put below r80. It steps by 2 a word on the 16-bit bus, and
+; by 1 a byte on the 8-bit bus (TAUTOB, the 8080 czdiag's test).
 ;
 TAUTO:  MOV     DX,OFFSET NAUTO
         CALL    TBEGIN
         MOV     AL,2
         MOV     BYTE PTR TATW,AL
-        MOV     AL,82H          ;two words from r82, one AR write
+        CMP     BYTE PTR HBUS,1
+        JNE     TAUTOW
+        JMP     TAUTOB
+TAUTOW: MOV     AL,82H          ;two words from r82, one AR write
         OUT     ACRSR,AL
         MOV     DX,ACRDAT
         MOV     AX,1234H
@@ -320,6 +325,73 @@ TAUTO:  MOV     DX,OFFSET NAUTO
         OUT     DX,AX
         MOV     AX,0022H
         OUT     DX,AX
+        XOR     AL,AL
+        OUT     ACRSR,AL
+        MOV     BX,0022H
+        MOV     WORD PTR TEXP,BX
+        CALL    RREG
+        CALL    CHKREG
+        JMP     TEND
+;
+; TAUTOB -- TAUTO on the 8-bit bus: AR steps by 1, a byte at a time
+;
+TAUTOB: MOV     AL,82H          ;four bytes from r82, one AR write
+        OUT     ACRSR,AL
+        MOV     AL,12H
+        OUT     ACRDAT,AL
+        MOV     AL,34H
+        OUT     ACRDAT,AL
+        MOV     AL,56H
+        OUT     ACRDAT,AL
+        MOV     AL,78H
+        OUT     ACRDAT,AL
+        MOV     CH,82H
+        MOV     BX,1234H
+        MOV     WORD PTR TEXP,BX
+        CALL    RREG
+        CALL    CHKREG
+        MOV     CH,84H
+        MOV     BX,5678H
+        MOV     WORD PTR TEXP,BX
+        CALL    RREG
+        CALL    CHKREG
+        MOV     CH,88H          ;and four read back from r88 the same way
+        MOV     BX,9ABCH
+        CALL    WREG
+        MOV     CH,8AH
+        MOV     BX,0DEF0H
+        CALL    WREG
+        MOV     AL,88H
+        OUT     ACRSR,AL
+        IN      AL,ACRDAT
+        MOV     BH,AL
+        IN      AL,ACRDAT
+        MOV     BL,AL
+        MOV     CH,88H
+        PUSH    BX
+        MOV     BX,9ABCH
+        MOV     WORD PTR TEXP,BX
+        POP     BX
+        CALL    CHKREG
+        IN      AL,ACRDAT
+        MOV     BH,AL
+        IN      AL,ACRDAT
+        MOV     BL,AL
+        MOV     CH,8AH
+        PUSH    BX
+        MOV     BX,0DEF0H
+        MOV     WORD PTR TEXP,BX
+        POP     BX
+        CALL    CHKREG
+        MOV     CH,RDCR         ;r07 twice: no step below r80, so r07 gets both
+        MOV     BX,0000H
+        CALL    WREG
+        MOV     AL,RDCR+1
+        OUT     ACRSR,AL
+        MOV     AL,11H
+        OUT     ACRDAT,AL
+        MOV     AL,22H
+        OUT     ACRDAT,AL
         XOR     AL,AL
         OUT     ACRSR,AL
         MOV     BX,0022H

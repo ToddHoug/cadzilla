@@ -1,8 +1,17 @@
 ; SPDX-License-Identifier: GPL-3.0-or-later
 ; Copyright (C) 2026 Todd Houg
 ;
-; HW.A86 -- czdiag86: ACRTC and MODE register access (the 16-bit bus, word
-; transfers), every wait timed out
+; HW.A86 -- czdiag86: ACRTC and MODE register access, every wait timed out
+;
+; The ACRTC's host bus is SW1-6: 8-bit MPU mode (On) or 16-bit (Off).
+; HBPROB finds which at start, into HBUS, and every access here follows
+; it: word OUT DX,AX / IN AX,DX in 16-bit mode, and in 8-bit mode the
+; 8080 czdiag's byte protocol (a register is AR = reg, its high byte;
+; AR = reg + 1, its low byte; FIFO data high byte then low, all at
+; Base+2). The board answers SIXTN* at Base+2 whatever SW1-6 says, so
+; a word access in 8-bit mode passes only its even (low) byte, and an
+; 8088, or a CPU board that can't make 16-bit I/O cycles, can't work
+; the 16-bit mode at all.
 ;
 ; Unlike czgfx's loops, no wait here can hang on a dead chip: each one
 ; gives up after a while, sets TOFLG (the test then reports a timeout,
@@ -18,10 +27,78 @@
 ; AR is left at r00 (the FIFOs) by everything here.
 ;
         INCLUDE CZDIAG.INC
-        PUBLIC  ABORT,CCRSH,DRAIN,GETB,GETW,LSR,MODESH,PUTW,RPR,RREG,SETMODE,SETRWP,TOFLG,TOSR,WAITB,WCED,WCEDS,WPR,WREG,WRTAB
+        PUBLIC  ABORT,CCRSH,DRAIN,GETB,GETW,HBPROB,HBUS,LSR,MODESH,PUTW,RPR,RREG,SETMODE,SETRWP,TOFLG,TOSR,WAITB,WCED,WCEDS,WPR,WREG,WRTAB
         DSEG
         CSEG
 ;
+;
+; HBPROB -- find the ACRTC's host bus mode: HBUS = 2 if a word written
+; to r82 with OUT DX,AX reads back with IN AX,DX (16-bit), else 1 if
+; bytes written to r82 and r83 read back (8-bit), else 0: SW1-6 is at
+; 16-bit with a CPU or CPU board that makes no 16-bit I/O cycles (an
+; 8088, or no sXTRQ*), or no board. Each pattern and its complement.
+; r82-r83 is left changed. Preserves BX, CX, DX.
+;
+HBPROB: PUSH    BX
+        PUSH    DX
+        MOV     BX,1234H        ;a word, both ways round
+        CALL    HBWT
+        JNE     HBP8
+        MOV     BX,0EDCBH
+        CALL    HBWT
+        JNE     HBP8
+        MOV     AL,2
+        JMP     HBPX
+HBP8:   MOV     BX,0A55AH       ;bytes
+        CALL    HBBT
+        JNE     HBPN
+        MOV     BX,05AA5H
+        CALL    HBBT
+        JNE     HBPN
+        MOV     AL,1
+        JMP     HBPX
+HBPN:   XOR     AL,AL
+HBPX:   MOV     BYTE PTR HBUS,AL
+        XOR     AL,AL
+        OUT     ACRSR,AL
+        POP     DX
+        POP     BX
+        RET
+;
+; HBWT -- r82 = BX as one word (AR set again for the read: a word
+; access steps it by 2 in 16-bit mode); ZF if it reads back
+;
+HBWT:   MOV     AL,82H
+        OUT     ACRSR,AL
+        MOV     DX,ACRDAT
+        MOV     AX,BX
+        OUT     DX,AX
+        MOV     AL,82H
+        OUT     ACRSR,AL
+        IN      AX,DX
+        CMP     AX,BX
+        RET
+;
+; HBBT -- r82 = BH and r83 = BL as bytes, AR set for each; ZF if both
+; read back
+;
+HBBT:   MOV     AL,82H
+        OUT     ACRSR,AL
+        MOV     AL,BH
+        OUT     ACRDAT,AL
+        MOV     AL,83H
+        OUT     ACRSR,AL
+        MOV     AL,BL
+        OUT     ACRDAT,AL
+        MOV     AL,82H
+        OUT     ACRSR,AL
+        IN      AL,ACRDAT
+        MOV     AH,AL
+        MOV     AL,83H
+        OUT     ACRSR,AL
+        IN      AL,ACRDAT
+        CMP     AX,BX
+        RET
 ;
 ; WREG -- write HL to the control register at B (even): high byte to
 ; B, low byte to B+1. AR is set for both, so r00-r7F (no auto-
@@ -30,28 +107,48 @@
 WREG:   PUSH    DX
         PUSH    AX
         MOV     AL,CH
-        OUT     ACRSR,AL        ;AR = the register: even, and the 16-bit
-        MOV     AX,BX           ;bus takes the whole word in one cycle
+        OUT     ACRSR,AL        ;AR = the register (even)
+        CMP     BYTE PTR HBUS,1
+        JE      WREGB
+        MOV     AX,BX           ;16-bit: the whole word in one cycle
         MOV     DX,ACRDAT
         OUT     DX,AX
-        XOR     AL,AL
+WREGX:  XOR     AL,AL
         OUT     ACRSR,AL
         POP     AX
         POP     DX
         RET
+WREGB:  MOV     AL,BH           ;8-bit: the high byte at B,
+        OUT     ACRDAT,AL
+        MOV     AL,CH
+        INC     AL
+        OUT     ACRSR,AL
+        MOV     AL,BL           ;the low byte at B+1
+        OUT     ACRDAT,AL
+        JMP     WREGX
 ;
 ; RREG -- HL = the control register at B (even). Preserves BC, DE.
 ;
 RREG:   PUSH    DX
         MOV     AL,CH
         OUT     ACRSR,AL
+        CMP     BYTE PTR HBUS,1
+        JE      RREGB
         MOV     DX,ACRDAT
         IN      AX,DX
         MOV     BX,AX
-        XOR     AL,AL
+RREGX:  XOR     AL,AL
         OUT     ACRSR,AL
         POP     DX
         RET
+RREGB:  IN      AL,ACRDAT       ;8-bit: the high byte at B,
+        MOV     BH,AL
+        MOV     AL,CH
+        INC     AL
+        OUT     ACRSR,AL
+        IN      AL,ACRDAT       ;the low byte at B+1
+        MOV     BL,AL
+        JMP     RREGX
 ;
 ; WRTAB -- write the control register table at HL: DB register / DW
 ; value entries, 0FFH ends it. Returns HL past it. Preserves BC, DE.
@@ -162,10 +259,12 @@ PUTW:   PUSH    AX
         IN      AL,DX           ;room now? (the quick way, for bulk data)
         TEST    AL,SRWFR
         JZ      PUTWS
-PUTWO:  MOV     AX,BX
+PUTWO:  CMP     BYTE PTR HBUS,1
+        JE      PUTWB
+        MOV     AX,BX
         MOV     DX,ACRDAT
         OUT     DX,AX           ;one word, high byte in AH
-        POP     DX
+PUTWX:  POP     DX
         POP     AX
         CLC
         RET
@@ -178,20 +277,54 @@ PUTWS:  PUSH    CX
         POP     DX
         POP     AX
         RET             ;(CY: the word is dropped)
+PUTWB:  MOV     AL,BH           ;8-bit: high byte, then low
+        OUT     ACRDAT,AL
+        MOV     AL,BL
+        OUT     ACRDAT,AL
+        JMP     PUTWX
 ;
-; GETB -- A = the low byte of the next word of the read FIFO; GETW --
-; HL = the next word (one word IN, high byte in AH). The read FIFO holds
-; words on the 16-bit bus, so there is no byte read: GETB drops the high
-; byte. RFR means at least a whole word is there (manual 5.3), so it is
-; polled once per word. CY on a timeout (A = 0FFH, HL = 0FFFFH).
+; GETB -- A = the next byte of the read FIFO; GETW -- HL = the next
+; word, high byte first. 16-bit: one word IN (high byte in AH), RFR
+; polled once per word (it means at least a whole word is there,
+; manual 5.3), and as the FIFO holds words there is no byte read: GETB
+; drops the high byte. 8-bit: GETB reads one byte, RFR polled first,
+; and GETW is two GETBs. CY on a timeout (A = 0FFH, HL = 0FFFFH).
 ; Preserves BC, DE.
 ;
-GETB:   PUSH    BX
+GETB:   CMP     BYTE PTR HBUS,1
+        JE      GETBB
+        PUSH    BX
         CALL    GETW
         MOV     AL,BL
         POP     BX
         RET
-GETW:   PUSH    DX
+GETBB:  IN      AL,ACRSR
+        TEST    AL,SRRFR
+        JNZ     GETBO
+        PUSH    CX
+        MOV     CH,SRRFR
+        MOV     CL,1
+        CALL    WAITB
+        POP     CX
+        JC      GETBT
+GETBO:  IN      AL,ACRDAT
+        CLC
+        RET
+GETBT:  MOV     AL,0FFH
+        STC
+        RET
+GETW:   CMP     BYTE PTR HBUS,1
+        JNE     GETWW
+        CALL    GETB            ;8-bit: high byte,
+        MOV     BH,AL
+        JC      GETWBT
+        CALL    GETB            ;then low
+        MOV     BL,AL
+        JC      GETWBT
+        RET
+GETWBT: MOV     BX,0FFFFH       ;(CY)
+        RET
+GETWW:  PUSH    DX
         MOV     DX,ACRSR
         IN      AL,DX
         TEST    AL,SRRFR
@@ -234,7 +367,8 @@ ABORT:
         POP     CX
         RET
 ;
-; DRAIN -- read and drop what is in the read FIFO (at most 64 bytes)
+; DRAIN -- read and drop what is in the read FIFO (at most 64 words,
+; or 64 bytes in 8-bit mode)
 ;
 DRAIN:  PUSH    CX
         PUSH    DX
@@ -244,7 +378,12 @@ DRAINL: MOV     DX,ACRSR
         TEST    AL,SRRFR
         JZ      DRAINX
         MOV     DX,ACRDAT
+        CMP     BYTE PTR HBUS,1
+        JE      DRAINB
         IN      AX,DX
+        LOOP    DRAINL
+        JMP     DRAINX
+DRAINB: IN      AL,DX
         LOOP    DRAINL
 DRAINX: POP     DX
         POP     CX
@@ -321,5 +460,6 @@ CCRSH   DB      03H  ;CCR's high byte less ABT: GBM
 TOFLG   DB      0  ;a wait timed out
 TOSR    DB      0  ;the SR when it did
 LSR     DB      0  ;the last SR a wait read
+HBUS    DB      2  ;the host bus (HBPROB): 1 8-bit, 2 16-bit, 0 neither
 
         END

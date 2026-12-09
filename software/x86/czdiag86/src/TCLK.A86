@@ -23,6 +23,7 @@
         EXTRN   ABORT:NEAR,CRLF:NEAR,DIV32:NEAR,ENSURE:NEAR,LDOP:NEAR,MDWORD:NEAR,MUL16:NEAR,PDEC:NEAR,PDEC32:NEAR,PFIX3:NEAR,PHEX4:NEAR,PINFO:NEAR,PMSG:NEAR,PSTR:NEAR,PUTW:NEAR,SET32:NEAR,SETRWP:NEAR,TBEGIN:NEAR,TEND:NEAR,TMSG:NEAR,TSTAT:NEAR,WCEDS:NEAR,WREG:NEAR
         DSEG
         EXTRN   ACC32:BYTE
+        EXTRN   HBUS:BYTE
         EXTRN   LSR:BYTE
         EXTRN   OP32:BYTE
         EXTRN   TERRN:BYTE
@@ -40,6 +41,9 @@ NSAMP   EQU     512  ;RCR reads in the first test
 ;
 CYC86   EQU     41+PAD*18+24    ;8086: FRLOOP's clocks, with 24 for the
                                 ;ACRTC's two accesses (RDY waits)
+CYC86B  EQU     51+PAD*18+36    ;8086, 8-bit bus: FRLPB's, 10 more clocks
+                                ;(IN AL,DX + MOV AH,AL) and a third
+                                ;ACRTC access, 12 more for its RDY waits
 ;
 ; CPUID -- CPUTYP = 0 for an 8086/8088, 1 for an 80186 or later.
 ; SP is pushed after it is decremented on an 8086/8088, and before on an
@@ -246,6 +250,8 @@ RCRRD:  PUSH    DX
         MOV     AL,RRCR
         OUT     ACRSR,AL
         MOV     DX,ACRDAT
+        CMP     BYTE PTR HBUS,1
+        JE      RCRRB
         IN      AX,DX           ;the whole word at once (16-bit bus)
         MOV     BX,AX
         MOV     AL,RRCR
@@ -261,6 +267,21 @@ RCRRD:  PUSH    DX
         STC
         RET
 RCRRX:  CLC
+        RET
+RCRRB:  IN      AL,DX           ;8-bit: high (AR steps on to r81)
+        MOV     BH,AL
+        IN      AL,DX           ;low
+        MOV     BL,AL
+        MOV     AL,RRCR
+        OUT     ACRSR,AL
+        IN      AL,DX           ;high again
+        MOV     AH,AL
+        XOR     AL,AL
+        OUT     ACRSR,AL
+        POP     DX
+        CMP     AH,BH           ;the high bytes agree? (NC if so)
+        JE      RCRRX
+        STC
         RET
 ;
 ; ---- time NFR frames by RCR's wrap ----
@@ -285,6 +306,9 @@ TFRST:  CALL    RCRRD           ;a good first value
         MOV     SI,BX           ;SI = the last RCR
         MOV     CX,1            ;CX = passes (0 again: a timeout)
         MOV     DX,ACRDAT
+        CMP     BYTE PTR HBUS,1
+        JNE     FRLOOP
+        JMP     FRLPB
 ;
 ; The loop. Its cycles per pass are CYC86, the same every pass that
 ; doesn't see a wrap.
@@ -303,9 +327,10 @@ FRDLY:  DEC     BP              ;2      PAD times
         JAE     FRLOOP          ;16
 ;
 ; RCR went down: a wrap, if it fell by more than VC/2 to below VC/4,
-; else a misread (then the last value is kept)
+; else a misread (then the last value is kept). FRLPB's wraps come here
+; too.
 ;
-        MOV     AX,BX
+FRWRAP: MOV     AX,BX
         SUB     AX,SI           ;AX = the drop
         CMP     AX,WORD PTR VCH ;CY: the drop < VC/2
         JB      FRMISS
@@ -319,17 +344,38 @@ FRDLY:  DEC     BP              ;2      PAD times
         CMP     AL,1
         JNE     FRW2
         MOV     CX,1            ;the first: start counting
-        JMP     FRLOOP
+        JMP     FRNEXT
 FRW2:   MOV     BL,AL           ;the next ones: note the count at
         XOR     BH,BH           ;FRT + 2 * (FRCNT - 2)
         SHL     BX,1
         MOV     WORD PTR FRT-4[BX],CX
         CMP     AL,NFR+1
         JE      FRDONJ
-        JMP     FRLOOP
+        JMP     FRNEXT
 FRDONJ: JMP     FRDONE
 FRMISS: XCHG    BX,SI           ;SI = the last value again
+FRNEXT: CMP     BYTE PTR HBUS,1 ;(back to this bus's loop)
+        JE      FRLPB
         JMP     FRLOOP
+;
+; The 8-bit bus's loop, FRLOOP with RCR read a byte at a time. Its
+; cycles per pass are CYC86B.
+;
+FRLPB:  MOV     AL,RRCR         ;4
+        OUT     ACRSR,AL        ;10
+        IN      AL,DX           ;8      high (AR steps on to r81)
+        MOV     AH,AL           ;2
+        IN      AL,DX           ;8      low
+        MOV     BX,AX           ;2
+        INC     CX              ;2
+        JE      FRTO            ;4      (not taken)
+        MOV     BP,PAD          ;4
+FRDLYB: DEC     BP              ;2      PAD times
+        JNE     FRDLYB          ;16     (the last: 4)
+        CMP     BX,SI           ;3
+        XCHG    BX,SI           ;4      SI = this RCR, BX = the last
+        JAE     FRLPB           ;16
+        JMP     FRWRAP
 ;
 FRTO:
         XOR     AL,AL  ;(AR stepped on to r82)
@@ -405,6 +451,9 @@ ZZ0227:
         MOV     BX,OFFSET ACC32
         CALL    SET32
         MOV     DX,CYC86        ;x cycles per pass = CPU cycles
+        CMP     BYTE PTR HBUS,1
+        JNE     FRCY
+        MOV     DX,CYC86B       ;(the 8-bit bus's loop)
 FRCY:
         CALL    MUL16
         MOV     BX,OFFSET OP32  ;the divisor

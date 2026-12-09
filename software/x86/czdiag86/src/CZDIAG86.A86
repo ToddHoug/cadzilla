@@ -27,17 +27,19 @@
 ;
 ; Each check prints one PASS or FAIL line; the run ends with a totals
 ; line. Built by the x86 toolchain (RASM86 + LINK86, CZDIAG86.SUB) from
-; these modules; the port of z88dk/czdiag, 16-bit bus. Standalone: it
+; these modules; the port of z88dk/czdiag, either ACRTC host bus (SW1-6:
+; 8-bit byte I/O or 16-bit word I/O, found at start). Standalone: it
 ; links no graphics library (cz86gfx, czgfx, cz88gfx), so a library bug
 ; can't hide a hardware fault, or invent one.
 ;
 ;
         INCLUDE CZDIAG.INC
-        EXTRN   ABORT:NEAR,ACRGO:NEAR,CLS:NEAR,CPUID:NEAR,CRLF:NEAR,ENSURE:NEAR,GETKEY:NEAR,GETLN:NEAR,GETW:NEAR,LDMODE:NEAR,MDWORD:NEAR,PARHEX:NEAR,PARKHZ:NEAR,PCHR:NEAR,PCPU:NEAR,PDEC:NEAR,PHEX2:NEAR,PHEX4:NEAR,PINFO:NEAR,PKHZ:NEAR,PMSG:NEAR,PSPC:NEAR,PSTR:NEAR,PUTW:NEAR,RREG:NEAR,SACR:NEAR,SCLK:NEAR,SDAC:NEAR,SENDW:NEAR,SETMODE:NEAR,SFIFO:NEAR,SFRAME:NEAR,SKIPSP:NEAR,SMODE:NEAR,SOVL:NEAR,TSUMRY:NEAR,UCASE:NEAR,WCED:NEAR,WREG:NEAR
+        EXTRN   ABORT:NEAR,ACRGO:NEAR,CLS:NEAR,CPUID:NEAR,CRLF:NEAR,ENSURE:NEAR,GETKEY:NEAR,GETLN:NEAR,GETW:NEAR,HBPROB:NEAR,LDMODE:NEAR,MDWORD:NEAR,PARHEX:NEAR,PARKHZ:NEAR,PCHR:NEAR,PCPU:NEAR,PDEC:NEAR,PHEX2:NEAR,PHEX4:NEAR,PINFO:NEAR,PKHZ:NEAR,PMSG:NEAR,PSPC:NEAR,PSTR:NEAR,PUTW:NEAR,RREG:NEAR,SACR:NEAR,SCLK:NEAR,SDAC:NEAR,SENDW:NEAR,SETMODE:NEAR,SFIFO:NEAR,SFRAME:NEAR,SKIPSP:NEAR,SMODE:NEAR,SOVL:NEAR,TSUMRY:NEAR,UCASE:NEAR,WCED:NEAR,WREG:NEAR
         DSEG
         EXTRN   CCRSH:BYTE
         EXTRN   CPUKHZ:BYTE
         EXTRN   CURMD:BYTE
+        EXTRN   HBUS:BYTE
         EXTRN   LONGT:BYTE
         EXTRN   MHZSET:BYTE
         EXTRN   MODELD:BYTE
@@ -49,7 +51,7 @@
         CSEG
 ;
 ;
-VERS    EQU     10H  ;1.0
+VERS    EQU     11H  ;1.1
 ;
 START:  MOV     AX,DS           ;run on our own stack, in the data group
         CLD
@@ -62,7 +64,13 @@ START:  MOV     AX,DS           ;run on our own stack, in the data group
         JAE     ZZ0001
         JMP     EXIT
 ZZ0001:
+        CALL    HBPROB          ;the ACRTC's host bus: 8- or 16-bit
         CALL    BANNER
+        MOV     AL,BYTE PTR HBUS
+        OR      AL,AL           ;neither: nothing here can work
+        JNE     ZZ0001A
+        JMP     EXIT
+ZZ0001A:
         MOV     AL,BYTE PTR RUNSET
         OR      AL,AL
         JNE     ZZ0002
@@ -473,6 +481,11 @@ BANNER:
         CALL    PCHR
         CALL    PMSG
         DB      ' -- CADzilla board diagnostics',CR,LF,'$'
+        CALL    PHBUS
+        MOV     AL,BYTE PTR HBUS
+        OR      AL,AL           ;no host bus: the run stops here
+        JNE     SETUP
+        RET
 SETUP:
         CALL    PMSG
         DB      'board at $'
@@ -509,6 +522,35 @@ ZZ0039:
         DB      ', FULL memory tests$'
 SETUP2:
         JMP     CRLF
+;
+; PHBUS -- the host interface line: the ACRTC's bus mode (HBPROB), or
+; why there is none
+;
+PHBUS:
+        CALL    PMSG
+        DB      'host interface: $'
+        MOV     AL,BYTE PTR HBUS
+        CMP     AL,1
+        JNE     PHBUS2
+        CALL    PMSG
+        DB      '8-bit (byte I/O)',CR,LF,'$'
+        RET
+PHBUS2:
+        CMP     AL,2
+        JNE     PHBUS0
+        CALL    PMSG
+        DB      '16-bit (word I/O)',CR,LF,'$'
+        RET
+PHBUS0:
+        CALL    PMSG
+        DB      'SW1-6 is 16-bit but this CPU/bus can''t do 16-bit I/O: set SW1-6 On (8-bit)',CR,LF,'$'
+        CALL    PMSG
+        DB      'INFO r82 read back neither as a word nor as bytes (or no board at $'
+        MOV     AL,CZBASE
+        CALL    PHEX2
+        CALL    PMSG
+        DB      'H): stopped',CR,LF,'$'
+        RET
 ;
 ; ---- the menu ----
 ;
