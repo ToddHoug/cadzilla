@@ -57,10 +57,11 @@ every signal name and number exactly as given."*
 
 ## Points to check before the deck goes out
 
-- **Rev B has not been fabricated.** The figures tagged [measured] come from
-  the earlier boards. The ACRTC, the clocking and the timing registers are
-  unchanged on Rev B. Slide 16 says the board is pre-fabrication; reword it
-  if that changes.
+- **Rev B was released for fabrication on 2026-12-09, but no board has been
+  built yet.** The figures tagged [measured] come from the earlier boards.
+  The ACRTC, the clocking and the timing registers are unchanged on Rev B.
+  Slide 16 says the board is in fabrication; reword it once the boards are
+  up.
 - **The power figures are a datasheet estimate**, not a measurement:
   `power-estimate.md`, Rev B, about 3.80 A typical and 4.79 A maximum.
 - **The 640x480 horizontal porch split** isn't stated as a single number in

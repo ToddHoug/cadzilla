@@ -674,7 +674,8 @@ Rev B design features, described as they are, not as a comparison.
 **Status.**
 - The Rev B schematic, PCB, gerbers and 12 PLD fuse maps are complete.
   Each PLD source has its own CUPL simulation vectors.
-- The board has not yet been fabricated.
+- Rev B was released for fabrication on 2026-12-09 (tag `board-rev-b`);
+  no board has been built yet.
 - **Bring-up plan:**
   1. Scope the latch-close timing at U60.
   2. Run the bus-speed tests and czdiag.
@@ -692,5 +693,5 @@ Rev B design features, described as they are, not as a comparison.
   - `tools/` (emulators and build drivers);
   - `docs/` (manual, guides, design notes, datasheets).
 - Licences: hardware CERN-OHL-P-2.0; software GPL-3.0-or-later.
-- Next steps: fabricate Rev B, bring it up, and retire the board-specific
-  software workarounds.
+- Next steps: bring up the Rev B boards (released for fabrication
+  2026-12-09) and retire the board-specific software workarounds.
