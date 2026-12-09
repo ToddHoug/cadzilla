@@ -20,7 +20,8 @@ its disk is made again from scratch on every run:
 What goes on the disk:
   - From every project under software/<toolchain>/ that runs on a machine
     (one with a machine.toml), except the hello examples (*hello) and the
-    x86 toolchain (software/x86/: CP/M-86 programs, for pascal100):
+    x86 toolchain (software/x86/: CP/M-86 programs, for pascal100;
+    tools/demodisk86.py makes their disk, demodisk/CADZ86.DSK):
     - its build/*.COM and *.PRL;
     - the directories its cpmbuild.conf `put`s (dxfview's drawings);
     - its EXTRAS below.

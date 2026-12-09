@@ -173,6 +173,11 @@ board and can be assembled/run on real S100/Altair bus hardware or altairsim emu
     `demodisk/GSXDEMO.DSK`: the GSX software PIP'd from `GSX80.DSK`, the
     ddcz drivers and `ASSIGN.SYS`, and the GSX clients GENGRAF'd, with an
     8080 machine (same skill).
+  - `tools/demodisk86.py` makes the x86 demo disk, `demodisk/CADZ86.DSK`:
+    the CP/M-86 system disk plus every x86 program but hello86, with
+    pascal100 machines to boot it: `cadzilla86.toml`, `cadzilla286.toml`
+    and, from pascal100's CP/M 8-16 disks, `cadzilla88.toml` at
+    `host_bus = "8"` (same skill).
 - `tests/` — emulator test programs and expected output
 
 ## Conventions
