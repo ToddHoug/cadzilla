@@ -8,6 +8,7 @@
         INCLUDE CZ86GFX.INC
 ;
         EXTRN   CZWREG:NEAR, CZPUTW:NEAR, CZWAIT:NEAR
+        EXTRN   CZPUTN:NEAR, CZBUS:NEAR
         EXTRN   CZXY:NEAR, CZXYM:NEAR, CZCMD:NEAR, CZWPR:NEAR
         EXTRN   CZSEND:NEAR, CZRTAB:NEAR, CZABT:NEAR
         EXTRN   CZPUTC:NEAR, CZSTA:NEAR, CZSTM:NEAR
@@ -33,7 +34,7 @@
         EXTRN   CZTCHR:NEAR, CZTNL:NEAR
 ;
         DSEG                    ;(an EXTRN takes the segment it is in)
-        EXTRN   CZDM:BYTE, CZCCR:BYTE, CZSTF:BYTE
+        EXTRN   CZDM:BYTE, CZCCR:BYTE, CZSTF:BYTE, CZHBUS:BYTE, CZMBUS:BYTE
         EXTRN   CZM640:BYTE, CZM800:BYTE, CZM1K:BYTE
         EXTRN   CZXMAX:WORD, CZYMAX:WORD, CZMREG:BYTE, CZDPB:WORD
         EXTRN   CZTST:WORD, CZF8:BYTE, CZF11:BYTE
@@ -41,6 +42,8 @@
 START:  CALL    CZWREG
         CALL    CZPUTW
         CALL    CZWAIT
+        CALL    CZPUTN
+        CALL    CZBUS
         CALL    CZXY
         CALL    CZXYM
         CALL    CZCMD
@@ -116,6 +119,8 @@ START:  CALL    CZWREG
         MOV     AL,CZDM
         MOV     AL,CZCCR
         MOV     AL,CZSTF
+        MOV     AL,CZHBUS
+        MOV     DX,OFFSET CZMBUS
         MOV     CL,0            ;BDOS function 0, system reset
         MOV     DL,0
         INT     224

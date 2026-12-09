@@ -1,12 +1,36 @@
 ; SPDX-License-Identifier: GPL-3.0-or-later
 ; Copyright (C) 2026 Todd Houg
 ;
-; CZPORT.A86 -- cz86gfx: every ACRTC port access of the 16-bit bus
+; CZPORT.A86 -- cz86gfx: every ACRTC port access, on either host bus
 ;
 ; The only module that does IN/OUT to the ACRTC's address/status port
-; (70H, byte) and data port (72H, word OUT DX,AX with host_bus = "16").
-; A byte-bus (host_bus = "8") variant is a swap of this one module.
-; Everything else is built on these three routines.
+; (70H, byte) and data port (72H). Everything else is built on these
+; routines.
+;
+; THE HOST BUS (1.8). SW1-6 puts the ACRTC in 16- or 8-bit MPU mode, and
+; the data port then wants:
+;   16-bit mode: one word OUT DX,AX / IN AX,DX, AH on D15-8 -- and only
+;     on a CPU board that runs it as one IEEE 696 16-bit cycle
+;     (sXTRQ*/SIXTN*): an 8086 or 286 card that does 16-bit I/O.
+;   8-bit mode: bytes, high then low, every one OUT DX,AL / IN AL,DX to
+;     72H; a control register takes its high byte at AR = reg and its
+;     low byte at AR = reg+1 (in 8-bit mode AR addresses bytes). This
+;     is what cz88gfx does on the 8080, and it works on any x86 CPU and
+;     card, the 8088 too.
+; A word OUT in 8-bit mode reaches the chip as its low byte alone: the
+; board answers SIXTN* whatever SW1-6 says (U45), and an 8088's second
+; byte cycle goes to 73H, which the board doesn't decode. 16-bit mode
+; with no 16-bit I/O cycles can't work at all: SW1-6 must be 8-bit then.
+;
+; CZBUS, which CZINIT calls first, finds out which one works. The word
+; bodies are the routines' own code; in 8-bit mode CZBUS writes a near
+; JMP to the byte body over the first 3 bytes of each (PTAB), once. So
+; the choice costs nothing per call in 16-bit mode and one JMP in 8-bit
+; mode, and nothing tests a flag. (CZPUTN, in a module of its own so
+; only the programs that call it link it, tests CZHBUS once per block.) Only a routine's entry may lead into
+; its first 3 bytes. A patch made before the code runs is safe with the
+; 8086 prefetch queue; CP/M-86 and Concurrent DOS run in real mode, where
+; the code segment can be written.
 ;
 ; Not yet settled for a real board: czgfx and cz88gfx keep the opcode
 ; fetched after an ACRTC IN/OUT on the right side of A1 (CZPORT, 8080).
@@ -16,8 +40,14 @@
         INCLUDE CZ86GFX.INC
 ;
         PUBLIC  CZWREG, CZPUTW, CZWAIT, CZRDW, CZSTAT
+        PUBLIC  CZBUS, CZHBUS
+;
+PRREG   EQU     82H             ;the probe's register: HDR, read/write,
+                                ;and CZINIT sets it again
 ;
         CSEG
+;
+; ================ the word bodies (16-bit MPU mode) ================
 ;
 ; CZWREG -- write a 16-bit ACRTC control register.
 ; BL = register address (even), AX = value. One word OUT does the whole
@@ -53,20 +83,6 @@ PUTW1:  IN      AL,DX
         POP     DX
         RET
 ;
-; CZWAIT -- wait until the write FIFO is empty and the last command has
-; ended. Returns AL = status register, ZF set if no command error.
-;
-CZWAIT: PUSH    DX
-        MOV     DX,ACRSR
-WAIT1:  IN      AL,DX
-        TEST    AL,SRWFE
-        JZ      WAIT1
-        TEST    AL,SRCED
-        JZ      WAIT1
-        TEST    AL,SRCER
-        POP     DX
-        RET
-;
 ; CZRDW -- AX = the next word from the read FIFO (one word IN AX,DX; the
 ; first byte the FIFO holds, the high one, comes back in AH). AR must be
 ; r00. Waits for RFR. Clobbers AX, DX.
@@ -79,6 +95,74 @@ RDW1:   IN      AL,DX
         IN      AX,DX
         RET
 ;
+; ================ the byte bodies (8-bit MPU mode) ================
+;
+; The same routines, same entry and exit, a byte at a time, high first.
+;
+BWREG:  PUSH    DX
+        PUSH    AX
+        MOV     AL,BL           ;AR = reg: the high byte
+        CALL    SETAR
+        MOV     AL,AH
+        OUT     DX,AL
+        MOV     AL,BL           ;AR = reg+1: the low byte (set, as
+        INC     AX              ;r00-r7F don't step by themselves)
+        CALL    SETAR
+        POP     AX
+        OUT     DX,AL
+        CALL    AR0
+        POP     DX
+        RET
+;
+BPUTW:  PUSH    DX
+        PUSH    AX
+        MOV     DX,ACRSR
+BPUTW1: IN      AL,DX
+        TEST    AL,SRWFR
+        JZ      BPUTW1
+        POP     AX
+        MOV     DX,ACRDAT
+        XCHG    AL,AH
+        OUT     DX,AL
+        XCHG    AL,AH
+        OUT     DX,AL
+        POP     DX
+        RET
+;
+BRDW:   CALL    BRDB            ;RFR is polled for each byte
+        MOV     AH,AL
+BRDB:   MOV     DX,ACRSR
+BRDB1:  IN      AL,DX
+        TEST    AL,SRRFR
+        JZ      BRDB1
+        MOV     DX,ACRDAT
+        IN      AL,DX
+        RET
+;
+; PTAB -- the routines CZBUS patches: the word body, then the byte body
+; its first 3 bytes jump to. 0 ends it.
+;
+PTAB    DW      CZWREG,BWREG
+        DW      CZPUTW,BPUTW
+        DW      CZRDW,BRDW
+        DW      0
+;
+; ================ the same on both ================
+;
+; CZWAIT -- wait until the write FIFO is empty and the last command has
+; ended. Returns AL = status register, ZF set if no command error, NC.
+;
+CZWAIT: PUSH    DX
+        MOV     DX,ACRSR
+WAIT1:  IN      AL,DX
+        TEST    AL,SRWFE
+        JZ      WAIT1
+        TEST    AL,SRCED
+        JZ      WAIT1
+        TEST    AL,SRCER
+        POP     DX
+        RET
+;
 ; CZSTAT -- AL = the ACRTC status register. Preserves all but AL.
 ;
 CZSTAT: PUSH    DX
@@ -86,5 +170,119 @@ CZSTAT: PUSH    DX
         IN      AL,DX
         POP     DX
         RET
+;
+; CZBUS -- choose the host bus protocol, by CZHBUS:
+;   CZHB16 or CZHB8: that one (a program may set it before CZINIT);
+;   0: find out. A word to PRREG that reads back as written (two
+;   patterns) means 16-bit; else bytes that do mean 8-bit; else
+;   neither works.
+; Returns NC, AL = CZHBUS = CZHB8 or CZHB16; or CY, AL = CZEBUS (SW1-6
+; set for 16 bits on a CPU or card with no 16-bit I/O, or no board),
+; CZHBUS still 0. The word test goes first, so a 16-bit system never
+; sees a byte transfer to the data port. Overwrites PRREG (CZINIT sets
+; it again) and leaves AR = r00. Clobbers AX, DX.
+;
+CZBUS:  MOV     AL,CZHBUS
+        CMP     AL,CZHB8
+        JE      BUSPAT
+        JA      BUSOK           ;(CZHB16)
+        MOV     AX,1234H        ;one word, written and read back, then
+        CALL    PRWORD          ;its complement
+        JNE     BUSB
+        NOT     AX
+        CALL    PRWORD
+        MOV     AL,CZHB16
+        JE      BUSSET
+BUSB:   MOV     AX,0A55AH       ;two bytes, then their complements
+        CALL    PRBYTE
+        JNE     BUSERR
+        NOT     AX
+        CALL    PRBYTE
+        JNE     BUSERR
+        MOV     AL,CZHB8
+BUSSET: MOV     CZHBUS,AL
+        CMP     AL,CZHB8
+        JNE     BUSOK
+BUSPAT: PUSH    BX              ;8-bit: each word body jumps to its
+        PUSH    SI              ;byte body
+        MOV     SI,OFFSET PTAB
+BUSP1:  MOV     BX,CS:[SI]      ;BX = the word body
+        OR      BX,BX
+        JZ      BUSP2
+        MOV     AX,CS:2[SI]     ;AX = the byte body: JMP's rel16
+        SUB     AX,BX
+        SUB     AX,3
+        MOV     CS:1[BX],AX
+        MOV     AL,0E9H         ;JMP near
+        MOV     CS:[BX],AL
+        ADD     SI,4
+        JMP     BUSP1
+BUSP2:  POP     SI
+        POP     BX
+BUSOK:  CALL    AR0             ;(NC)
+        MOV     AL,CZHBUS
+        RET
+BUSERR: CALL    AR0
+        MOV     AL,CZEBUS
+        STC
+        RET
+;
+; PRWORD -- write AX to PRREG with one word OUT, read it back with one
+; word IN: ZF if it matches (AX is then still the pattern). Clobbers
+; AX, DX.
+;
+PRWORD: PUSH    BX
+        MOV     BX,AX
+        MOV     AL,PRREG
+        CALL    SETAR
+        MOV     AX,BX
+        OUT     DX,AX
+        MOV     AL,PRREG
+        CALL    SETAR
+        IN      AX,DX
+        CMP     AX,BX
+        POP     BX
+        RET
+;
+; PRBYTE -- write AH to PRREG and AL to PRREG+1 with byte OUTs, read
+; them back with byte INs: ZF if they match (AX is then still the
+; pattern). Clobbers AX, DX.
+;
+PRBYTE: PUSH    BX
+        MOV     BX,AX
+        MOV     AL,PRREG
+        CALL    SETAR
+        MOV     AL,BH
+        OUT     DX,AL
+        MOV     AL,PRREG+1
+        CALL    SETAR
+        MOV     AL,BL
+        OUT     DX,AL
+        MOV     AL,PRREG
+        CALL    SETAR
+        IN      AL,DX
+        MOV     AH,AL
+        MOV     AL,PRREG+1
+        CALL    SETAR
+        IN      AL,DX
+        CMP     AX,BX
+        POP     BX
+        RET
+;
+; SETAR -- AR = AL, then DX = the data port. AR0 -- AR = r00, NC.
+;
+AR0:    XOR     AL,AL
+SETAR:  MOV     DX,ACRSR
+        OUT     DX,AL
+        MOV     DX,ACRDAT
+        RET
+;
+        DSEG
+;
+; CZHBUS -- the host bus protocol: CZHB16 (word), CZHB8 (byte), or 0
+; until CZBUS has found out. A program may set CZHB16 or CZHB8 before
+; CZINIT to skip the test.
+;
+CZHBUS  DB      0
 ;
         END

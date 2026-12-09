@@ -3,7 +3,7 @@
 czgfx ported to the 8086 for DRI's RASM86 + LINK86, for programs on the board's
 16-bit side (CP/M-86 on pascal100). It is independent of czgfx and cz88gfx (no
 shared files), keeps czgfx's routine names, and tracks its versions (`CZ86VER`
-in `src/CZ86GFX.INC`, now 1.7).
+in `src/CZ86GFX.INC`, now 1.8).
 
 ## Differences from czgfx
 
@@ -13,9 +13,11 @@ in `src/CZ86GFX.INC`, now 1.7).
   value in AX, a table at DS:SI. Routines preserve BX, CX, SI, DI, BP unless
   their entry says otherwise; AX, DX and the flags are clobbered. Palette:
   `CZPALS` takes AL = index, BL/BH/CL = R/G/B.
-- **16-bit bus.** All port access is in `CZPORT.A86`. ACRTC registers and the
-  FIFO take one word `OUT DX,AX`; reads are one `IN AX,DX`. Ports 70H, 71H and
-  74H-77H stay byte. For `host_bus = "8"`, swap that one module.
+- **Either host bus (1.8).** All port access is in `CZPORT.A86`, and
+  `CZINIT` finds out which way it must go (*Host bus* below): one word
+  `OUT DX,AX` / `IN AX,DX` per register or FIFO word in 16-bit MPU mode, or
+  two bytes, high first, in 8-bit mode. Ports 70H, 71H and 74H-77H are always
+  byte.
 - **Data lives in the data group.** Fonts, mode descriptors (`CZM640`,
   `CZM800`, `CZM1K`) and point tables are DS offsets.
 - **No revision A workarounds.** czgfx 1.6's AR reset after Bt453 address
@@ -34,15 +36,74 @@ in `src/CZ86GFX.INC`, now 1.7).
         CSEG
 START:  MOV     SI,OFFSET CZM1K
         CALL    CZINIT
+        JC      NOBUS                     ;no host bus works (1.8)
 ```
 
+On CY, print `CZMBUS` (a `$`-ended DSEG string: `EXTRN CZMBUS:BYTE`, BDOS
+function 9) and exit. `software/x86/demo86` does.
+
 and `LINK86 PROG,CZ86GFX.L86[S]` in the `.SUB`. Pin the library in
-`software/x86/<project>/cz86gfx.version` (`1.7` or `dev`). `software/x86/demo86`
+`software/x86/<project>/cz86gfx.version` (`1.8` or `dev`). `software/x86/demo86`
 is a complete example.
+
+## Host bus
+
+SW1-6 puts the ACRTC in 16- or 8-bit MPU mode. The board decodes the data
+port only at 72H, and it answers SIXTN\* whatever SW1-6 says, so:
+
+| SW1-6 | CPU card | Word `OUT DX,AX` to 72H | What works |
+|---|---|---|---|
+| Off (16-bit) | 8086/286 with 16-bit I/O | one cycle, the whole word | word I/O |
+| On (8-bit) | 8086/286 with 16-bit I/O | one cycle; the chip takes AL, AH is lost | byte I/O |
+| On (8-bit) | 8088, or no sXTRQ\* | AL to 72H, AH to 73H (not decoded) | byte I/O |
+| Off (16-bit) | 8088, or no sXTRQ\* | the chip gets FF:AL | nothing: set SW1-6 On |
+
+Byte I/O works as cz88gfx does on the 8080:
+- **Control register:** AR = reg, then the high byte; AR = reg+1, then the low byte.
+- **FIFO:** the high byte, then the low byte.
+- **Reads:** high, then low, polling RFR before each FIFO byte.
+
+Every transfer is an `OUT DX,AL` / `IN AL,DX`, which is an 8-bit cycle on any x86.
+
+**`CZBUS`** (called first by `CZINIT`) writes and reads back HDR (r82), which
+`CZINIT` sets again afterwards:
+1. A word and its complement with word I/O. If both match, it uses word I/O.
+2. Two bytes and their complements with byte I/O. If they match, it uses byte I/O.
+3. If neither matches, it returns CY, `AL = CZEBUS`, and `CZINIT` does nothing
+   else.
+
+The word test goes first, so a correctly set 16-bit system never sees a byte
+transfer to the data port. `CZHBUS` (DSEG byte) holds the result: `CZHB8` or
+`CZHB16`. A program can set it before `CZINIT` to skip the test.
+
+**Cost.**
+- **Speed:** the word bodies are the routines' own code. In 8-bit mode
+  `CZBUS` writes a near `JMP` to the byte body over the first 3 bytes of
+  `CZWREG`, `CZPUTW` and `CZRDW`, once. So 16-bit mode pays nothing per call,
+  and 8-bit mode one JMP beside its second `OUT`.
+- **Size:** `CZPORT` grew from 75 to 320 bytes. `CZPUTN`, a block send (wait
+  for an empty FIFO, then 8 words without polling; it tests `CZHBUS` once per
+  call), and the `CZMBUS` message (about 180 bytes) are modules of their own,
+  linked only by programs that use them.
+- **The consumers' `.CMD`s grew by 384-512 bytes:** demo86 5504 → 6016,
+  czptest86 5504 → 5888, autodemo86 21248 → 21632, rockfall86 12032 → 12544.
+
+**Tests.**
+- **Checked on pascal100 (2026-12-09):**
+  - **The 8086 (cadzilla86) in both modes.** demo86's frame buffer and
+    overlay are byte-identical between word and byte I/O, and czptest86's
+    results match. autodemo86 (all 7 screens) and rockfall86 run with no
+    command error.
+  - **The 8088 (cadzilla88).** With `host_bus = "8"`, demo86's frame and
+    overlay are byte-identical to the 8086 word-mode run, and czptest86's
+    results match. With `"16"`, demo86 prints `CZMBUS` and exits.
+- **Not yet checked:** any real board on a 16-bit S-100 system. In
+  particular, the probe's byte writes to a chip in 16-bit mode (only when
+  SW1-6 is wrongly set) are unverified on silicon.
 
 ## Modules
 
-`CZPORT` (ports), `CZCORE` (commands, stop modes, abort), `CZINIT` (modes,
+`CZPORT` (ports, `CZBUS`), `CZPUTN` (block send), `CZMBUS` (message), `CZCORE` (commands, stop modes, abort), `CZINIT` (modes,
 clear), `CZPAL`, `CZDRAW`, `CZPOLY`, `CZCURV`, `CZFILL` (PAINT, copy),
 `CZMODE` (drawing mode, area, CP and pixel read-back), `CZPAT`, `CZOVL`
 (overlay), `CZTXT`/`CZTXL` (text), `CZFNT8`/`CZFN11` (fonts, written by
@@ -62,6 +123,7 @@ Each release is in `releases/<ver>/` (`CZ86GFX.L86`, `CZ86GFX.INC`). It is never
 | Version | Changes |
 |---|---|
 | 1.6 | the first release: czgfx 1.6's routines for the 8086, without its revision A board workarounds |
+| 1.8 | **either host bus**: `CZINIT` calls the new `CZBUS`, which picks word or byte I/O for the data port and returns CY (`CZEBUS`) when neither works; new `CZPUTN` (block send, from rockfall86) and `CZMBUS` (message). See *Host bus* |
 | 1.7 | **circular arcs** (a chip rule, not a board workaround): on the real HD63484 an AARC/RARC whose end point E lies outside the circle through CP can never end; one with E on or inside always ended (`docs/design/aarc-hang-test.md`). `CZARC` now moves such an E onto or inside the circle along its ray before sending the command, as cz88gfx 1.7 and czgfx 1.7 do (*Circular arcs* below), and refuses (CF, nothing drawn, CP unchanged) an arc whose E is the centre or would move onto it. E already on or inside is sent as given, so pictures that only used such end points are unchanged. An absolute arc (`OPAARC`) now reads CP back with `CZGCP`, so it waits for the drawing queued before it. Elliptical arcs are unchanged |
 
 ### Circular arcs

@@ -26,10 +26,17 @@ CR      EQU     0DH
 LF      EQU     0AH
 ;
         DSEG                    ;(an EXTRN takes the segment it is in)
-        EXTRN   CZM1K:BYTE, CZF8:BYTE, CZF11:BYTE
+        EXTRN   CZM1K:BYTE, CZF8:BYTE, CZF11:BYTE, CZMBUS:BYTE
         CSEG
 START:  MOV     SI,OFFSET CZM1K
         CALL    CZINIT
+        JNC     INITOK
+        MOV     DX,OFFSET CZMBUS        ;no host bus protocol works
+        CALL    PRINT
+        MOV     CL,0                    ;function 0, system reset
+        MOV     DL,0
+        INT     BDOS
+INITOK:
 ;
         MOV     AL,WHITE+BRIGHT         ;a border round the screen
         CALL    CZCOL

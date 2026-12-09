@@ -82,7 +82,7 @@ CTLC    EQU     03H
 ;
         DSEG                    ;(an EXTRN takes the segment it is in)
         EXTRN   CZM640:BYTE, CZM800:BYTE, CZM1K:BYTE
-        EXTRN   CZXMAX:WORD, CZYMAX:WORD, CZDM:BYTE
+        EXTRN   CZXMAX:WORD, CZYMAX:WORD, CZDM:BYTE, CZMBUS:BYTE
         CSEG
 ;
 START:  MOV     AX,DS           ;the string moves need ES = DS,
@@ -127,6 +127,13 @@ MODGO:  MOV     MODP,AX         ;the library's mode descriptor
         REP     MOVSW
         MOV     SI,MODP
         CALL    CZINIT          ;default palette, screen cleared
+        JNC     INITOK
+        MOV     DX,OFFSET CZMBUS        ;no host bus protocol works
+        CALL    PRINT
+        MOV     CL,0                    ;function 0, system reset
+        MOV     DL,0
+        INT     BDOS
+INITOK:
         MOV     AX,CZXMAX
         MOV     XMX,AX
         MOV     AX,CZYMAX

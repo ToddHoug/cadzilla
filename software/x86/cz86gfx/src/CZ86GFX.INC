@@ -14,10 +14,17 @@
 ;   - every routine preserves BX, CX, SI, DI, BP, DS and ES unless its
 ;     entry says otherwise; AX, DX and the flags are always clobbered
 ;   - small model: near CALLs, the library's data in the data group
-;   - the ACRTC FIFO and control registers take a word OUT DX,AX
-;     (host_bus = "16"); every port access is in CZPORT.A86
+;   - the ACRTC FIFO and control registers take a word OUT DX,AX in
+;     16-bit MPU mode, bytes in 8-bit mode (SW1-6); CZINIT finds out
+;     which (CZBUS). Every port access is in CZPORT.A86
 ;
-CZ86VER EQU     0107H           ;1.7
+CZ86VER EQU     0108H           ;1.8
+;
+; ---- the host bus (CZHBUS, CZBUS) ----
+;
+CZHB8   EQU     1               ;8-bit MPU mode: byte I/O to the data port
+CZHB16  EQU     2               ;16-bit MPU mode: word I/O to the data port
+CZEBUS  EQU     1               ;CZINIT/CZBUS error: neither works
 ;
 ;
 ; ---- board I/O map: one 8-port block, base set by SW1-1..SW1-5 ----

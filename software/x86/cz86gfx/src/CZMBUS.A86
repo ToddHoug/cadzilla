@@ -1,0 +1,23 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; CZMBUS.A86 -- cz86gfx: the message for CZINIT's host bus error (1.8)
+;
+; A module of its own, so only a program that prints it links it:
+;
+;       CALL    CZINIT
+;       JNC     OK
+;       MOV     DX,OFFSET CZMBUS        ;BDOS function 9 prints it
+;       ...
+;
+        PUBLIC  CZMBUS
+;
+        DSEG
+;
+CZMBUS  DB      'CADzilla: no host bus protocol works. SW1-6 Off (16-bit)'
+        DB      0DH,0AH
+        DB      'needs a CPU card that does 16-bit I/O; with an 8088, set'
+        DB      0DH,0AH
+        DB      'SW1-6 On (8-bit). Or the board is missing.',0DH,0AH,'$'
+;
+        END

@@ -266,6 +266,14 @@ def build():
         "block (Base + 0 through Base + 7) somewhere in the 256-byte S-100 "
         "8-bit I/O space.",
         styles["CZNote"]))
+    story.append(Paragraph(
+        "SW1-6 must suit the host CPU card. 16-bit mode (Off) needs a card that "
+        "runs an IEEE 696 16-bit I/O cycle (sXTRQ*/SIXTN*): an 8086 or 80286 "
+        "card that does 16-bit I/O. An 8-bit CPU, an 8088, or any card without "
+        "16-bit I/O needs 8-bit mode (On). The board can't join two byte "
+        "cycles into one ACRTC word. The x86 software (cz86gfx 1.8 and later, "
+        "czdiag86) checks which mode works when it starts.",
+        styles["CZNote"]))
 
     # --- 5. Frame Buffer ---
     story.append(Paragraph("5. Frame Buffer", styles["CZH1"]))
@@ -313,6 +321,9 @@ def build():
          "mode select. Clarified SW1-7's A15-A8 = 00h requirement. Documented MODE "
          "register bit 4 (OLSEL), which selects the upper or lower half of the "
          "overlay memory for drawing access, and resolved OLEN's prior TBD status."],
+        ["1.3", "2026-12-09",
+         "SW1-6: which CPU cards need 8-bit mode (8-bit CPUs, the 8088, cards "
+         "without IEEE 696 16-bit I/O)."],
     ]
     story.append(make_table(rev_headers, rev_rows, [0.9 * inch, 0.9 * inch, 4.2 * inch]))
 

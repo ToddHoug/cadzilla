@@ -1,0 +1,65 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; CZPUTN.A86 -- cz86gfx: send a block of words to the write FIFO (1.8)
+;
+; rockfall86's FSEND, moved into the library. A module of its own, so a
+; program that never calls it doesn't link it. It picks word or byte
+; I/O by CZHBUS (CZBUS, which CZINIT runs) once per call, not per word.
+;
+        INCLUDE CZ86GFX.INC
+;
+        PUBLIC  CZPUTN
+;
+        DSEG
+        EXTRN   CZHBUS:BYTE
+        CSEG
+;
+; CZPUTN -- send CX words from DS:SI to the write FIFO: wait until it is
+; empty, put in up to 8 words, its depth, without polling, and again.
+; Much faster than a CZPUTW each, but it waits for an empty FIFO, so a
+; command still drawing holds it up. AR must be r00. Returns SI past
+; the words, CX = 0. Clobbers AX, DX.
+;
+CZPUTN: PUSH    BX
+        CMP     CZHBUS,CZHB8
+        JE      BPN
+;
+WPN:    JCXZ    PNX             ;16-bit: a word OUT each
+        CALL    PNWAIT
+WPN1:   LODSW
+        OUT     DX,AX
+        DEC     BX
+        JNZ     WPN1
+        JMP     WPN
+;
+BPN:    JCXZ    PNX             ;8-bit: two byte OUTs each, high first
+        CALL    PNWAIT
+BPN1:   LODSW
+        XCHG    AL,AH
+        OUT     DX,AL
+        MOV     AL,AH
+        OUT     DX,AL
+        DEC     BX
+        JNZ     BPN1
+        JMP     BPN
+;
+PNX:    POP     BX
+        RET
+;
+; PNWAIT -- wait for an empty write FIFO; BX = the words to send now (up
+; to 8), CX less them, DX = the data port. Clobbers AL.
+;
+PNWAIT: MOV     DX,ACRSR
+PNW1:   IN      AL,DX
+        TEST    AL,SRWFE
+        JZ      PNW1
+        MOV     BX,8
+        CMP     CX,BX
+        JAE     PNW2
+        MOV     BX,CX
+PNW2:   SUB     CX,BX
+        MOV     DX,ACRDAT
+        RET
+;
+        END

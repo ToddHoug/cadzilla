@@ -169,6 +169,13 @@ host interface options:
 | SW1-7           | 16-bit address decode enable | Decodes the full 16-bit I/O address (A15–A8 must be 00h) | Decodes only the 8-bit I/O address |
 | SW1-8           | Interrupt enable | HD63484 interrupt request connected to the S-100 bus | Interrupt request disconnected from the S-100 bus |
 
+SW1-6 must suit the host CPU card. 16-bit mode (Off) needs a card that runs
+an IEEE 696 16-bit I/O cycle (sXTRQ\*/SIXTN\*): an 8086 or 80286 card that
+does 16-bit I/O. An 8-bit CPU, an 8088, or any card without 16-bit I/O needs
+8-bit mode (On). The board can't join two byte cycles into one ACRTC word. The
+x86 library cz86gfx (1.8 and later) and czdiag86 check which mode works when
+they start, and report a wrong setting.
+
 ### Frame buffer and feature support
 
 - About 2.2 MBytes of video SRAM in total — no refresh cycles required

@@ -31,10 +31,10 @@
 ; ships left and all messages are on the overlay, out of the XOR picture's
 ; way.
 ;
-; Speed. DRAW1 sends its words with FSEND, its own FIFO loader: wait until
-; the 8-word write FIFO is empty, then fill it with no status check
-; between words. FSEND (with CZWAIT-style status reads) is the only code
-; here that touches the ACRTC's ports.
+; Speed. DRAW1 sends its words with the library's CZPUTN (this program's
+; own FSEND until cz86gfx 1.8): wait until the 8-word write FIFO is empty,
+; then fill it with no status check between words, by word or byte I/O
+; as the host bus needs. Nothing here touches the ACRTC's ports itself.
 ;
 ; Timing. The board has no timer, so each frame ends with a CZWAIT and a
 ; delay of FRAMED passes less OBJK for every object drawn or erased, which
@@ -44,7 +44,7 @@
 ;
         INCLUDE CZ86GFX.INC
 ;
-        EXTRN   PRINT:NEAR
+        EXTRN   PRINT:NEAR, CZPUTN:NEAR
         EXTRN   CZINIT:NEAR, CZCLS:NEAR, CZCOL:NEAR, CZCOL0:NEAR
         EXTRN   CZMOVE:NEAR, CZFRCT:NEAR, CZDOT:NEAR
         EXTRN   CZWAIT:NEAR, CZABT:NEAR, CZSTA:NEAR
@@ -126,7 +126,7 @@ KESC    EQU     1BH
 CTLC    EQU     03H
 ;
         DSEG                    ;(an EXTRN takes the segment it is in)
-        EXTRN   CZM1K:BYTE, CZF11:BYTE, CZDM:BYTE
+        EXTRN   CZM1K:BYTE, CZF11:BYTE, CZDM:BYTE, CZMBUS:BYTE
         CSEG
 ;
 START:  MOV     AX,DS           ;the program runs on its own stack
@@ -139,6 +139,13 @@ START:  MOV     AX,DS           ;the program runs on its own stack
         CALL    PRINT
         MOV     SI,OFFSET CZM1K
         CALL    CZINIT
+        JNC     INITOK
+        MOV     DX,OFFSET CZMBUS        ;no host bus protocol works
+        CALL    PRINT
+        MOV     CL,0                    ;function 0, system reset
+        MOV     DL,0
+        INT     BDOS
+INITOK:
         MOV     BL,96           ;the overlay: a light green
         MOV     BH,255
         MOV     CL,128
@@ -1592,7 +1599,7 @@ DSG4:   MOV     BX,GX
 ;
 ; DRAW1 -- shape SHPP (0: a box) at BX,CX: AMOVE to its first vertex,
 ; then RPLG with its deltas. The shape is DW x0,y0, n, then the n pairs
-; of deltas; sent with FSEND, a FIFO-load at a time.
+; of deltas; sent with CZPUTN, a FIFO-load at a time.
 ;
 DRAW1:  CALL    CZSTA
         MOV     SI,SHPP
@@ -1614,10 +1621,10 @@ DRAW1:  CALL    CZSTA
         PUSH    SI
         MOV     SI,OFFSET HDR   ;AMOVE X,Y; RPLG
         MOV     CX,4
-        CALL    FSEND
+        CALL    CZPUTN
         POP     SI
         MOV     CX,DRN
-        JMP     FSEND
+        JMP     CZPUTN
 DRBOX:  MOV     HDRX,BX
         MOV     HDRY,CX
         MOV     AH,OPRFRC       ;RFRC BOXSZ,BOXSZ
@@ -1627,30 +1634,6 @@ DRBOX:  MOV     HDRX,BX
         MOV     HDRP+2,BOXSZ
         MOV     SI,OFFSET HDR
         MOV     CX,6
-;
-; FSEND -- send CX words from SI to the ACRTC's write FIFO: wait until
-; it is empty, then put in up to 8 words, its depth, without looking, and
-; again. Much faster than a CZPUTW each. AR must be r00. Preserves BX, DI.
-;
-FSEND:  MOV     DX,ACRSR
-FSW:    IN      AL,DX
-        TEST    AL,SRWFE
-        JZ      FSW
-        MOV     AX,8
-        CMP     CX,AX
-        JAE     FS2
-        MOV     AX,CX
-FS2:    SUB     CX,AX
-        MOV     DX,ACRDAT
-FS3:    PUSH    AX
-        LODSW
-        OUT     DX,AX
-        POP     AX
-        DEC     AX
-        JNZ     FS3
-        OR      CX,CX
-        JNZ     FSEND
-        RET
 ;
 ; SETCOL -- the drawing colour AL, unless it is already
 ;

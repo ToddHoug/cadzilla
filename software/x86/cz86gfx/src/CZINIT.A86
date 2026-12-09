@@ -42,7 +42,7 @@
         PUBLIC  CZINIT, CZM640, CZM800, CZM1K, CZXMAX, CZYMAX, CZCLS, CZPDEF
         PUBLIC  CZOCLS, CZMREG, CZDPB
         EXTRN   CZRTAB:NEAR, CZSEND:NEAR, CZPUTW:NEAR, CZPALD:NEAR
-        EXTRN   CZWAIT:NEAR, CZWREG:NEAR
+        EXTRN   CZWAIT:NEAR, CZWREG:NEAR, CZBUS:NEAR
 ;
 DPMLEN  EQU     7               ;words in a mode drawing parameter block
 CLSN    EQU     5               ;words in CLSTAB
@@ -58,9 +58,15 @@ DPCN    EQU     42              ;words in all of DPCOM
 ; the screen to color 0. The drawing mode, colors, pattern RAM and area
 ; go back to their defaults; the overlay is cleared and hidden, overlay
 ; color 2 is white, and drawing is on the frame. Returns when the clears
-; are done. Clobbers all registers.
+; are done, NC. First it picks the host bus protocol (CZBUS): if
+; neither works it does nothing else and returns CY, AL = CZEBUS --
+; SW1-6 is set for a 16-bit host bus on a CPU or card that can't do
+; 16-bit I/O (an 8088), or there is no board. Clobbers all registers.
 ;
-CZINIT: XOR     AL,AL           ;drawing mode: replace, CMSEL, no area
+CZINIT: CALL    CZBUS           ;word or byte I/O
+        JNC     INIT1
+        RET                     ;(CY, AL = CZEBUS)
+INIT1:  XOR     AL,AL           ;drawing mode: replace, CMSEL, no area
         MOV     CZDM,AL
         MOV     CZSTF,AL        ;(RPRE aborts)
         MOV     CZCCR,03H       ;CCR: 8 bpp (RPRE sets it)
@@ -115,7 +121,7 @@ INSGL:  OR      AL,0B0H
         CALL    CZOCLS
         XOR     AL,AL
         CALL    CZCLS
-        JMP     CZWAIT          ;and wait for both CLRs: on the real chip,
+        JMP     CZWAIT          ;and wait for both CLRs (NC): on the real chip,
                                 ;commands queued behind them when another
                                 ;program ran first end in a command error
                                 ;and a stalled FIFO

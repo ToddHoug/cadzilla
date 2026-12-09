@@ -80,13 +80,16 @@ board and can be assembled/run on real S100/Altair bus hardware or altairsim emu
 - `software/x86/cz86gfx/` — cz86gfx, czgfx ported to 8086 for RASM86 + LINK86:
   the same routine names, but called directly (RASM86 has no macros, so there
   is no `G...` layer) with X in BX, Y in CX, colour in AL, tables at DS:SI.
-  All port access is in `CZPORT.A86`, with the ACRTC FIFO and registers on
-  word `OUT DX,AX`. It has none of czgfx's revision A board workarounds (the AR
+  All port access is in `CZPORT.A86`. From 1.8 the ACRTC FIFO and registers
+  take a word `OUT DX,AX` in 16-bit MPU mode, or bytes, high first, in 8-bit
+  mode (SW1-6). `CZINIT` checks which works (`CZBUS`) and patches the byte
+  bodies in once, and returns CY (`CZEBUS`, message `CZMBUS`) when neither
+  works. It has none of czgfx's revision A board workarounds (the AR
   reset after Bt453 writes); the chip workarounds are all in.
   - `build.sh` builds it on the host in DOSBox into the gitignored
     `build/CZ86GFX.L86` and links the check `CZ86CHK`; `tools/release.sh`
     snapshots `CZ86GFX.L86` + `CZ86GFX.INC` into `releases/<ver>/`
-    (`CZ86VER` in `CZ86GFX.INC`). Release 1.6 exists.
+    (`CZ86VER` in `CZ86GFX.INC`). Releases 1.6, 1.7 and 1.8 exist.
   - An x86 project pins a release (or `dev`) in its tracked `cz86gfx.version`;
     `dosbuild.py` and the cdos build put its two files beside the sources.
     The `.SUB` links `CZ86GFX.L86[S]` and the `.A86` has `INCLUDE CZ86GFX.INC`.
@@ -140,6 +143,12 @@ board and can be assembled/run on real S100/Altair bus hardware or altairsim emu
     XIOS 4.1D kit by `scripts/make_cdos1fd.py`), with the work/'s
     `CPM86SYS.DSK` as B: (`B:<NAME>` runs a build). Prompt `0A>`, boot
     `run {until: "0A>"}`, never idle; `--machine cadzilla286cd`.
+  - A fourth, `cadzilla88.toml`: CP/M 8-16 1.1PD on a CPU 8085/88, whose 8088
+    has an 8-bit bus (no SIXTN*, so a word OUT is two byte cycles), with the
+    work/'s `CPM86SYS.DSK` as G: (`G:<NAME>` runs a build). Its two CP/M 8-16
+    disks aren't tracked: `sync_pristine.sh --88` copies them from pascal100.
+    Boot `run {until: "A>"}` (no `from`); unmount `hd0:drive0` too;
+    `--machine cadzilla88`.
 - `docs/` — design notes, decisions, datasheets
 - `tools/` — build/assemble/program scripts; `tools/z88dk/` is the z88dk host
   toolchain (`z88build.sh`, README); `tools/dos86/` is the x86 toolchain's
