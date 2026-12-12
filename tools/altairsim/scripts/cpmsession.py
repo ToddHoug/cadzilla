@@ -232,7 +232,9 @@ class Session:
 
 # ---- the project and its recipe ----------------------------------------------
 
-def read_conf(path):
+def read_conf(path, extra=()):
+    """cpmbuild.conf as a dict. extra: more keys a caller allows (p100session.py's x86
+    projects add 'sys')."""
     conf = {}
     if path.is_file():
         for n, raw in enumerate(path.read_text().splitlines(), 1):
@@ -242,7 +244,7 @@ def read_conf(path):
             if "=" not in line:
                 raise SetupError(f"{path}:{n}: expected key = value")
             key, value = (s.strip() for s in line.split("=", 1))
-            if key not in ("name", "submit", "binary", "text", "put"):
+            if key not in ("name", "submit", "binary", "text", "put", *extra):
                 raise SetupError(f"{path}:{n}: unknown key '{key}'")
             conf[key] = value
     return conf

@@ -104,6 +104,20 @@ LINK86 HELLO86,PRINT
 
 - `LINK86` runs as `LINKCMD`, the same LINK86 2.02 for DOS, with the same
   command line. So the one `.SUB` also builds inside Concurrent DOS.
+- **Link options** go in brackets, and both hosts pass them through as
+  typed. A file takes one bracket group, so put several options in it,
+  comma-separated, or put them on the output name. Both of these give
+  `DDCZ1K.CMD` the same header: the data group gets 0CH more paragraphs,
+  with a maximum of FFFH, as DRI's GIOS 1.1 drivers do for their stack.
+
+  ```
+  LINK86 DDCZ1K=DDCZ,DM1K,CZ86GFX.L86[S,DATA[ADD[0C],MAX[FFF]]]
+  LINK86 DDCZ1K[DATA[ADD[0C],MAX[FFF]]]=DDCZ,DM1K,CZ86GFX.L86[S]
+  ```
+
+  A second bracket group after a file, as in `CZ86GFX.L86[S] [DATA[...]]`,
+  is a `SYNTAX ERROR` to LINK86, and so is an unknown option. The build
+  reports either one as a failed link.
 
 - All the lines run in one DOSBox session, on a fresh copy of `src/`. So
   nothing stale can be linked.
@@ -116,4 +130,26 @@ LINK86 HELLO86,PRINT
   (the DOSBox transcript). Then `<NAME>.LOG` holds the pascal100 session that
   put the `.CMD` on `A:`.
 - `cpmbuild.conf` works as for the CP/M toolchains: `name`, `submit` (another
-  `.SUB`), `binary`, `text`, `put`.
+  `.SUB`), `binary`, `text`, `put`. The x86 toolchain has one more key, `sys`.
+
+### GSX-86 drivers: `sys`
+
+A GSX-86 device driver is a CP/M-86 `.CMD` under another name, `.SYS` (the
+GSX Programmer's Guide, App. B: `REN GIOSXX.SYS=GIOSXX.CMD`). A project whose
+`.SUB` links drivers names them in its `cpmbuild.conf`:
+
+```
+sys = DDCZ1K DDCZ800 DDCZ640
+```
+
+- The names are 8.3 base names. Each one must be a `.CMD` that the build
+  links: a `LINK86` line of the `.SUB`, or `binary` if the conf sets it.
+- After a good link, on either host, each `build/<NAME>.CMD` is copied to
+  `build/<NAME>.SYS`, byte for byte. The copy is made on the host.
+- **The `.CMD` stays in `build/`.** It is what the linker wrote, and it is
+  what `build.sh --verify` compares. `--verify` compares the `.SYS` files
+  too.
+- **The `.SYS` files go onto `A:`, all of them.** The `.CMD`s do not. A
+  project without `sys` still gets its first `.CMD` put on `A:`.
+- A stale `.SYS` in `build/` is removed before a build, so a failed link
+  leaves none behind.

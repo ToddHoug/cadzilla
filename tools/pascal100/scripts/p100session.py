@@ -34,6 +34,8 @@ Commands:
                   8-16, whose CP/M-86 Plus calls RASM86 1.4 and LINK86 2.02
                   need): R src/*.* onto C:, type each line of src/<NAME>.SUB,
                   W the .CMD and listings back into build/; then as dos.
+                  A cpmbuild.conf 'sys = A B' copies build/A.CMD to A.SYS
+                  (GSX-86 drivers), and the .SYSs go on A: instead.
                   Stale outputs are ERA'd first; a failed build pulls back no
                   program. The transcript goes to build/<NAME>.LOG.
 
@@ -47,6 +49,7 @@ Exit status: 0 ok, 1 a CP/M step failed, 2 couldn't run at all.
 """
 import argparse
 import fcntl
+import fnmatch
 import os
 import re
 import shutil
@@ -253,6 +256,7 @@ X86_ERRORS = [
     (r"(?i)number of errors:\s*[1-9].*", "RASM86"),
     (r"(?i)^\s*no file\b.*", "RASM86/LINK86: no such file"),
     (r"^Undefined\s+Referenced in.*", "LINK86: undefined symbols"),
+    (r"^\s*SYNTAX ERROR\b.*", "LINK86: bad command line or option"),
     (r"Illegal command:.*|Bad command or file name.*", "DOS"),
     (r"(?i)^\s*(command or )?file ?name not recognized.*|^\s*Command not found.*", "CDOS"),
     *ERRORS,
@@ -288,7 +292,7 @@ def x86_project(proj, name_arg=None):
     tc = proj.parent.name
     if tc not in X86_TOOLCHAINS:
         raise SetupError(f"{proj} is not under software/x86/")
-    conf = read_conf(proj / "cpmbuild.conf")
+    conf = read_conf(proj / "cpmbuild.conf", extra=("sys",))
     if name_arg:
         conf["name"] = name_arg
     ext = ".SUB"
@@ -310,7 +314,32 @@ def x86_project(proj, name_arg=None):
     lines, objs, outs = x86_script(script)
     binary = conf["binary"].upper().split() if "binary" in conf else (outs or [f"{name}.CMD"])
     text = conf["text"].upper().split() if "text" in conf else LISTINGS
+    for f in x86_sys(conf):
+        cmd = f[:-4] + ".CMD"
+        if not any(fnmatch.fnmatch(cmd, p) for p in binary):
+            raise SetupError(f"{proj / 'cpmbuild.conf'}: sys names {f[:-4]}, but the build "
+                             f"makes no {cmd} (binary: {' '.join(binary)})")
     return tc, name, script, conf, lines, objs, binary, text
+
+
+def x86_sys(conf):
+    """The .SYS files a cpmbuild.conf 'sys = A B' asks for: [A.SYS, B.SYS], or []. Each
+    is its linked .CMD with another name, as a GSX-86 driver is (GSX Programmer's Guide
+    App. B: REN GIOSXX.SYS=GIOSXX.CMD)."""
+    names = conf.get("sys", "").upper().split()
+    for n in names:
+        if not re.fullmatch(r"[A-Z0-9$_-]{1,8}", n):
+            raise SetupError(f"cpmbuild.conf: sys = ... wants 8.3 base names, not '{n}'")
+    return [f"{n}.SYS" for n in names]
+
+
+def make_sys(out, sys_files):
+    """Copy each build/<X>.CMD to build/<X>.SYS, byte for byte (the .CMD is kept)."""
+    for f in sys_files:
+        cmd = out / (f[:-4] + ".CMD")
+        if not cmd.is_file():
+            raise BuildError(f"  no {cmd.name} in build/ to make {f} from")
+        shutil.copyfile(cmd, out / f)
 
 
 def x86_pin(proj):
@@ -373,7 +402,7 @@ def cdos_build(proj, name, conf, lines, objs, binary, text, log, verbose):
         for f in dict.fromkeys(stale):
             if "*" not in f and "?" not in f:
                 s.cmd(f"ERA {f}")
-        remove_stale(out, binary + text)
+        remove_stale(out, binary + text + x86_sys(conf))
         s.hostdir(src)
         s.cmd("R *.*", 300)
         for d in conf.get("put", "").split():
@@ -403,17 +432,20 @@ def cdos_build(proj, name, conf, lines, objs, binary, text, log, verbose):
     return x86_errors(s.transcript, ("0A>", "0C>"))
 
 
-def put_cmd(proj, name, program, log, verbose):
-    """R build/<program> onto the cadzilla86 machine's A:, ready to run."""
+def put_cmd(proj, name, programs, log, verbose):
+    """R each build/<program> onto the cadzilla86 machine's A:, ready to run."""
     work = proj / "work"
     with WorkSession(work, log, verbose) as s:
         s.hostdir(proj / "build")
-        s.cmd(f"ERA {program}")
-        s.cmd(f"R {program}")
-        out = s.cmd(f"DIR {name}.*")
-        errors = x86_errors(s.transcript[-3:], ("A>",))
-        if errors or Path(program).stem not in out:
-            raise BuildError(f"{program} didn't arrive on A:\n" + "\n".join(errors))
+        start = len(s.transcript)
+        for program in programs:
+            s.cmd(f"ERA {program}")
+            s.cmd(f"R {program}")
+        errors = x86_errors(s.transcript[start:], ("A>",))
+        for program in programs:
+            stem = Path(program).stem
+            if errors or stem not in s.cmd(f"DIR {stem}.*"):
+                raise BuildError(f"{program} didn't arrive on A:\n" + "\n".join(errors))
 
 
 def build(proj, name_arg, host, verbose):
@@ -432,12 +464,15 @@ def build(proj, name_arg, host, verbose):
             errors = cdos_build(proj, name, conf, lines, objs, binary, text, log, verbose)
             if errors:
                 raise BuildError("\n".join(errors))
-        missing = [p for p in binary if not (out / p).is_file()]
+            make_sys(out, x86_sys(conf))
+        sys_files = x86_sys(conf)
+        missing = [p for p in binary + sys_files if not (out / p).is_file()]
         if missing:
             raise BuildError("  no " + ", ".join(missing) + " in build/")
-        program = next((p for p in binary if p.endswith(".CMD")), None)
-        if program:
-            put_cmd(proj, name, program, log, verbose)
+        # A sys project's drivers go on A: as .SYS (all of them), not as .CMD.
+        programs = sys_files or [p for p in binary if p.endswith(".CMD")][:1]
+        if programs:
+            put_cmd(proj, name, programs, log, verbose)
     except BuildError as e:
         e.log = log
         raise

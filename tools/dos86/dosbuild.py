@@ -20,17 +20,18 @@ The project:
   cz86gfx.version optional: pins the cz86gfx library (a release, or 'dev'); its
                    CZ86GFX.INC and CZ86GFX.L86 are put beside the sources
   cpmbuild.conf    optional, as for the CP/M toolchains: name, submit (another
-                   .SUB), binary, text, put
+                   .SUB), binary, text, put; and sys = A B, linked .CMDs that are
+                   GSX-86 drivers: each A.CMD is also copied to A.SYS
 
 All the lines run in one DOSBox session (tools/dos86/dosrun.py, headless) on a fresh
 copy of src/, so nothing stale can be linked. Its output is scanned for the tools' error messages
 (p100session.X86_ERRORS); LINKCMD writes a .CMD even with undefined symbols, so a
 failed build keeps only the listings.
 
-Writes into build/ (gitignored): <NAME>.CMD, the listings (*.LST, *.SYM, *.MAP) and
-<NAME>.OUT, the DOSBox transcript. Prints '  build/<NAME>.CMD <n> bytes' last, which
-tools/build.sh reads; then p100session.py build puts the .CMD on the cadzilla86
-machine's A:.
+Writes into build/ (gitignored): <NAME>.CMD, any sys .SYS, the listings (*.LST,
+*.SYM, *.MAP) and <NAME>.OUT, the DOSBox transcript. Prints '  build/<FILE> <n> bytes'
+for each program last; then p100session.py build puts the .CMD (or the .SYSs) on the
+cadzilla86 machine's A:.
 
 Exit status: 0 built, 1 the build failed, 2 couldn't run.
 """
@@ -45,8 +46,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "pascal100" / "scripts"))
 from dosrun import DosRunError, run  # noqa: E402
-from p100session import (BuildError, SetupError, remove_stale,  # noqa: E402
-                         x86_errors, x86_pin, x86_project)
+from p100session import (BuildError, SetupError, make_sys,  # noqa: E402
+                         remove_stale, x86_errors, x86_pin, x86_project, x86_sys)
 
 
 def transcript(text):
@@ -65,7 +66,8 @@ def build(proj):
     lines = [re.sub(r"(?i)^LINK86\b", "LINKCMD", ln) for ln in lines]
     src, out = proj / "src", proj / "build"
     out.mkdir(exist_ok=True)
-    remove_stale(out, binary + text + [f"{name}.OUT"])
+    sys_files = x86_sys(conf)
+    remove_stale(out, binary + sys_files + text + [f"{name}.OUT"])
     with tempfile.TemporaryDirectory(prefix="dosbuild-") as tmp:
         tmp = Path(tmp)
         for f in src.iterdir():
@@ -96,7 +98,8 @@ def build(proj):
                 raise BuildError(f"  {script.name} made no {p}")
             for f in hits:
                 shutil.copy(f, out / f.name)
-    return name, binary
+    make_sys(out, sys_files)
+    return name, binary + sys_files
 
 
 def main():
