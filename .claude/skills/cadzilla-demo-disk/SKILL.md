@@ -143,7 +143,7 @@ are `.CMD`s, so demodisk.py leaves them off its 8-bit disk.
 | File | What |
 |---|---|
 | `CADZ86.DSK` | pristine `CPM86SYS.DSK` (ASM86, GENCMD, DDT86, PIP, R/W), plus `build/*.CMD` of every `software/x86/` project with a `machine.toml` except hello86, and a `README.TXT` |
-| `CADZ86B.DSK` | an empty B: |
+| `CADZ86B.DSK` | B: of cadzilla86/286: a copy of `tools/pascal100/pristine/GSX86.DSK` (GSX-86's `GRAPHICS`, GSXTEST, DR Graph, DR Draw) plus ddcz86's `DDCZ*.SYS` and `ASSIGN.SYS`; with no GSX-86 driver project, an empty disk |
 | `cadzilla86.toml` | the 8086, CP/M-86 1.1, `host_bus = "16"`; programs on A: |
 | `cadzilla286.toml` | the 80286, CP/M-86 1.1, `host_bus = "16"`; programs on A: |
 | `cadzilla88.toml` | the 8088, CP/M 8-16, `host_bus = "8"`; `CADZ86.DSK` is B: |
@@ -164,7 +164,10 @@ cd demodisk && pascal100 cadzilla86.toml
   moves it into place only when `check_dsk86.py` passes. The exit codes are
   demodisk.py's.
 - The disk is nearly full (about 16K free): a new x86 program may need
-  something left off.
+  something left off. The GSX-86 set doesn't fit there, so it goes on B:
+  (about 160K free). An `R` that fills a disk now fails the run.
+- GSX-86 on the demo disk: `B:`, then `GRAPHICS`, then `GSXTEST` (or `GRAPH`,
+  `DRAW`). It isn't on cadzilla88, whose B: is `CADZ86.DSK`.
 - cz86gfx 1.8 and czdiag86 1.1 find the host bus themselves, so the same
   `.CMD`s run on all three machines.
 

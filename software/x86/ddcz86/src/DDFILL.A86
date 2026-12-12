@@ -1,0 +1,347 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; DDFILL.A86 -- CADzilla GSX-86 driver: filled area (opcode 9), the
+; polygon scan fill, spans, filled circles and outlines. The 8086 port of
+; ddcz's DDFILL.ASM.
+;
+; The ACRTC has no polygon fill (PAINT is a seed fill, which a picture
+; already on the screen would leak through), so polygons are filled here:
+; an edge table, one scan line at a time, the even-odd rule, each span a
+; one-raster filled rectangle. A span sets the pattern pointer to the
+; pixel's place in a 16x16 grid first, so halftones and hatches line up
+; from span to span and shape to shape.
+;
+; Scan line Y crosses an edge whose ends are at YLO < YHI if YLO <= Y <
+; YHI (the top end excluded, so a vertex between two edges counts once).
+; That leaves a polygon's top raster unfilled, so a filled area also gets
+; its perimeter -- except in XOR mode, where drawing the edge again would
+; take it away.
+;
+        INCLUDE CZ86GFX.INC
+;
+        PUBLIC  FAREA, FPOLY, FSPAN, FCIRC, OUTLN
+;
+        EXTRN   CTLW:NEAR, DRWCOL:NEAR, NOXOR:NEAR
+        EXTRN   USEPAT:NEAR, FPAT:NEAR, UDIV32:NEAR
+        EXTRN   CZMOVE:NEAR, CZLINE:NEAR, CZFRCT:NEAR, CZDOT:NEAR, CZWPR:NEAR
+;
+        DSEG                    ;(an EXTRN takes the segment it is in)
+        EXTRN   PTSIN:WORD, FCOL:BYTE, FSTYL:BYTE
+        CSEG
+;
+MAXE    EQU     48              ;the most polygon edges (vertices) filled
+;
+; ==== 9: Filled area =========================================================
+;
+FAREA:  MOV     AL,2            ;n = contrl(2)
+        CALL    CTLW
+        CMP     AX,2
+        JB      FAX             ;one point: nothing
+        MOV     FAN,AX
+        CMP     FSTYL,0
+        JE      FAOUT           ;hollow: the outline only
+        CALL    FPAT
+        CALL    USEPAT
+        MOV     AL,FCOL
+        CALL    DRWCOL
+        MOV     CX,FAN
+        MOV     SI,OFFSET PTSIN
+        CALL    FPOLY
+        CALL    NOXOR
+        JE      FAX             ;XOR: no perimeter
+FAOUT:  MOV     AL,1
+        CALL    USEPAT
+        MOV     AL,FCOL
+        CALL    DRWCOL
+        MOV     CX,FAN
+        MOV     SI,OFFSET PTSIN
+        JMP     OUTLN
+FAX:    RET
+;
+; ==== Outline ================================================================
+;
+; OUTLN -- the closed polygon of CX points at SI, in the current color and
+; pattern: every vertex and edge pixel drawn once (lines don't draw their
+; end points). Two points are a line with both ends.
+;
+OUTLN:  CMP     CX,2
+        JB      OLX
+        JE      OLTWO
+        MOV     DI,SI           ;the first point, to close on
+        DEC     CX
+        MOV     OLN,CX
+        MOV     BX,[SI]
+        MOV     CX,2[SI]
+        CALL    CZMOVE
+OL2:    ADD     SI,4
+        MOV     BX,[SI]
+        MOV     CX,2[SI]
+        CALL    CZLINE
+        DEC     OLN
+        JNZ     OL2
+        MOV     BX,[DI]
+        MOV     CX,2[DI]
+        JMP     CZLINE
+OLTWO:  MOV     BX,[SI]
+        MOV     CX,2[SI]
+        CALL    CZMOVE
+        MOV     BX,4[SI]
+        MOV     CX,6[SI]
+        CALL    CZLINE
+        JMP     CZDOT
+OLX:    RET
+;
+; ==== Spans ==================================================================
+;
+; FSPAN -- fill X = BX .. DX (BX <= DX) on raster Y = CX, the pattern
+; pointer first put at (X AND 15, Y AND 15). Keeps BX, CX, DX, SI, DI.
+;
+FSPAN:  PUSH    BX              ;Pr05 = (Y AND 15) * 1000H + (X AND 15) * 10H
+        PUSH    DX
+        MOV     AL,BL
+        MOV     AH,CL
+        AND     AX,0F0FH
+        SHL     AX,1
+        SHL     AX,1
+        SHL     AX,1
+        SHL     AX,1
+        MOV     BX,AX
+        MOV     AL,05H
+        CALL    CZWPR
+        POP     DX
+        POP     BX
+        CALL    CZMOVE
+        PUSH    BX
+        MOV     BX,DX
+        CALL    CZFRCT
+        POP     BX
+        RET
+;
+; ==== The polygon scan fill ==================================================
+;
+; FPOLY -- fill the polygon of CX points at SI (X,Y word pairs), the spans
+; only, in the current color and pattern. At most MAXE points are used.
+;
+; The edge table: each edge from point A to point B (the last back to the
+; first), but not the horizontal ones, as YLO, YHI, X (16.16, at YLO: the
+; fraction first), and the slope dX/dY (16.16).
+;
+FPOLY:  MOV     FPP,SI
+        CMP     CX,MAXE         ;at most MAXE
+        JBE     FP0
+        MOV     CX,MAXE
+FP0:    MOV     FPI,CX
+        MOV     FPA,SI
+        MOV     FPE,OFFSET ETAB
+        MOV     FNE,0
+        MOV     YMIN,7FFFH
+        MOV     YMAX,8000H
+FE1:    MOV     SI,FPA          ;B: the next point, or the first again
+        ADD     SI,4
+        DEC     FPI
+        JNZ     FE2
+        MOV     SI,FPP
+FE2:    MOV     FPB,SI
+        MOV     DI,FPA
+        MOV     AX,[DI]
+        MOV     EX1,AX
+        MOV     AX,2[DI]
+        MOV     EY1,AX
+        MOV     AX,[SI]
+        MOV     EX2,AX
+        MOV     AX,2[SI]
+        MOV     EY2,AX
+        CMP     AX,EY1          ;horizontal? skip it
+        JNE     FE3
+        JMP     FENX
+FE3:    JG      FE4             ;EY1 < EY2? else swap the ends
+        XCHG    AX,EY1
+        MOV     EY2,AX
+        MOV     AX,EX1
+        XCHG    AX,EX2
+        MOV     EX1,AX
+FE4:    MOV     DI,FPE          ;the record: YLO, YHI
+        MOV     AX,EY1
+        MOV     [DI],AX
+        MOV     AX,EY2
+        MOV     2[DI],AX
+        MOV     WORD PTR 4[DI],8000H    ;X = EX1 + 1/2
+        MOV     AX,EX1
+        MOV     6[DI],AX
+        MOV     BX,EY2          ;BX = dY = EY2 - EY1 (> 0)
+        SUB     BX,EY1
+        MOV     DX,EX2          ;DX = dX = EX2 - EX1
+        SUB     DX,EX1
+        MOV     ESGN,DH         ;(its sign, in the top bit)
+        OR      DX,DX
+        JNS     FE5
+        NEG     DX
+FE5:    XOR     AX,AX           ;slope = |dX| * 10000H / dY
+        CALL    UDIV32
+        TEST    ESGN,80H
+        JZ      FE6
+        NEG     DX
+        NEG     AX
+        SBB     DX,0
+FE6:    MOV     8[DI],AX
+        MOV     10[DI],DX
+        ADD     FPE,12          ;into the table
+        INC     FNE
+        MOV     AX,EY1          ;YMIN, YMAX
+        CMP     AX,YMIN
+        JGE     FE7
+        MOV     YMIN,AX
+FE7:    MOV     AX,EY2
+        CMP     AX,YMAX
+        JLE     FENX
+        MOV     YMAX,AX
+FENX:   MOV     AX,FPB
+        MOV     FPA,AX
+        CMP     FPI,0
+        JE      FS0
+        JMP     FE1
+;
+; The scan, from YMIN up to (not including) YMAX.
+FS0:    CMP     FNE,0
+        JNE     FS0A
+        RET
+FS0A:   MOV     AX,YMIN
+        MOV     FY,AX
+FS1:    MOV     AX,FY           ;FY < YMAX?
+        CMP     AX,YMAX
+        JL      FS1A
+        RET
+FS1A:   MOV     FNX,0           ;the crossings: the X of each edge it meets
+        MOV     DI,OFFSET ETAB
+        MOV     AL,FNE
+        MOV     FCNT,AL
+FS2:    MOV     AX,FY
+        CMP     AX,[DI]         ;FY < YLO: not yet
+        JL      FSNX
+        CMP     AX,2[DI]        ;FY < YHI: it crosses
+        JGE     FSNX
+        MOV     BL,FNX
+        XOR     BH,BH
+        SHL     BX,1
+        MOV     AX,6[DI]        ;X's whole part: the crossing
+        MOV     XSTAB[BX],AX
+        INC     FNX
+        MOV     AX,8[DI]        ;X += the slope
+        ADD     4[DI],AX
+        MOV     AX,10[DI]
+        ADC     6[DI],AX
+FSNX:   ADD     DI,12
+        DEC     FCNT
+        JNZ     FS2
+        CALL    XSORT
+        MOV     AL,FNX          ;fill between each pair of crossings
+        SHR     AL,1
+        JZ      FSNY
+        MOV     FCNT,AL
+        MOV     SI,OFFSET XSTAB
+FS3:    MOV     BX,[SI]         ;the left X
+        MOV     DX,2[SI]        ;the right X
+        MOV     CX,FY
+        CALL    FSPAN
+        ADD     SI,4
+        DEC     FCNT
+        JNZ     FS3
+FSNY:   INC     FY
+        JMP     FS1
+;
+; XSORT -- sort the FNX crossings at XSTAB, signed, smallest first
+; (a bubble sort: there are seldom more than four)
+;
+XSORT:  CMP     FNX,2
+        JB      XSX
+XSP:    MOV     XSW,0
+        MOV     CL,FNX
+        XOR     CH,CH
+        DEC     CX
+        MOV     SI,OFFSET XSTAB
+XSC:    MOV     AX,[SI]         ;this one
+        CMP     AX,2[SI]        ;the next smaller? swap them
+        JLE     XSN
+        XCHG    AX,2[SI]
+        MOV     [SI],AX
+        MOV     XSW,1
+XSN:    ADD     SI,2
+        LOOP    XSC
+        CMP     XSW,0
+        JNE     XSP
+XSX:    RET
+;
+; ==== Filled circles =========================================================
+;
+; FCIRC -- fill the circle of radius DX round X = BX, Y = CX: for each
+; raster from the centre out, the half-width W with W^2 + dY^2 <= r^2.
+; F = W^2 + dY^2 - r^2 is kept small, so it fits 16 bits: dY up one adds
+; 2dY - 1, W down one takes 2W - 1 off.
+;
+FCIRC:  MOV     FCX,BX
+        MOV     FCY,CX
+        MOV     FCR,DX
+        MOV     FCW,DX
+        MOV     FCDY,0
+        MOV     FCF,0
+FC1:    MOV     BX,FCX          ;BX = X - W, DX = X + W
+        SUB     BX,FCW
+        MOV     DX,FCX
+        ADD     DX,FCW
+        MOV     CX,FCY          ;the raster above the centre
+        ADD     CX,FCDY
+        CALL    FSPAN
+        CMP     FCDY,0          ;and below it (not the centre twice)
+        JE      FC2
+        MOV     CX,FCY
+        SUB     CX,FCDY
+        CALL    FSPAN
+FC2:    INC     FCDY            ;dY up one: done past the radius
+        MOV     AX,FCR
+        CMP     AX,FCDY
+        JGE     FC2A
+        RET
+FC2A:   MOV     AX,FCDY         ;F += 2dY - 1
+        SHL     AX,1
+        DEC     AX
+        ADD     FCF,AX
+FC3:    CMP     FCF,0           ;while F > 0: F -= 2W - 1, W down one
+        JLE     FC1
+        MOV     AX,FCW
+        SHL     AX,1
+        DEC     AX
+        SUB     FCF,AX
+        DEC     FCW
+        JMPS    FC3
+;
+        DSEG
+FAN     RW      1
+OLN     RW      1
+FPP     RW      1               ;the points
+FPI     RW      1               ;edges still to set up
+FPA     RW      1               ;this edge's two points
+FPB     RW      1
+FPE     RW      1               ;in the edge table
+FNE     RB      1               ;edges in it
+FNX     RB      1               ;crossings on this raster
+FCNT    RB      1
+XSW     RB      1
+ESGN    RB      1
+EX1     RW      1
+EY1     RW      1
+EX2     RW      1
+EY2     RW      1
+YMIN    RW      1
+YMAX    RW      1
+FY      RW      1
+FCX     RW      1
+FCY     RW      1
+FCR     RW      1
+FCW     RW      1
+FCDY    RW      1
+FCF     RW      1
+ETAB    RB      12*MAXE         ;the edge table
+XSTAB   RW      MAXE            ;the crossings
+;
+        END

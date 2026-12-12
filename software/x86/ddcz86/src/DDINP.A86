@@ -1,0 +1,385 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; DDINP.A86 -- CADzilla GSX-86 driver: input (opcodes 28-31, 33), all from
+; the CP/M console's keyboard. The 8086 port of ddcz's DDINP.ASM.
+;
+; The keyboard is read through BDOS function 6 with DL = 0FFH, which
+; returns a key or 0 at once and acts on none (BDOS 11, console status,
+; would take ^S as "stop output"). A key read while only checking (sample
+; mode) is kept in KBUF for the next read.
+;
+; Keys: an ANSI terminal's arrows (ESC [ A..D, or ESC O A..D) move 8
+; pixels, or 10 on a valuator; the WordStar keys ^E ^X ^S ^D move 1. Any
+; other key ends a request and is returned as its terminator. (An ESC that
+; isn't an arrow takes the next key with it: press ESC twice.)
+;
+;   locator   request: the graphic cursor (DDESC's overlay crosshair)
+;             from ptsin(1), (2), moved by the keys until a terminator.
+;             Sample: no cursor; a move returns the new point, a
+;             terminator returns the key, no key returns nothing.
+;   valuator  intin(2) is the start; up/down change it.
+;   choice    the keys 1-9.
+;   string    up to intin(2) keys, to RETURN; in request mode echoed on the
+;             screen at ptsin(1), (2) in the text attributes if intin(3).
+;
+        PUBLIC  LOCAT, VALUAT, CHOICE, STRNG, SINMD, INPINI
+;
+        EXTRN   CTLW:NEAR, INW:NEAR, PTW:NEAR, OUTW:NEAR, PTOUT:NEAR
+        EXTRN   SETC3:NEAR, SETC5:NEAR, RET1A:NEAR, RETAX:NEAR
+        EXTRN   GCAT:NEAR, GCOFF:NEAR, TXECHO:NEAR, CONIO:NEAR
+;
+        DSEG                    ;(an EXTRN takes the segment it is in)
+        EXTRN   CZXMAX:WORD, CZYMAX:WORD
+        CSEG
+;
+ASCESC  EQU     1BH
+ASCCR   EQU     0DH
+ASCBS   EQU     08H
+ASCDEL  EQU     7FH
+;
+; Open workstation: every class in request mode, the locator mid-screen
+INPINI: MOV     WORD PTR IMODE,0101H
+        MOV     WORD PTR IMODE+2,0101H
+        MOV     AX,CZXMAX
+        SHR     AX,1
+        MOV     LX,AX
+        MOV     AX,CZYMAX
+        SHR     AX,1
+        MOV     LY,AX
+        MOV     VAL,0
+        MOV     KBUF,0
+        RET
+;
+; ==== 33: Set input mode ======================================================
+;
+; intin(1) = the class (1 locator, 2 valuator, 3 choice, 4 string), intin(2)
+; = 1 request or 2 sample. Returns the mode set.
+SINMD:  MOV     AL,1
+        CALL    INW
+        OR      AH,AH
+        JNZ     SIX
+        DEC     AL
+        CMP     AL,4
+        JAE     SIX
+        MOV     BL,AL
+        XOR     BH,BH
+        MOV     AL,2
+        CALL    INW
+        CMP     AL,2
+        JE      SI1
+        MOV     AL,1
+SI1:    MOV     IMODE[BX],AL
+        JMP     RET1A
+SIX:    RET
+;
+; ==== 28: Input locator =======================================================
+;
+LOCAT:  MOV     AL,2            ;ptsin(1), (2): where to start, if given
+        CALL    CTLW
+        OR      AX,AX
+        JZ      LC0
+        MOV     AL,1
+        CALL    PTW
+        MOV     LX,AX
+        MOV     AL,2
+        CALL    PTW
+        MOV     LY,AX
+        XOR     DX,DX           ;(kept on the screen)
+        CALL    KMOVE
+LC0:    CMP     IMODE,2
+        JE      LCS
+LCR:    MOV     BX,LX           ;request: the cursor, moved by the keys
+        MOV     CX,LY
+        CALL    GCAT
+        CALL    KEY
+        OR      DL,DL
+        JZ      LCR2
+        CALL    KMOVE
+        JMPS    LCR
+LCR2:   PUSH    AX
+        CALL    GCOFF
+        POP     AX
+        CALL    RETKEY          ;intout(1) = the terminator
+LCPT:   MOV     DX,LX           ;ptsout(1), (2) = the point
+        MOV     AL,1
+        CALL    PTOUT
+        MOV     DX,LY
+        MOV     AL,2
+        CALL    PTOUT
+        MOV     AX,1
+        JMP     SETC3
+LCS:    CALL    KSAMP           ;sample: nothing, a move or a terminator
+        JZ      LCX
+        OR      DL,DL
+        JZ      RETKEY
+        CALL    KMOVE
+        JMPS    LCPT
+LCX:    RET
+;
+; RETKEY -- intout(1) = the key AL, contrl(5) = 1
+RETKEY: XOR     AH,AH
+        JMP     RETAX
+;
+; ==== 29: Input valuator ======================================================
+;
+VALUAT: CMP     IMODE+1,2
+        JE      VLS
+        MOV     AL,2            ;request: from intin(2)
+        CALL    INW
+        MOV     VAL,AX
+VLR:    CALL    KEY
+        OR      DL,DL
+        JZ      VLTRM
+        CALL    VMOVE
+        JMPS    VLR
+VLTRM:  XOR     AH,AH           ;intout(2) = the terminator
+        MOV     DX,AX
+        MOV     AL,2
+        CALL    OUTW
+        CALL    VOUT
+        MOV     AX,2
+        JMP     SETC5
+VLS:    CALL    KSAMP           ;sample
+        JZ      LCX
+        OR      DL,DL
+        JZ      VLTRM
+        CALL    VMOVE
+VOUT:   MOV     AX,VAL          ;intout(1) = the value
+        JMP     RETAX
+;
+; VMOVE -- up adds the step, down takes it off; an arrow's step is 10
+VMOVE:  MOV     AX,1
+        CMP     DH,8
+        JNE     VM1
+        MOV     AX,10
+VM1:    CMP     DL,2
+        JE      VM2
+        CMP     DL,1
+        JNE     VMX             ;left, right: nothing
+        JMPS    VM3
+VM2:    NEG     AX
+VM3:    ADD     VAL,AX
+VMX:    RET
+;
+; ==== 30: Input choice =========================================================
+;
+CHOICE: CMP     IMODE+2,2
+        JE      CHS
+CHR:    CALL    KGET            ;request: wait for 1-9
+        CALL    DIGIT
+        JC      CHR
+        JMP     RET1A
+CHS:    CALL    KREADY          ;sample
+        JZ      LCX
+        CALL    KGET
+        MOV     DL,AL
+        CALL    DIGIT
+        JC      CHS2
+        JMP     RET1A
+CHS2:   XOR     DH,DH           ;not a choice: intout(2) = the key
+        MOV     AL,2
+        CALL    OUTW
+        MOV     AX,2
+        JMP     SETC5
+;
+; DIGIT -- AL = 1-9 for the keys '1'-'9', NC; else CY
+DIGIT:  SUB     AL,'1'
+        JC      DGX
+        CMP     AL,9
+        CMC
+        JC      DGX
+        INC     AL
+DGX:    RET
+;
+; ==== 31: Input string =========================================================
+;
+STRNG:  MOV     AL,2            ;the longest: intin(2), at most 80
+        CALL    INW
+        CMP     AX,80
+        JBE     SG1
+        MOV     AX,80
+SG1:    MOV     SMAX,AL
+        MOV     SECHO,0
+        MOV     SCNT,0
+        MOV     AL,IMODE+3
+        MOV     SSAMP,AL
+        CMP     AL,2
+        JE      SG2
+        MOV     AL,3            ;request: echo if intin(3) (and a point)
+        CALL    INW
+        OR      AX,AX
+        JZ      SG2
+        MOV     AL,2
+        CALL    CTLW
+        OR      AX,AX
+        JZ      SG2
+        MOV     AL,1
+        CALL    PTW
+        MOV     SX,AX
+        MOV     AL,2
+        CALL    PTW
+        MOV     SY,AX
+        MOV     SECHO,1
+SG2:    MOV     AL,SCNT         ;full?
+        CMP     AL,SMAX
+        JAE     SGX
+        CMP     SSAMP,2         ;sample mode: only what's waiting
+        JNE     SG3
+        CALL    KREADY
+        JZ      SGX
+SG3:    CALL    KGET
+        CMP     AL,ASCCR
+        JE      SGX
+        CMP     AL,ASCBS
+        JE      STBS
+        CMP     AL,ASCDEL
+        JE      STBS
+        MOV     DL,AL           ;intout(n) = the key
+        XOR     DH,DH
+        INC     SCNT
+        MOV     AL,SCNT
+        CALL    OUTW
+        CMP     SECHO,0
+        JE      SG2
+        MOV     AL,DL           ;echo it, and move on a cell
+        CALL    STECHO
+        ADD     SX,AX
+        JMPS    SG2
+SGX:    MOV     AL,SCNT         ;contrl(5) = the length
+        XOR     AH,AH
+        JMP     SETC5
+STBS:   CMP     SCNT,0          ;back a key (and a cell)
+        JE      SG2
+        DEC     SCNT
+        CMP     SECHO,0
+        JE      SG2
+        MOV     AL,' '          ;size the cell, step back over it, blank it
+        CALL    STECHO
+        SUB     SX,AX
+        MOV     AL,' '
+        CALL    STECHO
+        JMPS    SG2
+;
+; STECHO -- echo AL at SX, SY; AX = the width of a cell
+STECHO: MOV     BX,SX
+        MOV     CX,SY
+        JMP     TXECHO
+;
+; ==== The keyboard =============================================================
+;
+; KREADY -- NZ if a key is waiting; KGET -- wait for it, AL = the key, 7
+; bits. Keep all but AX.
+KREADY: CMP     KBUF,0
+        JNE     KRY
+        PUSH    DX
+        MOV     DL,0FFH
+        CALL    CONIO
+        POP     DX
+        MOV     KBUF,AL
+KRY:    CMP     KBUF,0
+        RET
+KGET:   MOV     AL,KBUF
+        MOV     KBUF,0
+        OR      AL,AL
+        JNZ     KG2
+        PUSH    DX
+KG1:    MOV     DL,0FFH
+        CALL    CONIO
+        OR      AL,AL
+        JZ      KG1
+        POP     DX
+KG2:    AND     AL,7FH
+        RET
+;
+; KSAMP -- ZF if no key is waiting; else KEY's results, NZ
+KSAMP:  CALL    KREADY
+        JZ      KSX
+        CALL    KEY
+        PUSH    AX
+        MOV     AL,1
+        OR      AL,AL
+        POP     AX
+KSX:    RET
+;
+; KEY -- wait for a key: DL = 0 and AL = the key, or DL = a direction (1
+; up, 2 down, 3 left, 4 right) and DH = its step (8 for an arrow, 1 for
+; ^E^X^S^D). Clobbers SI.
+KEY:    CALL    KGET
+        CMP     AL,ASCESC
+        JE      KESC
+        MOV     DH,1
+        MOV     SI,OFFSET KTAB1
+        JMPS    KLOOK
+KESC:   CALL    KGET
+        CMP     AL,'['
+        JE      KESC2
+        CMP     AL,'O'
+        JE      KESC2
+        MOV     DL,0            ;not an arrow: ESC is the key
+        MOV     AL,ASCESC
+        RET
+KESC2:  CALL    KGET
+        MOV     DH,8
+        MOV     SI,OFFSET KTAB2
+KLOOK:  MOV     DL,1
+KL1:    CMP     AL,[SI]
+        JE      KL2
+        INC     SI
+        INC     DL
+        CMP     DL,5
+        JB      KL1
+        MOV     DL,0
+KL2:    RET
+;
+; KMOVE -- move LX, LY DH pixels in direction DL (0: none), kept on the
+; screen
+KMOVE:  MOV     AL,DH
+        XOR     AH,AH
+        CMP     DL,2
+        JE      KM1
+        CMP     DL,3
+        JNE     KM2
+KM1:    NEG     AX
+KM2:    CMP     DL,3            ;up, down: Y; left, right: X
+        JAE     KM3
+        ADD     AX,LY
+        MOV     BX,CZYMAX
+        CALL    CLAMP
+        MOV     LY,AX
+        OR      DL,DL           ;DL = 0: X too (unmoved)
+        JNZ     KMX
+        XOR     AX,AX
+KM3:    ADD     AX,LX
+        MOV     BX,CZXMAX
+        CALL    CLAMP
+        MOV     LX,AX
+KMX:    RET
+;
+; CLAMP -- AX kept to 0..BX
+CLAMP:  OR      AX,AX
+        JNS     CLP1
+        XOR     AX,AX           ;negative
+        RET
+CLP1:   CMP     AX,BX           ;over the top?
+        JBE     CLP2
+        MOV     AX,BX
+CLP2:   RET
+;
+        DSEG
+KTAB1   DB      05H,18H,13H,04H ;^E ^X ^S ^D
+KTAB2   DB      'A','B','D','C' ;up, down, left, right
+;
+IMODE   RB      4               ;each class: 1 request, 2 sample
+LX      RW      1               ;the locator
+LY      RW      1
+VAL     RW      1               ;the valuator
+KBUF    RB      1               ;a key read ahead, or 0
+SMAX    RB      1               ;string input: the longest
+SCNT    RB      1               ;the keys so far
+SECHO   RB      1               ;1: echo them
+SSAMP   RB      1
+SX      RW      1               ;where the next echo goes
+SY      RW      1
+;
+        END

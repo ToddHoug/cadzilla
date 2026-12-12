@@ -1,0 +1,10 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; DM800.A86 -- ddcz86 mode module: DDCZ800 drives 800x600 (cz86gfx CZM800).
+;
+        DSEG
+        PUBLIC  DMDESC
+        EXTRN   CZM800:BYTE
+DMDESC  DW      OFFSET CZM800
+        END

@@ -1,0 +1,10 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; DM640.A86 -- ddcz86 mode module: DDCZ640 drives 640x480 (cz86gfx CZM640).
+;
+        DSEG
+        PUBLIC  DMDESC
+        EXTRN   CZM640:BYTE
+DMDESC  DW      OFFSET CZM640
+        END

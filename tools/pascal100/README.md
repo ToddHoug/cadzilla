@@ -48,6 +48,8 @@ tools/pascal100/
     EMPTY.DSK                B: blank (all E5), copied as SCRATCH.DSK
     cdos86.toml              the cdos BUILD machine: Concurrent DOS 8-16 4.1, 80286
     CDOS816.DSK              its 36 MB Q540 hard disk; DRI's CPM86PR2.ZIP tools on C:
+    GSX86.DSK                GSX-86 1.3 (GRAPHICS.CMD), GSXTEST 2, DR Graph, DR Draw
+    GSX86TST.DSK             DRI's GSX-86 test suite (RUN, TESTGIOS, MODETEST, SCRNxx)
   scripts/
     sync_pristine.sh         pristine -> a work/ dir: every run machine (+ the project's
                              machine.toml) and one set of disks;
@@ -58,6 +60,13 @@ tools/pascal100/
     make_cdos86.py           remakes CDOS816.DSK from pascal100's disk + CPM86PR2.ZIP
     make_cdos1fd.py          makes CDOS1FD.DSK: the XIOS kit on CDOS816.DSK, rebuilt for
                              the Disk 1 machine, + our loader
+    fetch_upstream.sh        fills and checks upstream/ (the GSX-86 archives, pinned SHA-256s)
+    make_gsx86disk.py        makes GSX86.DSK and GSX86TST.DSK from upstream/
+    install_gsx86.py         a gsx86-runtime project's work/: GRAPHICS.CMD + ASSIGN.SYS on
+                             A:, copies of the GSX-86 disks (run by tools/build.sh)
+    gsxshots.py              every GSXTEST screen as a PNG (ddcz86 here, or ddcz on
+                             altairsim), and a pixel compare of two sets
+  upstream/                  gitignored cache of the GSX-86 archives; README.md lists them
   cdos1fd/
     CDOS1LDR.A86             CDOS1FD.DSK's boot loader (track 0), RASM86 source
 ```

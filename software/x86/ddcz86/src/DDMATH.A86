@@ -1,0 +1,96 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; DDMATH.A86 -- CADzilla GSX-86 driver: arithmetic. The 8086 port of
+; ddcz's DDMATH.ASM: the 8086 multiplies and divides for itself, so what
+; is left is the 32 / 16 divide, the sine and a fixed-point multiply.
+;
+        PUBLIC  UDIV32, ISIN, ICOS, SMULQ
+;
+        CSEG
+;
+; UDIV32 -- DX:AX = DX:AX / BX, unsigned 32 / 16 -> 32 (BX > 0). Keeps BX.
+;
+UDIV32: PUSH    CX
+        MOV     CX,AX           ;the high word first, then the low
+        MOV     AX,DX
+        XOR     DX,DX
+        DIV     BX
+        XCHG    AX,CX           ;CX = the high quotient, AX = the low word
+        DIV     BX              ;(DX = the remainder so far)
+        MOV     DX,CX
+        POP     CX
+        RET
+;
+; ISIN -- AX = sin(AX degrees) * 32767; ICOS -- the cosine. Any angle.
+; Keep all but AX.
+;
+ICOS:   ADD     AX,90
+ISIN:   PUSH    BX
+        PUSH    DX
+IS0:    OR      AX,AX           ;into 0-359
+        JNS     IS1
+        ADD     AX,360
+        JMPS    IS0
+IS1:    XOR     DX,DX
+        MOV     BX,360
+        DIV     BX
+        MOV     AX,DX
+        XOR     DX,DX           ;DL = 1: negative (180-359)
+        CMP     AX,180
+        JB      IS2
+        SUB     AX,180
+        INC     DX
+IS2:    CMP     AX,91           ;0-179: over 90 is 180 - it
+        JB      IS3
+        NEG     AX
+        ADD     AX,180
+IS3:    SHL     AX,1
+        MOV     BX,AX
+        MOV     AX,SINTAB[BX]
+        OR      DX,DX
+        JZ      IS4
+        NEG     AX
+IS4:    POP     DX
+        POP     BX
+        RET
+;
+; SMULQ -- AX = CX * AX / 32768, rounded: CX a length (0-7FFFH), AX a
+; signed fraction from ISIN/ICOS. Keeps all but AX.
+;
+SMULQ:  PUSH    DX
+        PUSH    BX
+        MOV     BX,AX           ;(its sign)
+        OR      AX,AX
+        JNS     SQ1
+        NEG     AX
+SQ1:    MUL     CX              ;DX:AX = |AX| * CX, + 4000H, then >> 15
+        ADD     AX,4000H
+        ADC     DX,0
+        SHL     AX,1
+        RCL     DX,1
+        MOV     AX,DX
+        OR      BX,BX
+        JNS     SQ2
+        NEG     AX
+SQ2:    POP     BX
+        POP     DX
+        RET
+;
+        DSEG
+;
+; sin(0-90 degrees) * 32767
+SINTAB  DW      0,572,1144,1715,2286,2856,3425,3993
+        DW      4560,5126,5690,6252,6813,7371,7927,8481
+        DW      9032,9580,10126,10668,11207,11743,12275,12803
+        DW      13328,13848,14364,14876,15383,15886,16383,16876
+        DW      17364,17846,18323,18794,19260,19720,20173,20621
+        DW      21062,21497,21925,22347,22762,23170,23571,23964
+        DW      24351,24730,25101,25465,25821,26169,26509,26841
+        DW      27165,27481,27788,28087,28377,28659,28932,29196
+        DW      29451,29697,29934,30162,30381,30591,30791,30982
+        DW      31163,31335,31498,31650,31794,31927,32051,32165
+        DW      32269,32364,32448,32523,32587,32642,32687,32722
+        DW      32747,32762,32767
+;
+        END

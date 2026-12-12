@@ -1,0 +1,10 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; DM1K.A86 -- ddcz86 mode module: DDCZ1K drives 1024x768 (cz86gfx CZM1K).
+;
+        DSEG
+        PUBLIC  DMDESC
+        EXTRN   CZM1K:BYTE
+DMDESC  DW      OFFSET CZM1K
+        END

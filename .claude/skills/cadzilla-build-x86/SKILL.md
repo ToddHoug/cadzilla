@@ -78,6 +78,13 @@ software/x86/<name>/build.sh --verify        # both, and compare the .CMDs
 3. On cadzilla86, `p100session.py build` `R`s the `.CMD` onto `A:`. Its
    session goes to `build/<NAME>.LOG`.
 
+**`cpmbuild.conf`** (optional) takes `name`, `submit`, `binary`, `text` and
+`put`, as for the CP/M toolchains, and `sys` for GSX-86 drivers:
+`sys = DDCZ1K DDCZ800 DDCZ640`. Each `build/<NAME>.CMD` named there is copied
+to `<NAME>.SYS`, byte for byte, on both hosts. The `.CMD` stays in `build/`,
+but the `.SYS` files are what go onto `A:`. `--verify` compares both
+(`tools/dos86/README.md`, "GSX-86 drivers: `sys`").
+
 **Exit 1** means the build failed. It prints RASM86's `** ERROR NO:` lines and
 error count, `NO FILE`, the linker's `Undefined ... Referenced in` table, or an
 unknown command (DOS's `Illegal command`, CDOS's `Command not found`). No
@@ -153,7 +160,11 @@ board_get {id: "cad0"}
     `FOO.SYM`. `$` options route the outputs, e.g. `RASM86 FOO $PZ SZ` makes
     no listing or symbol file.
   - `LINK86 FOO,BAR` writes `FOO.CMD`. Use `LINK86 OUT=FOO,BAR` to name the
-    output. Link options go in brackets, e.g. `[MAP]`.
+    output. Link options go in brackets, e.g. `[MAP]`. A file takes only one
+    bracket group, so a library's options go together:
+    `LIB.L86[S,DATA[ADD[0C],MAX[FFF]]]`. Or put them on the output name:
+    `OUT[DATA[ADD[0C],MAX[FFF]]]=FOO,LIB.L86[S]`. Writing
+    `LIB.L86[S] [DATA[...]]` is a `SYNTAX ERROR`, and the build fails.
   - `LIB86` builds `.LIB` libraries.
 - **The CPU is an 8086.** Use no 80186/286 instructions, even though cdos86's
   80286 would run them.
@@ -179,3 +190,21 @@ it in `cz86gfx.version` (a release, or `dev` for the library's own `build/`), ha
   addresses it through CS (a `CS:` prefix in the listing): the symptom is a
   variable that reads back wrong.
 - Build the library first (`software/x86/cz86gfx/build.sh`) when a project pins `dev`.
+
+## GSX-86 drivers (`software/x86/ddcz86`)
+
+A GSX-86 driver is a `.CMD` renamed `.SYS` and loaded by GDOS 1.3
+(`GRAPHICS.CMD`). `software/x86/ddcz86` builds three (README beside it;
+`docs/design/gsx86-driver.md` has the GDOS calling convention).
+- **`cpmbuild.conf` `sys = DDCZ1K DDCZ800 DDCZ640`** makes the `.SYS`
+  files (the `cpmbuild.conf` paragraph above).
+- **A segment fixup is required.** GDOS 1.3's loader always reads a fixup
+  record after the groups, so a `.SYS` with none fails with `GIOS load error
+  on Id 0000h`. `MOV AX,SEG <data label>` makes one, and also gives the driver
+  its data group.
+- **The `gsx86-runtime` file** has `tools/build.sh` put `GRAPHICS.CMD` and
+  `src/ASSIGN.SYS` on `A:`, and copies of `GSX86.DSK`/`GSX86TST.DSK` in
+  `work/` (mount one as `fd0:drive1` for B:).
+- **`tools/pascal100/scripts/gsxshots.py`** runs every GSXTEST screen
+  headlessly and compares two sets (ddcz86 on pascal100 against ddcz on
+  altairsim).

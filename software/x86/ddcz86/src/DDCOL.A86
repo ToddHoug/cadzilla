@@ -1,0 +1,168 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; DDCOL.A86 -- CADzilla GSX-86 driver: the color table (opcodes 14, 26).
+; The 8086 port of ddcz's DDCOL.ASM.
+;
+; GSX colors are RGB in tenths of a percent, 0-1000; the Bt453 takes 0-255
+; a channel. Every one of the 256 indexes is a palette entry: setting one
+; recolors what is already drawn in it.
+;
+; The table holds one byte a channel, as ddcz's does: what was asked for,
+; in quarters of a tenth of a percent (0-250). Inquire color representation
+; gives that back "as set" (to within 2 tenths of a percent), and works out
+; "as realized" from it the way the DAC was set.
+;
+        PUBLIC  SCOLR, QCOLR, PALINI
+;
+        EXTRN   INW:NEAR, OUTW:NEAR, SETC5:NEAR, LDCOL:NEAR
+        EXTRN   CZPALS:NEAR
+;
+        CSEG
+;
+; ==== Open workstation: GSX's default colors ================================
+;
+; 0 black, 1 red, 2 green, 3 blue, 4 cyan, 5 yellow, 6 magenta, 7-255 white
+;
+PALINI: MOV     PIX,0
+PI1:    MOV     AL,PIX
+        MOV     SI,OFFSET DEFW  ;7 up: white
+        CMP     AL,8
+        JAE     PI2
+        XOR     AH,AH           ;SI = DEFTAB + 3 * index
+        MOV     SI,AX
+        SHL     SI,1
+        ADD     SI,AX
+        ADD     SI,OFFSET DEFTAB
+PI2:    MOV     DI,OFFSET RGBQ  ;the three channels to set
+        MOV     CX,3
+        CLD
+        REP     MOVSB
+        MOV     AL,PIX
+        CALL    SETIDX
+        INC     PIX
+        JNZ     PI1
+        RET
+;
+; ==== 14: Set color representation ==========================================
+;
+; intin(1) = the index (out of range: nothing done), intin(2)-(4) = R, G,
+; B, each 0-1000.
+;
+SCOLR:  MOV     AL,1
+        CALL    INW
+        OR      AH,AH
+        JNZ     SCX             ;not 0-255: no operation
+        MOV     PIX,AL
+        MOV     DI,OFFSET RGBQ
+        MOV     DL,2            ;intin(2..4)
+SC1:    MOV     AL,DL
+        CALL    INW
+        OR      AX,AX
+        JNS     SC2
+        XOR     AX,AX           ;negative: 0
+SC2:    CMP     AX,1000
+        JBE     SC3
+        MOV     AX,1000         ;over: 1000
+SC3:    ADD     AX,2            ;q = (t + 2) / 4
+        SHR     AX,1
+        SHR     AX,1
+        MOV     [DI],AL
+        INC     DI
+        INC     DL
+        CMP     DL,5
+        JB      SC1
+        MOV     AL,PIX
+;
+; SETIDX -- give index AL the color RGBQ: into the table and the DAC
+SETIDX: MOV     PIX,AL
+        CALL    QADDR           ;DI = the table's entry
+        MOV     SI,OFFSET RGBQ
+        MOV     CX,3
+SI1:    MOV     AL,[SI]         ;the table: q
+        MOV     [DI],AL
+        INC     DI
+        CALL    Q2V             ;the DAC: q * 255 / 250
+        MOV     [SI],AL         ;(RGBQ now holds the DAC's value)
+        INC     SI
+        LOOP    SI1
+        MOV     BL,RGBQ         ;BL/BH/CL = R/G/B
+        MOV     BH,RGBQ+1
+        MOV     CL,RGBQ+2
+        MOV     AL,PIX
+        JMP     CZPALS
+SCX:    RET
+;
+; Q2V -- AL = q (0-250) * 255 / 250, the DAC's 0-255. Keeps all but AX.
+Q2V:    PUSH    BX
+        MOV     BL,255
+        MUL     BL
+        MOV     BL,250
+        DIV     BL
+        POP     BX
+        RET
+;
+; QADDR -- DI = the table entry for index PIX
+QADDR:  MOV     AL,PIX
+        XOR     AH,AH
+        MOV     DI,AX
+        SHL     DI,1
+        ADD     DI,AX
+        ADD     DI,OFFSET COLQ
+        RET
+;
+; ==== 26: Inquire color representation =======================================
+;
+; intin(1) = the index (out of range: 255), intin(2) = 0 for the values
+; set, 1 for those realized. intout(1) = the index, (2)-(4) = R, G, B.
+;
+QCOLR:  MOV     AL,1
+        CALL    INW
+        CALL    LDCOL
+        MOV     PIX,AL
+        XOR     AH,AH
+        MOV     DX,AX
+        MOV     AL,1
+        CALL    OUTW
+        MOV     AL,2
+        CALL    INW
+        MOV     QFLG,AX
+        CALL    QADDR
+        MOV     SI,DI
+        MOV     CL,2
+QC1:    MOV     AL,[SI]
+        INC     SI
+        XOR     AH,AH
+        CMP     QFLG,0
+        JNE     QC3
+        SHL     AX,1            ;as set: q * 4
+        SHL     AX,1
+        JMPS    QC2
+QC3:    CALL    Q2V             ;as realized: the DAC's v * 1000 / 255
+        XOR     AH,AH
+        MOV     DX,1000
+        MUL     DX
+        MOV     BX,255
+        DIV     BX
+QC2:    MOV     DX,AX
+        MOV     AL,CL
+        CALL    OUTW
+        INC     CL
+        CMP     CL,5
+        JB      QC1
+        MOV     AX,4
+        JMP     SETC5
+;
+        DSEG
+;
+; (quarters of a tenth of a percent: 250 = 100%)
+DEFTAB  DB      0,0,0, 250,0,0, 0,250,0, 0,0,250
+        DB      0,250,250, 250,250,0, 250,0,250
+DEFW    DB      250,250,250
+;
+PIX     RB      1
+QFLG    RW      1
+RGBQ    RB      3               ;R, G, B being set (q, then the DAC's v)
+COLQ    RB      3*256           ;as set, 0-250 (quarters of a tenth of a %)
+;
+        END

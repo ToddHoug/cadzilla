@@ -1,0 +1,435 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; DDCZ.A86 -- CADzilla GSX-86 screen driver (GIOS): entry, dispatch, the
+; workstation functions and the state and helpers the other modules share.
+; The 8086 port of software/rmac/ddcz's DDCZ.ASM, on cz86gfx.
+;
+; The driver is built with RASM86 + LINK86 into a .CMD, renamed .SYS
+; (cpmbuild.conf sys), from these modules and the cz86gfx library; one mode
+; module (DM1K, ...) says which display mode this copy drives (DDCZ86.SUB):
+;   DDCZ    entry, dispatch, opcodes 1-4 and 32, shared state and helpers
+;   DDATTR  attribute setters (12, 13, 15-25) and the pattern RAM
+;   DDPRIM  polyline, polymarker, text, cell array, GDPs (6-8, 10, 11)
+;   DDFILL  filled area (9): the polygon scan fill, spans, filled circles
+;   DDCOL   the color table (14, 26)
+;   DDESC   escape (5): alpha text on the CP/M console, graphic cursor
+;   DDINP   input (28-31, 33): locator, valuator, choice, string, by keyboard
+;   DDMATH  sine, 32-bit divide
+;
+; GDOS 1.3 (GRAPHICS.CMD) loads the driver into its own memory and CALLFs
+; its code group at offset 0 -- DDCZ, so this module links first -- with
+; the program's registers: DS:DX = the GSX parameter block, five far
+; pointers to contrl, intin, ptsin, intout and ptsout. Every element is a
+; 16-bit word; the GSX spec numbers them from 1, so contrl(1) is the word
+; at contrl+0. Coordinates arrive in device units (GDOS has scaled them
+; from NDC), origin bottom-left -- czgfx's own orientation, so they go to
+; cz86gfx as they are. The driver returns with RETF.
+;
+; The driver runs on its own stack, in its data group, which it finds by
+; a segment fixup (MOV AX,SEG): GDOS 1.3 applies a .CMD's fixups, and its
+; loader needs the file to have a fixup record -- with none it fails at the
+; end of the file ("GIOS load error"). GDOS builds a base page at the start
+; of the data group, where LINK86 leaves 100H bytes for one.
+; (docs/design/gsx86-driver.md has the interface and the loading rules.)
+;
+; On entry the driver copies contrl, ptsin and intin into its own data
+; group, and on the way out it copies contrl(3) and contrl(5) back, and
+; that many ptsout points and intout words: so every module works on near
+; arrays, DS = ES = SS = the data group throughout, as ddcz works on its
+; arrays through HL. At most NPTS points and NINTIN intin words are taken;
+; contrl(2) and contrl(4) are cut to that.
+;
+; Every primitive sets its own color (DRWCOL) and pattern (USEPAT) before
+; drawing: they share the ACRTC's CL1 and pattern RAM.
+;
+; Registers: cz86gfx takes X in BX, Y in CX, a color in AL, and keeps BX,
+; CX, SI and DI. The helpers below keep all but AX.
+;
+        INCLUDE CZ86GFX.INC
+;
+        PUBLIC  DDCZ
+        PUBLIC  SETC3, SETC5, RET1A, RETAX, LDCOL, DRWCOL, NOXOR, SETWM
+        PUBLIC  CTLW, INW, PTW, OUTW, PTOUT
+;
+        EXTRN   CZINIT:NEAR, CZCLS:NEAR, CZWAIT:NEAR
+        EXTRN   CZOCLS:NEAR, CZOVON:NEAR, CZOPAL:NEAR, CZCOL:NEAR
+        EXTRN   PLINE:NEAR, PMARK:NEAR, TEXT:NEAR, CELLA:NEAR, GDP:NEAR
+        EXTRN   FAREA:NEAR
+        EXTRN   SCHH:NEAR, SCUP:NEAR, SLTYP:NEAR, SLWID:NEAR, SLCOL:NEAR
+        EXTRN   SMTYP:NEAR, SMHGT:NEAR, SMCOL:NEAR, STFNT:NEAR, STCOL:NEAR
+        EXTRN   SFINT:NEAR, SFSTY:NEAR, SFCOL:NEAR, ATRINI:NEAR
+        EXTRN   SCOLR:NEAR, QCOLR:NEAR, PALINI:NEAR
+        EXTRN   ESCAPE:NEAR, ESCINI:NEAR, GCOFF:NEAR
+        EXTRN   LOCAT:NEAR, VALUAT:NEAR, CHOICE:NEAR, STRNG:NEAR
+        EXTRN   SINMD:NEAR, INPINI:NEAR
+;
+        DSEG                    ;(an EXTRN takes the segment it is in)
+        EXTRN   DMDESC:WORD     ;mode module: DW OFFSET the mode descriptor
+        EXTRN   CZXMAX:WORD, CZYMAX:WORD, CZDM:BYTE, CZMBUS:BYTE
+        PUBLIC  CONTRL, INTIN, PTSIN, INTOUT, PTSOUT, INBASE
+        PUBLIC  WMODE, LCOL, LTYPE, MCOL, MTYPE, MHGT
+        PUBLIC  TCOL, TFONT, TSCAL, TDIR, TREQH, FCOL, FSTYL, FINDX, PSTATE
+        CSEG
+;
+BDOS    EQU     224
+NOPS    EQU     33              ;GSX opcodes 1-33
+NCTRL   EQU     12              ;contrl words taken
+NPTS    EQU     1024            ;ptsin points taken, at most
+NINTIN  EQU     1024            ;intin words taken, at most
+NINTOUT EQU     128             ;intout words given back, at most
+NPTSOUT EQU     8               ;ptsout points given back, at most
+;
+; ==== Entry ================================================================
+;
+DDCZ:   PUSH    BP              ;GDOS keeps the rest itself
+        PUSH    DS
+        PUSH    ES
+        MOV     AX,SEG STKTOP   ;our data group (a fixup GDOS applies)
+        MOV     ES,AX
+        MOV     SI,DX           ;keep the block's five far pointers
+        MOV     DI,OFFSET PCTRL
+        MOV     CX,10
+        CLD
+        REP     MOVSW
+        MOV     DS,AX
+        MOV     OLDSS,SS        ;onto our own stack
+        MOV     OLDSP,SP
+        MOV     SS,AX           ;(MOV SS holds off interrupts for one
+        MOV     SP,OFFSET STKTOP ; instruction)
+        CALL    COPYIN
+        XOR     AX,AX           ;nothing returned unless a function says so
+        MOV     CONTRL+4,AX
+        MOV     CONTRL+8,AX
+        MOV     INBASE,OFFSET INTIN
+        MOV     AX,CONTRL       ;the opcode, contrl(1)
+        DEC     AX
+        CMP     AX,NOPS
+        JAE     DDRET           ;0 or over 33: no action
+        OR      AX,AX
+        JZ      DDOP            ;open workstation: always
+        CMP     NOBRD,0
+        JNE     DDRET           ;no board: nothing else
+DDOP:   SHL     AX,1
+        MOV     BX,AX
+        CALL    CS:OPTAB[BX]
+DDRET:  CALL    COPYOUT
+        MOV     SS,OLDSS        ;back to GDOS's stack
+        MOV     SP,OLDSP
+        POP     ES
+        POP     DS
+        POP     BP
+        XOR     AX,AX
+        RETF
+;
+OPTAB   DW      OPEN, CLOSE, CLEAR, UPDATE, ESCAPE      ;1-5
+        DW      PLINE, PMARK, TEXT, FAREA, CELLA        ;6-10
+        DW      GDP, SCHH, SCUP, SCOLR, SLTYP           ;11-15
+        DW      SLWID, SLCOL, SMTYP, SMHGT, SMCOL       ;16-20
+        DW      STFNT, STCOL, SFINT, SFSTY, SFCOL       ;21-25
+        DW      QCOLR, NOOP, LOCAT, VALUAT, CHOICE      ;26-30 (27: no read-back)
+        DW      STRNG, SWRMOD, SINMD                    ;31-33
+;
+NOOP:   RET
+;
+; COPYIN -- contrl, ptsin and intin from the program into ours: NCTRL
+; contrl words; contrl(2) points (at least 4: the GDPs read ptsin(1)-(7)
+; whatever contrl(2) says); contrl(4) intin words (at least 16).
+;
+COPYIN: LES     SI,DWORD PTR PCTRL
+        MOV     DI,OFFSET CONTRL
+        MOV     CX,NCTRL
+        CALL    FARIN
+        MOV     AX,CONTRL+2     ;ptsin
+        CMP     AX,NPTS
+        JBE     CI1
+        MOV     AX,NPTS
+        MOV     CONTRL+2,AX
+CI1:    CMP     AX,4
+        JAE     CI2
+        MOV     AX,4
+CI2:    SHL     AX,1
+        MOV     CX,AX
+        LES     SI,DWORD PTR PPTSIN
+        MOV     DI,OFFSET PTSIN
+        CALL    FARIN
+        MOV     AX,CONTRL+6     ;intin
+        CMP     AX,NINTIN
+        JBE     CI3
+        MOV     AX,NINTIN
+        MOV     CONTRL+6,AX
+CI3:    CMP     AX,16
+        JAE     CI4
+        MOV     AX,16
+CI4:    MOV     CX,AX
+        LES     SI,DWORD PTR PINTIN
+        MOV     DI,OFFSET INTIN
+;
+; FARIN -- CX words from ES:SI to DS:DI; ES = DS after.
+FARIN:  PUSH    DS              ;swap DS and ES
+        PUSH    ES
+        POP     DS
+        POP     ES
+        CLD
+        REP     MOVSW
+        PUSH    ES
+        POP     DS
+        RET
+;
+; COPYOUT -- contrl(3), contrl(5), and that many ptsout points and intout
+; words, back to the program.
+;
+COPYOUT: LES    DI,DWORD PTR PCTRL
+        MOV     AX,CONTRL+4
+        MOV     ES:4[DI],AX
+        MOV     AX,CONTRL+8
+        MOV     ES:8[DI],AX
+        CLD
+        MOV     CX,CONTRL+8     ;intout
+        CMP     CX,NINTOUT
+        JBE     CO1
+        MOV     CX,NINTOUT
+CO1:    LES     DI,DWORD PTR PINTOUT
+        MOV     SI,OFFSET INTOUT
+        REP     MOVSW
+        MOV     CX,CONTRL+4     ;ptsout
+        CMP     CX,NPTSOUT
+        JBE     CO2
+        MOV     CX,NPTSOUT
+CO2:    SHL     CX,1
+        LES     DI,DWORD PTR PPTSOUT
+        MOV     SI,OFFSET PTSOUT
+        REP     MOVSW
+        PUSH    DS
+        POP     ES
+        RET
+;
+; ==== 1: Open workstation ===================================================
+;
+; If no host bus protocol works (cz86gfx CZINIT: CY, no board or a board
+; set for neither), the CZMBUS message goes to the console and every other
+; function does nothing; Open still answers, so GDOS has its scale.
+OPEN:   MOV     NOBRD,0
+        MOV     SI,DMDESC       ;this driver's mode
+        CALL    CZINIT          ;board, palette, drawing defaults; clear to 0
+        JNC     OPEN1
+        MOV     NOBRD,1
+        MOV     DX,OFFSET CZMBUS
+        MOV     CL,9
+        INT     BDOS
+        JMPS    OPEN2
+OPEN1:  CALL    PALINI          ;GSX's default color table
+        MOV     BX,0FFFFH       ;the overlay (the graphic cursor) in white
+        MOV     CL,0FFH
+        CALL    CZOPAL
+        CALL    CZOCLS
+        CALL    CZOVON
+        CALL    ESCINI          ;alpha cursor, no graphic cursor
+        CALL    INPINI          ;input: request mode, locator mid-screen
+        MOV     PSTATE,0        ;the pattern RAM: unknown
+        MOV     AX,1            ;writing mode 1, replace, clipped
+        CALL    SETWM
+        CALL    ATRINI          ;the attributes from intin(2)-(10)
+OPEN2:  MOV     SI,OFFSET OWTAB ;intout(1)-(45): what this device can do
+        MOV     DI,OFFSET INTOUT
+        MOV     CX,45
+        CLD
+        REP     MOVSW
+        MOV     AX,CZXMAX       ;intout(1), (2): the largest X and Y
+        MOV     INTOUT,AX
+        MOV     AX,CZYMAX
+        MOV     INTOUT+2,AX
+        MOV     SI,OFFSET OWPTS ;ptsout(1)-(12): size limits
+        MOV     DI,OFFSET PTSOUT
+        MOV     CX,12
+        REP     MOVSW
+        MOV     AX,6
+        CALL    SETC3
+        MOV     AX,45
+        JMP     SETC5
+;
+; ==== 2: Close workstation; 3: Clear workstation =================================
+;
+CLOSE:
+CLEAR:  CALL    GCOFF           ;the graphic cursor goes with the picture
+        CALL    CZOCLS
+        XOR     AL,AL           ;the background, color 0
+        JMP     CZCLS
+;
+; ==== 4: Update workstation =================================================
+;
+UPDATE: JMP     CZWAIT          ;let the ACRTC finish what it was given
+;
+; ==== 32: Set writing mode ==================================================
+;
+; 1 replace, 2 transparent, 3 XOR, 4 erase (anything else: replace). Erase
+; draws in color 0, the background (DRWCOL), with transparent gaps. The
+; area mode stays AMCLIP: everything is clipped to the screen.
+SWRMOD: MOV     AL,1
+        CALL    INW
+        CALL    SETWM
+        JMP     RET1A
+;
+; SETWM -- writing mode AX (out of range: 1); AL = the mode set. Keeps all
+; but AX.
+SETWM:  CMP     AX,1
+        JB      SWREP
+        CMP     AX,4
+        JBE     SW1
+SWREP:  MOV     AX,1
+SW1:    MOV     WMODE,AL
+        PUSH    BX
+        MOV     BX,AX
+        MOV     AL,WMBITS-1[BX] ;this mode's drawing-mode bits
+        OR      AL,AMCLIP
+        MOV     CZDM,AL
+        POP     BX
+        MOV     AL,WMODE
+        RET
+;
+; ==== Helpers ===============================================================
+;
+; DRWCOL -- set the drawing color to AL, or to the background in erase
+; mode. Clobbers AX.
+DRWCOL: CMP     WMODE,4
+        JNE     DRW1
+        XOR     AL,AL
+DRW1:   JMP     CZCOL
+;
+; NOXOR -- NZ unless the writing mode is XOR: whether a filled shape gets
+; its perimeter drawn (XOR would undo the edge the fill already drew).
+NOXOR:  CMP     WMODE,3
+        RET
+;
+; LDCOL -- AL = the color index word AX, 0-255: out of range gives 255,
+; the largest (GSX spec).
+LDCOL:  OR      AH,AH
+        JZ      LDC1
+        MOV     AL,255
+LDC1:   RET
+;
+; CTLW, INW, PTW -- AX = word AL (1-based) of contrl, intin or ptsin. INW
+; reads from INBASE (intin; ATRINI moves it). Keep all but AX.
+CTLW:   PUSH    BX
+        MOV     BX,OFFSET CONTRL
+        JMPS    ARRW
+INW:    PUSH    BX
+        MOV     BX,INBASE
+        JMPS    ARRW
+PTW:    PUSH    BX
+        MOV     BX,OFFSET PTSIN
+ARRW:   XOR     AH,AH
+        DEC     AX
+        SHL     AX,1
+        ADD     BX,AX
+        MOV     AX,[BX]
+        POP     BX
+        RET
+;
+; OUTW, PTOUT -- intout(AL) = DX; ptsout(AL) = DX. Keep all but AX.
+OUTW:   PUSH    BX
+        MOV     BX,OFFSET INTOUT
+        JMPS    ARRS
+PTOUT:  PUSH    BX
+        MOV     BX,OFFSET PTSOUT
+ARRS:   XOR     AH,AH
+        DEC     AX
+        SHL     AX,1
+        ADD     BX,AX
+        MOV     [BX],DX
+        POP     BX
+        RET
+;
+; RET1A -- return AL as intout(1), the value selected; RETAX returns AX.
+RET1A:  XOR     AH,AH
+RETAX:  PUSH    DX
+        MOV     DX,AX
+        MOV     AL,1
+        CALL    OUTW
+        POP     DX
+        MOV     AX,1
+;
+; SETC5 -- contrl(5) = AX; SETC3 -- contrl(3) = AX.
+SETC5:  MOV     CONTRL+8,AX
+        RET
+SETC3:  MOV     CONTRL+4,AX
+        RET
+;
+        DSEG
+;
+; ==== Open workstation's answers =============================================
+;
+OWTAB   DW      0,0             ;1-2 largest X, Y (filled in from cz86gfx)
+        DW      1               ;3 a CRT: not a precisely scaled image
+        DW      300,300         ;4-5 pixel width, height in um: square
+        DW      16              ;6 character heights (per font: 1-16 times)
+        DW      5               ;7 linetypes
+        DW      1               ;8 line widths
+        DW      5               ;9 marker types
+        DW      8               ;10 marker sizes
+        DW      2               ;11 fonts
+        DW      6               ;12 patterns
+        DW      6               ;13 hatch styles
+        DW      256             ;14 colors shown at once
+        DW      4               ;15 GDPs:
+        DW      1,2,3,4         ;16-25 bar, arc, pie slice, circle
+        DW      0FFFFH,0FFFFH,0FFFFH,0FFFFH,0FFFFH,0FFFFH
+        DW      3,0,3,3         ;26-35 their attributes: fill, line, fill, fill
+        DW      0FFFFH,0FFFFH,0FFFFH,0FFFFH,0FFFFH,0FFFFH
+        DW      1               ;36 color
+        DW      1               ;37 text rotation
+        DW      1               ;38 fill area
+        DW      0               ;39 no cell array read-back
+        DW      0               ;40 colors available: 0 = over 32767
+        DW      1,1,1,1         ;41-44 locator, valuator, choice, string: keys
+        DW      2               ;45 input and output
+;
+OWPTS   DW      0,7             ;min character height (CZF8 x1)
+        DW      0,128           ;max character height (CZF11 x16)
+        DW      1,0             ;min line width
+        DW      1,0             ;max line width
+        DW      0,5             ;min marker height
+        DW      0,49            ;max marker height
+;
+WMBITS  DB      OMREP+CMSEL     ;1 replace: gaps drawn in color 0
+        DB      OMREP+CMCL1     ;2 transparent: gaps left alone
+        DB      OMEOR+CMCL1     ;3 XOR
+        DB      OMREP+CMCL1     ;4 erase: color 0 (DRWCOL), gaps left alone
+;
+NOBRD   DB      0               ;1: Open found no board (CZINIT CY)
+;
+WMODE   RB      1               ;writing mode, 1-4
+LCOL    RB      1               ;polyline color index
+LTYPE   RB      1               ;polyline linetype, 1-5
+MCOL    RB      1               ;polymarker color index
+MTYPE   RB      1               ;polymarker type, 1-5
+MHGT    RW      1               ;polymarker height
+TCOL    RB      1               ;text color index
+TFONT   RB      1               ;text font, 1-2
+TSCAL   RB      1               ;text scale, 1-16
+TDIR    RB      1               ;text direction, 0-7 (45 degree steps)
+TREQH   RW      1               ;the character height last asked for
+FCOL    RB      1               ;fill color index
+FSTYL   RB      1               ;fill interior style, 0-3
+FINDX   RB      1               ;fill style index, 1-6
+PSTATE  RB      1               ;what the pattern RAM holds (DDATTR USEPAT)
+;
+PCTRL   RW      2               ;the parameter block's five far pointers
+PINTIN  RW      2
+PPTSIN  RW      2
+PINTOUT RW      2
+PPTSOUT RW      2
+INBASE  RW      1               ;INW's intin: INTIN (ATRINI moves it)
+OLDSS   RW      1               ;GDOS's stack
+OLDSP   RW      1
+;
+CONTRL  RW      NCTRL           ;our copies of the arrays
+INTIN   RW      NINTIN
+PTSIN   RW      2*NPTS
+INTOUT  RW      NINTOUT
+PTSOUT  RW      2*NPTSOUT
+;
+        RW      384             ;the driver's stack (BDOS calls use it too)
+STKTOP  RW      0
+;
+        END

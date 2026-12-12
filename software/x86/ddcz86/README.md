@@ -1,0 +1,244 @@
+# ddcz86 — the CADzilla GSX-86 screen driver
+
+`ddcz86` is a GSX-86 GIOS: a device driver for DRI's Graphics System
+eXtension to CP/M-86 (GDOS 1.3, `GRAPHICS.CMD`). It makes the CADzilla frame
+buffer a GSX workstation on the board's 16-bit side, so unmodified GSX-86
+programs draw on it.
+
+It is `software/rmac/ddcz` (the GSX-80 driver) ported module for module to
+8086 RASM86. It has the same opcodes, the same three modes and the same
+limits, and draws the same pictures. It is an x86 toolchain project
+(`cadzilla-build-x86`), linked with the cz86gfx release pinned in
+`cz86gfx.version` (1.8). `docs/design/gsx86-driver.md` has the source review
+of the GSX-86 material, the GDOS 1.3 calling convention and the load rules.
+
+## The drivers
+
+One source builds three drivers, one for each display mode:
+
+| Driver | Mode | cz86gfx descriptor | Workstation (`ASSIGN.SYS`) |
+|---|---|---|---|
+| `DDCZ1K.SYS` | 1024x768 | `CZM1K` | 01 |
+| `DDCZ800.SYS` | 800x600 | `CZM800` | 02 |
+| `DDCZ640.SYS` | 640x480 | `CZM640` | 03 |
+
+- **The mode strap must match.** The machine's cad0 `mode` must match the
+  driver that opens. The board doesn't refuse a mismatch; the picture just
+  lands in the wrong place.
+- **The first driver listed is opened by default.** GSX programs normally
+  open workstation 1, so put the driver matching the strap first in
+  `ASSIGN.SYS`.
+- **GDOS reserves room for the first driver listed.** All three are the
+  same size: a 20224-byte `.SYS`, which `GRAPHICS` reports as 19904 bytes.
+  - Most of that is the driver's own copies of intin and ptsin (below).
+- **ASSIGN.SYS's format.** Entries look like `01 DDCZ1K`, with `.SYS`
+  assumed and `@` meaning the default drive.
+  - Use spaces only, never tabs: GDOS 1.3 tests for tab as 08h.
+  - The file ends in ^Z.
+
+## Building
+
+```bash
+software/x86/ddcz86/build.sh            # dos (DOSBox), about 15 s
+software/x86/ddcz86/build.sh --verify   # dos and cdos, compared byte for byte
+```
+
+`src/DDCZ86.SUB` assembles the eight modules and the three mode modules,
+then links each driver:
+
+```
+LINK86 DDCZ1K=DDCZ,DDATTR,DDPRIM,DDFILL,DDCOL,DDESC,DDINP,DDMATH,DM1K,CZ86GFX.L86[S]
+```
+
+- `DDCZ` comes first, because GDOS calls the code group's offset 0.
+- A GSX-86 driver is a `.CMD` renamed `.SYS`. `cpmbuild.conf`'s `sys` key has
+  the build copy each `DDCZ*.CMD` to a `.SYS` in `build/` and put the `.SYS`
+  on `A:`. `--verify` compares the `.SYS` files.
+
+## Running GSX programs
+
+After `./build.sh`, the project's `work/` has everything below, with no
+download.
+- **Its A: (`CPM86SYS.DSK`)** gets:
+  - the three drivers;
+  - `src/ASSIGN.SYS`;
+  - `GRAPHICS.CMD`, the GDOS (GSX-86 1.3), copied by
+    `tools/pascal100/scripts/install_gsx86.py`.
+
+  The project's `gsx86-runtime` marker tells `tools/build.sh` to run it.
+  This happens again whenever the pristine GSX-86 disks or `ASSIGN.SYS`
+  change.
+- **`work/GSX86.DSK` and `work/GSX86TST.DSK`** are copies of the tracked
+  `tools/pascal100/pristine/` disks, made by
+  `tools/pascal100/scripts/make_gsx86disk.py` (sources and checksums are in
+  `tools/pascal100/upstream/README.md`).
+  - Mount `GSX86.DSK` as B: for GSXTEST 2, DR Graph (TI Professional
+    CP/M-86: `GRAPH`, chart `SAMPLE`) and DR Draw (`DRAW`), all in user 0.
+  - Mount `GSX86TST.DSK` as B: for DRI's test suite: `RUN`, TESTGIOS,
+    MODETEST, RUBAND and the SCRN screens (`GSXTESTS.SUB` runs them all;
+    `TSTSUITE.DOC`, in WordStar format, says what each should show).
+
+```
+monitor: CONFIG LOAD <repo>/software/x86/ddcz86/work/cadzilla86.toml
+monitor: UNMOUNT fd0:drive1
+monitor: MOUNT fd0:drive1 "<repo>/software/x86/ddcz86/work/GSX86.DSK"
+run {from: 1048560, until: "A>"}
+A>GRAPHICS                (GSX-86 installed / DDCZ1K .SYS is 19904 bytes long at ...)
+A>B:GSXTEST               (workstation 1; B:GSXTEST 2 and B:GSXTEST 3 open the others)
+```
+
+`GRAPHICS NO` removes GSX-86 again.
+
+## What the driver does
+
+It does everything ddcz does, with the same opcode behaviour (ddcz's README,
+"What the driver does", has the full table). In short:
+
+| Opcode | Function |
+|---|---|
+| 1-4 | open (cz86gfx `CZINIT`, GSX's default palette), close, clear, update |
+| 5 | escapes 1-19: the console as VT100 through BDOS 6; 18/19 the XOR crosshair on the overlay |
+| 6-11 | polyline, polymarker, text (CZF8/CZF11, 45-degree rotation), filled area (48 vertices, 6 patterns, 6 hatches), cell array, GDPs (bar, arc, pie, circle) |
+| 12-26, 32 | attributes, color representation (all 256 Bt453 entries), writing mode |
+| 27 | inquire cell array: not available |
+| 28-31, 33 | locator, valuator, choice, string input from the keyboard; input mode |
+
+Where it differs from ddcz:
+- **Console I/O** goes through BDOS 6 (direct console I/O) instead of the
+  BIOS. GDOS takes INT 224 only for function 115 and passes the rest to the
+  BDOS, so a driver may call it.
+  - Keys are read with `DL = 0FFH` into a one-key lookahead. BDOS 11 is not
+    used, because it would take `^S` as a pause.
+- **On the 8088** (cadzilla88, `host_bus = "8"`), cz86gfx's `CZINIT` patches
+  in byte I/O for the ACRTC.
+  - When neither word nor byte I/O works, Open prints cz86gfx's `CZMBUS`
+    message and returns nothing, and every later opcode does nothing.
+
+## Source
+
+| Module | Is |
+|---|---|
+| `DDCZ.A86` | entry, the copies of the arrays, dispatch, opcodes 1-4 and 32, the shared state and helpers |
+| `DDATTR.A86` | the attribute setters; `USEPAT` (the ACRTC pattern RAM) |
+| `DDPRIM.A86` | polyline, polymarker, text (and the string echo), cell array, GDPs |
+| `DDFILL.A86` | filled area: the edge table (16.16 fixed point), spans, filled circles, outlines |
+| `DDCOL.A86` | the color table |
+| `DDESC.A86` | escapes: the console (BDOS 6) and the overlay crosshair |
+| `DDINP.A86` | input: locator, valuator, choice, string, input mode |
+| `DDMATH.A86` | 32/16 divide, a degree sine, a Q15 multiply |
+| `DM1K/DM800/DM640.A86` | the mode modules: `DMDESC`, the cz86gfx mode descriptor |
+
+**How GDOS 1.3 calls a driver.** The program calls INT 224 with
+CX = 0473H and DS:DX = the parameter block (five far pointers: contrl,
+intin, ptsin, intout, ptsout). GDOS scales ptsin to device units on its own
+stack and CALLFs the driver at code group:0000 with the caller's registers;
+the driver returns with RETF.
+
+**The entry** saves BP, DS and ES and gets its data group with
+`MOV AX,SEG STKTOP`.
+- That segment fixup is required, not just convenient. GDOS 1.3's loader
+  always reads a fixup record after the groups, and a `.SYS` with none
+  fails with `GIOS load error on Id 0000h`.
+- It then copies the five pointers, switches to its own 384-word stack and
+  copies the arrays into its own DSEG:
+  - contrl, 12 words;
+  - ptsin, contrl(2) points (at least 4, at most 1024);
+  - intin, contrl(4) words (at least 16, at most 1024).
+- So every module runs with DS = ES = SS = the data group, as ddcz's
+  modules run with HL and the 8080's flat memory.
+- On the way out it copies back contrl(3) and contrl(5), intout (at most
+  128 words) and ptsout (at most 8 points). It also restores the caller's
+  stack.
+
+## Testing
+
+GSXTEST 2 is the main check. `tools/pascal100/scripts/gsxshots.py` runs
+every GSXTEST screen headlessly (all but the input tests, which wait for
+keys), saves each as a PNG, and compares two sets pixel for pixel. It works
+with this driver on pascal100 and with ddcz on altairsim:
+
+```bash
+tools/pascal100/scripts/gsxshots.py shoot gsx86 software/x86/ddcz86/work /tmp/s86
+tools/pascal100/scripts/gsxshots.py shoot gsx80 software/rmac/ddcz/work /tmp/s80
+tools/pascal100/scripts/gsxshots.py compare /tmp/s80 /tmp/s86 --diff /tmp/sdiff
+```
+
+Results are in "Verified" below.
+
+Driving GSXTEST by hand:
+- **Wait for a menu to finish printing before typing.** It drops a key typed
+  while it prints.
+- **Send ESC through the monitor:** `TYPE "\^["`.
+- **Give the first screen time.** GSXTEST opens the workstation on the
+  first test, and cz86gfx's `CZINIT` clearing the frame takes about 5 s of
+  emulated time. A snapshot before that shows black, with a black palette.
+
+### Verified
+
+**GSXTEST 2 against ddcz, 1024x768 (2026-12-12).** All 38 screens, on
+cadzilla86 (8086, 16-bit host bus) and on altairsim (ddcz, czgfx 1.7). Pixel
+for pixel the same: 27, which are X, A1, C5, E5, F1-F5, G1-G9, L1-L6 and T2,
+T4 and T5. The other 11 differ only for these two reasons:
+
+- **GSX-86 rounds ptsout up** (C1-C4, M1-M4, T3, T6). GDOS 1.3 scales ptsout
+  back to NDC as `((v·65536 + 2N−1) / N) >> 1`, so an 8-pixel character cell
+  comes back as 342, not GSX-80's 341.
+  - GSXTEST places its captions and text rows from that cell height, which
+    puts them one raster row lower. compare reports C1-C4 as "each a 1-pixel
+    shift (+0, +1)".
+  - On M1-M4 the caption moves under a marker that stays where it was.
+  - On T3 and T6 the requested sizes and the steps between rows and columns
+    are NDC values worked out from the returned sizes, so they come out
+    different: T3 prints 3404 where GSX-80 gives 3420.
+  - The glyphs themselves are identical.
+- **ddcz's cell array writes intout(1)** (A2, one 8x6 cell). ddcz's opcode
+  10 sets its writing mode through SWRMOD, which stores the mode, 1, in the
+  caller's intout(1).
+  - GSXTEST's A2 draws its read-back array from intout, so on GSX-80 the
+    first cell turns red.
+  - This driver copies intin before it draws, so the cell stays as GSXTEST
+    left it: -1, "could not read", drawn white. That is the right picture
+    for a driver with no cell read-back.
+
+**The other modes and machines (2026-12-12):**
+- **800x600 and 640x480** (`--device 2` and `3`, against ddcz on
+  altairsim).
+  - At 800x600, 35 of 38 screens are the same.
+  - At 640x480, 33 of 38 are the same.
+  - The rest are the same two causes, plus C5 at 640x480. There every
+    colour strip sits one pixel right, from how the two GDOSes scale ptsin X
+    in that mode.
+- **cadzilla286** (80286): 10 screens, all the same as on cadzilla86.
+- **cadzilla88** (8088, `host_bus = "8"`, so cz86gfx's byte I/O): 7 screens,
+  all the same.
+  - Its CP/M 8-16 has no C:, and the work/ disk has 14K free after the three
+    drivers. So `gsxshots.py` puts GSXTEST on its A: and erases it after.
+- **The build:** `build.sh --verify` gives byte-identical `.CMD` and `.SYS`
+  files from DOSBox and cdos86.
+- **The x86 demo disk:** `tools/demodisk86.py` puts the drivers and
+  `ASSIGN.SYS` on its B:, a copy of `GSX86.DSK`. `B:`, `GRAPHICS`, `GSXTEST`
+  there draws the same X and G2 as above.
+
+**Not yet run:**
+- **DRI's test suite** (GSX86TST.DSK). Its programs are large-model `.CMD`s
+  loaded by `RUN.CMD`, RUN-86 1.1. On CP/M-86 1.1, `RUN TESTGIOS` gives
+  `Bdos Err On F: Select`, before any GSX call. RUN-86 makes at least one
+  BDOS call that CP/M-86 1.1 doesn't have (function 163), so it probably
+  needs CP/M-86 Plus or Concurrent CP/M (cadzilla286cd), which is untried.
+  `gsxshots.py suite` is ready for it.
+- **DR Graph and DR Draw** (on `GSX86.DSK`).
+- **The input tests** (GSXTEST I), and `GRAPHICS NO` after a run.
+
+## Known limits
+
+- **ddcz's limits:**
+  - line width 1 only;
+  - no inquire cell array;
+  - text rotation in 45-degree steps;
+  - pie slices filled as 10-degree polygons;
+  - polygons filled up to 48 vertices;
+  - keyboard input only.
+- **Array caps:** at most 1024 ptsin points and 1024 intin words are taken,
+  and at most 128 intout words and 8 ptsout points are given back.
+- **No real-board run yet.** There is no 16-bit S-100 host for the board,
+  so the driver has run only on pascal100.

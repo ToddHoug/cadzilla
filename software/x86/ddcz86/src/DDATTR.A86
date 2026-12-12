@@ -1,0 +1,362 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; DDATTR.A86 -- CADzilla GSX-86 driver: the attribute functions and the
+; pattern RAM. The 8086 port of ddcz's DDATTR.ASM.
+;
+; Every setter returns the value it selected (intout(1), or ptsout for the
+; sizes); out-of-range requests get the GSX spec's fallback. ATRINI sets
+; them all from Open Workstation's intin(2)-(10).
+;
+; The ACRTC draws every pixel through its pattern RAM -- lines, fills and
+; (cz86gfx resets it after) text alike -- so each primitive asks USEPAT for
+; the pattern it needs; USEPAT reloads the RAM only when that changes.
+; PSTATE (DDCZ) says what it holds:
+;   1        all ones, 16x16 (CZPDEF): solid lines and fills, markers
+;   2-5      a linetype's mask in row 0 (CZLSTY)
+;   11H-16H  halftone pattern 1-6, 16x16
+;   21H-26H  hatch style 1-6, 16x16
+;   0        unknown
+;
+        INCLUDE CZ86GFX.INC
+;
+        PUBLIC  SCHH, SCUP, SLTYP, SLWID, SLCOL, SMTYP, SMHGT, SMCOL
+        PUBLIC  STFNT, STCOL, SFINT, SFSTY, SFCOL, ATRINI
+        PUBLIC  USEPAT, FPAT, FMET
+;
+        EXTRN   SETC3:NEAR, RET1A:NEAR, RETAX:NEAR, LDCOL:NEAR
+        EXTRN   INW:NEAR, PTW:NEAR, PTOUT:NEAR
+        EXTRN   CZPDEF:NEAR, CZLSTY:NEAR, CZLPAT:NEAR
+;
+        DSEG                    ;(an EXTRN takes the segment it is in)
+        EXTRN   INTIN:WORD, INBASE:WORD
+        EXTRN   LCOL:BYTE, LTYPE:BYTE, MCOL:BYTE, MTYPE:BYTE, MHGT:WORD
+        EXTRN   TCOL:BYTE, TFONT:BYTE, TSCAL:BYTE, TDIR:BYTE, TREQH:WORD
+        EXTRN   FCOL:BYTE, FSTYL:BYTE, FINDX:BYTE, PSTATE:BYTE
+        CSEG
+;
+PSSOL   EQU     1               ;PSTATE: solid
+;
+; ==== The pattern RAM ========================================================
+;
+; USEPAT -- make the pattern RAM hold pattern AL (a PSTATE value).
+; Keeps BX, CX, SI, DI; clobbers AX, DX.
+;
+USEPAT: CMP     AL,PSTATE
+        JNE     UP0
+        RET                     ;it does already
+UP0:    PUSH    BX
+        PUSH    SI
+        MOV     PSTATE,AL
+        CMP     AL,2
+        JB      UPSOL
+        CMP     AL,10H
+        JB      UPLIN
+        PUSH    AX              ;a fill pattern: the window 16x16 at 0,0
+        CALL    CZPDEF
+        POP     AX
+        MOV     BL,AL           ;SI = its table
+        AND     BX,0FH
+        DEC     BX
+        SHL     BX,1
+        MOV     SI,HTPTR[BX]
+        CMP     AL,20H
+        JB      UPF1
+        MOV     SI,HAPTR[BX]
+UPF1:   PUSH    SI              ;8 rows, twice: rows 0-7, then 8-15
+        XOR     AL,AL
+        CALL    CZLPAT
+        POP     SI
+        MOV     AL,8
+        CALL    CZLPAT
+        JMPS    UPX
+UPSOL:  MOV     PSTATE,PSSOL
+        CALL    CZPDEF
+        JMPS    UPX
+UPLIN:  MOV     BL,AL           ;BX = linetype AL's mask
+        XOR     BH,BH
+        DEC     BX
+        SHL     BX,1
+        MOV     BX,LTMASK[BX]
+        XOR     AL,AL           ;no zoom
+        CALL    CZLSTY
+UPX:    POP     SI
+        POP     BX
+        RET
+;
+; FPAT -- AL = the pattern the fill attributes call for: hollow and solid
+; are solid (hollow draws an outline), halftone 11H+, hatch 21H+
+;
+FPAT:   MOV     AL,FSTYL
+        MOV     AH,10H
+        CMP     AL,2
+        JE      FP1
+        MOV     AH,20H
+        CMP     AL,3
+        JE      FP1
+        MOV     AL,PSSOL
+        RET
+FP1:    MOV     AL,FINDX
+        ADD     AL,AH
+        RET
+;
+; ==== The setters ============================================================
+;
+; SELA -- AL = intin(1) if it is CL..CH, else DL
+SELA:   MOV     AL,1
+        CALL    INW
+        OR      AH,AH
+        JNZ     SELDF
+        CMP     AL,CL
+        JB      SELDF           ;under CL
+        CMP     AL,CH
+        JA      SELDF           ;over CH
+        RET
+SELDF:  MOV     AL,DL
+        RET
+;
+; 15: polyline linetype, 1-5 (else 1)
+SLTYP:  MOV     CX,0501H
+        MOV     DL,1
+        CALL    SELA
+        MOV     LTYPE,AL
+        JMP     RET1A
+;
+; 16: polyline width: always 1
+SLWID:  MOV     DX,1
+        MOV     AL,1
+        CALL    PTOUT
+        XOR     DX,DX
+        MOV     AL,2
+        CALL    PTOUT
+        MOV     AX,1
+        JMP     SETC3
+;
+; 17, 20, 22, 25: the color indexes
+SLCOL:  CALL    INCOL
+        MOV     LCOL,AL
+        JMP     RET1A
+SMCOL:  CALL    INCOL
+        MOV     MCOL,AL
+        JMP     RET1A
+STCOL:  CALL    INCOL
+        MOV     TCOL,AL
+        JMP     RET1A
+SFCOL:  CALL    INCOL
+        MOV     FCOL,AL
+        JMP     RET1A
+INCOL:  MOV     AL,1
+        CALL    INW
+        JMP     LDCOL
+;
+; 18: polymarker type, 1-5 (else 3)
+SMTYP:  MOV     CX,0501H
+        MOV     DL,3
+        CALL    SELA
+        MOV     MTYPE,AL
+        JMP     RET1A
+;
+; 19: polymarker height, ptsin(2): the largest of MHTAB not over it (or
+; the smallest)
+SMHGT:  MOV     AL,2
+        CALL    PTW             ;AX = the height asked for
+        MOV     SI,OFFSET MHTAB
+        MOV     CX,MHN
+        MOV     DX,[SI]         ;the smallest, to start with
+SMH1:   ADD     SI,2
+        DEC     CX
+        JZ      SMH2
+        CMP     AX,[SI]         ;the next over the request? stop
+        JB      SMH2
+        MOV     DX,[SI]
+        JMPS    SMH1
+SMH2:   MOV     MHGT,DX
+        MOV     AL,2
+        CALL    PTOUT
+        XOR     DX,DX
+        MOV     AL,1
+        CALL    PTOUT
+        MOV     AX,1
+        JMP     SETC3
+;
+; 21: text font, 1-2 (else 1): 1 = CZF8, 2 = CZF11. Keeps the height
+; asked for, so the scale follows.
+STFNT:  MOV     CX,0201H
+        MOV     DL,1
+        CALL    SELA
+        MOV     TFONT,AL
+        PUSH    AX
+        CALL    SETSCL
+        POP     AX
+        JMP     RET1A
+;
+; 23: fill interior style, 0-3 (else 0, hollow)
+SFINT:  MOV     CX,0300H
+        MOV     DL,0
+        CALL    SELA
+        MOV     FSTYL,AL
+        JMP     RET1A
+;
+; 24: fill style index, 1-6 (else 1)
+SFSTY:  MOV     CX,0601H
+        MOV     DL,1
+        CALL    SELA
+        MOV     FINDX,AL
+        JMP     RET1A
+;
+; 12: character height, ptsin(2): the font's 'W' height times a scale
+; 1-16, the largest not over the request (or scale 1). Returns ptsout(1)
+; = character width, (2) = height, (3) = cell width, (4) = cell height.
+SCHH:   MOV     AL,2
+        CALL    PTW
+        MOV     TREQH,AX
+        CALL    SETSCL
+        CALL    FMET            ;SI = this font's metrics
+        MOV     AL,1[SI]        ;glyph width
+        MOV     BL,1
+        CALL    PTSCL
+        MOV     AL,[SI]         ;'W' height
+        MOV     BL,2
+        CALL    PTSCL
+        MOV     AL,2[SI]        ;cell width
+        MOV     BL,3
+        CALL    PTSCL
+        MOV     AL,3[SI]        ;cell height
+        MOV     BL,4
+        CALL    PTSCL
+        MOV     AX,2
+        JMP     SETC3
+;
+; PTSCL -- ptsout(BL) = AL * TSCAL
+PTSCL:  MUL     TSCAL
+        MOV     DX,AX
+        MOV     AL,BL
+        JMP     PTOUT
+;
+; SETSCL -- TSCAL = TREQH / this font's 'W' height, 1-16. Clobbers AX,
+; BX, CX, SI.
+SETSCL: CALL    FMET
+        MOV     CL,[SI]         ;CX = the 'W' height
+        XOR     CH,CH
+        XOR     BL,BL           ;BL = the scale
+        MOV     AX,TREQH
+        OR      AX,AX
+        JS      SS2             ;(negative: scale 1)
+SS1:    SUB     AX,CX           ;another step while it stays >= 0
+        JB      SS2
+        INC     BL
+        CMP     BL,16
+        JB      SS1
+SS2:    OR      BL,BL
+        JNZ     SS3
+        INC     BL
+SS3:    MOV     TSCAL,BL
+        RET
+;
+; FMET -- SI = the current font's metrics: DB 'W' height, glyph width,
+; cell width, cell height, baseline (rows below it in the cell)
+FMET:   MOV     SI,OFFSET FMET1
+        CMP     TFONT,1
+        JE      FM1
+        MOV     SI,OFFSET FMET2
+FM1:    RET
+;
+; 13: character up vector, intin(1) in tenths of a degree: to the nearest
+; 45 degrees (the ACRTC's eight PTN directions); returns the angle used
+SCUP:   MOV     AL,1
+        CALL    INW
+SCU0:   OR      AX,AX           ;negative: + 3600 until it isn't
+        JNS     SCU1
+        ADD     AX,3600
+        JMPS    SCU0
+SCU1:   CMP     AX,3600         ;then - 3600 while it is 3600 or more
+        JB      SCU2
+        SUB     AX,3600
+        JMPS    SCU1
+SCU2:   ADD     AX,225          ;+ half a step, and count the 450s
+        XOR     DX,DX
+        MOV     CX,450
+        DIV     CX
+        AND     AL,7
+        MOV     TDIR,AL
+        MOV     BL,AL           ;intout(1) = the angle used
+        XOR     BH,BH
+        SHL     BX,1
+        MOV     AX,DIRANG[BX]
+        JMP     RETAX
+;
+; Open workstation: the attributes from intin(2)-(10), each setter reading
+; its word as intin(1) (INBASE moved along; DDCZ puts it back).
+;
+ATRINI: MOV     TREQH,0         ;character height: the smallest
+        MOV     TSCAL,1
+        MOV     TDIR,0
+        MOV     MHGT,5          ;marker height: the smallest
+        MOV     DI,OFFSET AITAB
+AILP:   MOV     AX,CS:[DI]      ;the next setter
+        OR      AX,AX
+        JZ      AIX
+        ADD     INBASE,2
+        PUSH    DI
+        CALL    AX
+        POP     DI
+        ADD     DI,2
+        JMPS    AILP
+AIX:    MOV     INBASE,OFFSET INTIN
+        RET
+;
+AITAB   DW      SLTYP, SLCOL, SMTYP, SMCOL, STFNT       ;intin(2)-(6)
+        DW      STCOL, SFINT, SFSTY, SFCOL, 0           ;intin(7)-(10)
+;
+        DSEG
+;
+; ==== Tables =================================================================
+;
+FMET1   DB      7,5,8,8,0       ;CZF8: 5x7 in an 8x8 cell, no descenders
+FMET2   DB      8,7,9,11,2      ;CZF11: 'W' 8 high in 9x11, 2 rows below
+;
+DIRANG  DW      0,450,900,1350,1800,2250,2700,3150
+;
+MHTAB   DW      5,7,9,13,17,25,33,49
+MHN     EQU     8
+;
+; linetypes 1-5: GSX's masks, the first-drawn bit as bit 0
+LTMASK  DW      0FFFFH,0007FH,00707H,01C7FH,00FFFH
+;
+HTPTR   DW      OFFSET HT1, OFFSET HT2, OFFSET HT3
+        DW      OFFSET HT4, OFFSET HT5, OFFSET HT6
+HAPTR   DW      OFFSET HA1, OFFSET HA2, OFFSET HA3
+        DW      OFFSET HA4, OFFSET HA5, OFFSET HA6
+;
+; halftone 1-6, lightest to darkest: a 4x4 ordered dither, repeated. Each
+; pattern repeats every 8 rows, so 8 are stored and loaded twice.
+; Pattern row 0 is the bottom (the driver aligns it to Y AND 15), bit 0
+; the left.
+HT1     DW      8
+        DW      01111H,00000H,04444H,00000H,01111H,00000H,04444H,00000H
+HT2     DW      8
+        DW      05555H,00000H,05555H,00000H,05555H,00000H,05555H,00000H
+HT3     DW      8
+        DW      05555H,02222H,05555H,08888H,05555H,02222H,05555H,08888H
+HT4     DW      8
+        DW      05555H,0AAAAH,05555H,0AAAAH,05555H,0AAAAH,05555H,0AAAAH
+HT5     DW      8
+        DW      0FFFFH,0AAAAH,0DDDDH,0AAAAH,0FFFFH,0AAAAH,0DDDDH,0AAAAH
+HT6     DW      8
+        DW      0FFFFH,0BBBBH,0FFFFH,0EEEEH,0FFFFH,0BBBBH,0FFFFH,0EEEEH
+;
+; hatch 1-6: vertical, horizontal, +45, -45, cross, X; 8 pixels apart
+HA1     DW      8
+        DW      00101H,00101H,00101H,00101H,00101H,00101H,00101H,00101H
+HA2     DW      8
+        DW      0FFFFH,00000H,00000H,00000H,00000H,00000H,00000H,00000H
+HA3     DW      8
+        DW      00101H,00202H,00404H,00808H,01010H,02020H,04040H,08080H
+HA4     DW      8
+        DW      08080H,04040H,02020H,01010H,00808H,00404H,00202H,00101H
+HA5     DW      8
+        DW      0FFFFH,00101H,00101H,00101H,00101H,00101H,00101H,00101H
+HA6     DW      8
+        DW      08181H,04242H,02424H,01818H,01818H,02424H,04242H,08181H
+;
+        END

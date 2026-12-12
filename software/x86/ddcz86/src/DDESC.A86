@@ -1,0 +1,291 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; DDESC.A86 -- CADzilla GSX-86 driver: escape (opcode 5). The 8086 port of
+; ddcz's DDESC.ASM.
+;
+; The alpha (text) functions, 1-15, go to the CP/M console: CADzilla's
+; display has no text mode, and the console is a separate terminal, taken
+; to understand ANSI (VT100) sequences. Output goes through BDOS function
+; 6, direct console I/O, which passes every byte as it is. (GDOS hooks
+; INT 224 only for function 115 and sends the rest straight on to the
+; BDOS, so a driver may call it.) The driver can't ask the terminal where
+; its cursor is, so it keeps count itself (24 x 80). Enter and exit
+; graphics mode do nothing: the graphics are always on their own screen.
+;
+; The graphic cursor, 18 and 19, is a crosshair XORed onto the overlay
+; plane, so it never touches the picture.
+;
+        INCLUDE CZ86GFX.INC
+;
+        PUBLIC  ESCAPE, ESCINI, GCOFF, GCAT, COUT, CONIO
+;
+        EXTRN   CTLW:NEAR, INW:NEAR, PTW:NEAR, OUTW:NEAR, SETC5:NEAR
+        EXTRN   USEPAT:NEAR
+        EXTRN   CZOVL:NEAR, CZFRM:NEAR, CZCOL:NEAR, CZMOVE:NEAR, CZLINE:NEAR
+;
+        DSEG                    ;(an EXTRN takes the segment it is in)
+        EXTRN   INTIN:WORD, CZDM:BYTE
+        CSEG
+;
+BDOS    EQU     224
+ASCESC  EQU     1BH
+NROW    EQU     24
+NCOL    EQU     80
+NESC    EQU     19
+GCARM   EQU     8               ;the crosshair's arms, in pixels
+;
+ESCINI: MOV     CROW,1          ;open workstation: home, no graphic cursor
+        MOV     CCOL,1
+        MOV     GCON,0
+        RET
+;
+ESCAPE: MOV     AL,6            ;the function, contrl(6)
+        CALL    CTLW
+        DEC     AX
+        CMP     AX,NESC
+        JAE     ENOP            ;0 or over 19: nothing
+        SHL     AX,1
+        MOV     BX,AX
+        JMP     CS:ESCTAB[BX]
+;
+ESCTAB  DW      EINQ, ENOP, ENOP, EUP, EDOWN            ;1-5
+        DW      ERIGHT, ELEFT, EHOME, EEOS, EEOL        ;6-10
+        DW      EADDR, ETEXT, ERVON, ERVOFF, EQPOS      ;11-15
+        DW      ETAB, ENOP, EGCUR, GCOFF                ;16-19
+;
+ENOP:   RET
+;
+; 1: inquire addressable character cells: intout(1) rows, (2) columns
+EINQ:   MOV     DX,NROW
+        MOV     AL,1
+        CALL    OUTW
+        MOV     DX,NCOL
+RET2:   MOV     AL,2
+        CALL    OUTW
+        MOV     AX,2
+        JMP     SETC5
+;
+; 15: inquire current cursor address: intout(1) row, (2) column
+EQPOS:  MOV     DL,CROW
+        XOR     DH,DH
+        MOV     AL,1
+        CALL    OUTW
+        MOV     DL,CCOL
+        JMPS    RET2
+;
+; 16: inquire tablet status: none
+ETAB:   XOR     DX,DX
+        MOV     AL,1
+        CALL    OUTW
+        MOV     AX,1
+        JMP     SETC5
+;
+; 4-7: the cursor one step, stopping at the edges
+EUP:    CMP     CROW,2
+        JB      ENOP
+        DEC     CROW
+        MOV     AL,'A'
+        JMP     CSI
+EDOWN:  CMP     CROW,NROW
+        JAE     ENOP
+        INC     CROW
+        MOV     AL,'B'
+        JMP     CSI
+ERIGHT: CMP     CCOL,NCOL
+        JAE     ENOP
+        INC     CCOL
+        MOV     AL,'C'
+        JMP     CSI
+ELEFT:  CMP     CCOL,2
+        JB      ENOP
+        DEC     CCOL
+        MOV     AL,'D'
+        JMP     CSI
+;
+; 8: home; 9: erase to end of screen; 10: to end of line
+EHOME:  MOV     CROW,1
+        MOV     CCOL,1
+        MOV     AL,'H'
+        JMP     CSI
+EEOS:   MOV     AL,'J'
+        JMP     CSI
+EEOL:   MOV     AL,'K'
+        JMP     CSI
+;
+; 13, 14: reverse video on, off
+ERVON:  MOV     AL,'7'
+        JMPS    SGR
+ERVOFF: MOV     AL,'0'
+SGR:    PUSH    AX
+        CALL    CSI0
+        POP     AX
+        CALL    COUT
+        MOV     AL,'m'
+        JMP     COUT
+;
+; 11: direct cursor address: intin(1) row, (2) column (beyond the screen:
+; its edge)
+EADDR:  MOV     AL,1
+        CALL    INW
+        MOV     BX,NROW
+        CALL    CLAMP
+        MOV     CROW,AL
+        MOV     AL,2
+        CALL    INW
+        MOV     BX,NCOL
+        CALL    CLAMP
+        MOV     CCOL,AL
+        CALL    CSI0            ;ESC [ row ; col H
+        MOV     AL,CROW
+        CALL    CDEC
+        MOV     AL,';'
+        CALL    COUT
+        MOV     AL,CCOL
+        CALL    CDEC
+        MOV     AL,'H'
+        JMP     COUT
+;
+; CLAMP -- AL = AX kept to 1..BX
+CLAMP:  OR      AX,AX
+        JLE     CL1
+        CMP     AX,BX
+        JBE     CL2
+        MOV     AX,BX
+CL2:    RET
+CL1:    MOV     AL,1
+        RET
+;
+; 12: output cursor addressable text: contrl(4) characters in intin
+ETEXT:  MOV     AL,4
+        CALL    CTLW
+        MOV     CX,AX
+        MOV     SI,OFFSET INTIN
+        JCXZ    ET2
+ET1:    MOV     AL,[SI]
+        ADD     SI,2
+        CALL    COUT
+        CMP     CCOL,NCOL       ;the column, kept to the screen
+        JAE     ET3
+        INC     CCOL
+ET3:    LOOP    ET1
+ET2:    RET
+;
+; ==== The console ===========================================================
+;
+; CSI -- ESC [ then the character AL
+CSI:    PUSH    AX
+        CALL    CSI0
+        POP     AX
+        JMP     COUT
+CSI0:   MOV     AL,ASCESC
+        CALL    COUT
+        MOV     AL,'['
+        JMP     COUT
+;
+; CDEC -- AL (1-99) in decimal
+CDEC:   AAM                     ;AH = the tens, AL = the units
+        PUSH    AX
+        MOV     AL,AH
+        OR      AL,AL
+        JZ      CD1
+        ADD     AL,'0'
+        CALL    COUT
+CD1:    POP     AX
+        ADD     AL,'0'
+        JMP     COUT
+;
+; COUT -- the character AL to the console (BDOS 6). Keeps all but AX.
+COUT:   PUSH    DX
+        MOV     DL,AL
+        CALL    CONIO
+        POP     DX
+        RET
+;
+; CONIO -- BDOS 6 with DL (0FFH: AL = a key waiting, or 0). Keeps all but
+; AX.
+CONIO:  PUSH    BX
+        PUSH    CX
+        PUSH    DX
+        PUSH    SI
+        PUSH    DI
+        PUSH    BP
+        PUSH    ES
+        MOV     CL,6
+        INT     BDOS
+        POP     ES
+        POP     BP
+        POP     DI
+        POP     SI
+        POP     DX
+        POP     CX
+        POP     BX
+        RET
+;
+; ==== The graphic cursor ====================================================
+;
+; 18: place it at ptsin(1), ptsin(2) (moving it if it is up already)
+EGCUR:  MOV     AL,1
+        CALL    PTW
+        MOV     BX,AX
+        MOV     AL,2
+        CALL    PTW
+        MOV     CX,AX
+;
+; GCAT -- the graphic cursor at X = BX, Y = CX (moved if it is up already)
+GCAT:   PUSH    BX
+        PUSH    CX
+        CALL    GCOFF
+        POP     CX
+        POP     BX
+        MOV     GCX,BX
+        MOV     GCY,CX
+        MOV     GCON,1
+        JMPS    GCXOR
+;
+; 19 (and clear and close workstation): take it down, if it is up
+GCOFF:  CMP     GCON,0
+        JE      GCX0
+        MOV     GCON,0
+;
+; GCXOR -- XOR the crosshair at GCX, GCY on the overlay: a horizontal arm
+; through the centre, then the vertical one in two halves that stop short
+; of it, so no pixel is drawn twice.
+GCXOR:  MOV     AL,CZDM
+        MOV     GCDM,AL
+        CALL    CZOVL
+        MOV     CZDM,OMEOR+AMCLIP
+        MOV     AL,1            ;solid
+        CALL    USEPAT
+        MOV     AL,OVSET
+        CALL    CZCOL
+        MOV     BX,GCX          ;X - arm .. X + arm
+        MOV     CX,GCY
+        SUB     BX,GCARM
+        CALL    CZMOVE
+        ADD     BX,2*GCARM+1
+        CALL    CZLINE
+        MOV     BX,GCX          ;Y + arm down to Y + 1
+        MOV     CX,GCY
+        ADD     CX,GCARM
+        CALL    CZMOVE
+        MOV     CX,GCY
+        CALL    CZLINE
+        SUB     CX,GCARM        ;Y - arm up to Y - 1
+        CALL    CZMOVE
+        MOV     CX,GCY
+        CALL    CZLINE
+        CALL    CZFRM
+        MOV     AL,GCDM
+        MOV     CZDM,AL
+GCX0:   RET
+;
+        DSEG
+CROW    RB      1               ;the alpha cursor, 1-24
+CCOL    RB      1               ;1-80
+GCON    RB      1               ;1: the graphic cursor is up
+GCDM    RB      1
+GCX     RW      1
+GCY     RW      1
+;
+        END

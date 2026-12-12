@@ -1,0 +1,633 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; DDPRIM.A86 -- CADzilla GSX-86 driver: the output primitives. Polyline
+; (6), polymarker (7), text (8), cell array (10), the GDPs (11: bar, arc,
+; pie slice, circle). The 8086 port of ddcz's DDPRIM.ASM.
+;
+; One difference: the arc goes through cz86gfx's CZARC, which keeps the
+; real HD63484 from hanging on an end point outside the circle (cz86gfx
+; 1.7); ddcz sends AARC itself. The arc ends on the same ray either way.
+;
+        INCLUDE CZ86GFX.INC
+;
+        PUBLIC  PLINE, PMARK, TEXT, CELLA, GDP, TXECHO
+;
+        EXTRN   CTLW:NEAR, INW:NEAR, PTW:NEAR, SETC5:NEAR, SETWM:NEAR
+        EXTRN   DRWCOL:NEAR, NOXOR:NEAR, LDCOL:NEAR
+        EXTRN   USEPAT:NEAR, FPAT:NEAR, FMET:NEAR
+        EXTRN   FPOLY:NEAR, FCIRC:NEAR, OUTLN:NEAR
+        EXTRN   ISIN:NEAR, ICOS:NEAR, SMULQ:NEAR
+        EXTRN   CZMOVE:NEAR, CZLINE:NEAR, CZRECT:NEAR, CZFRCT:NEAR
+        EXTRN   CZDOT:NEAR, CZWPR:NEAR, CZCRCL:NEAR, CZARC:NEAR
+        EXTRN   CZTFNT:NEAR, CZTSTR:NEAR
+;
+        DSEG                    ;(an EXTRN takes the segment it is in)
+        EXTRN   INTIN:WORD, PTSIN:WORD
+        EXTRN   WMODE:BYTE, LCOL:BYTE, LTYPE:BYTE, MCOL:BYTE, MTYPE:BYTE
+        EXTRN   MHGT:WORD, TCOL:BYTE, TFONT:BYTE, TSCAL:BYTE, TDIR:BYTE
+        EXTRN   FCOL:BYTE, FSTYL:BYTE, PSTATE:BYTE
+        EXTRN   CZDM:BYTE, CZTST:WORD, CZF8:BYTE, CZF11:BYTE
+        CSEG
+;
+TXMAX   EQU     128             ;the longest string drawn
+MAXPIE  EQU     40              ;pie slice points
+;
+; ==== 6: Polyline ===========================================================
+;
+; Lines don't draw their end points, so each vertex is drawn once, and the
+; last one is drawn as a dot. A single point draws nothing.
+;
+PLINE:  MOV     AL,2
+        CALL    CTLW
+        CMP     AX,2
+        JB      PLX
+        MOV     PLCNT,AX
+        MOV     AL,LTYPE
+        CALL    USEPAT
+        MOV     AL,LCOL
+        CALL    DRWCOL
+        MOV     SI,OFFSET PTSIN
+        MOV     BX,[SI]
+        MOV     CX,2[SI]
+        CALL    CZMOVE
+PL2:    DEC     PLCNT
+        JZ      PL3
+        ADD     SI,4
+        MOV     BX,[SI]
+        MOV     CX,2[SI]
+        CALL    CZLINE          ;(keeps BX, CX, SI)
+        JMPS    PL2
+PL3:    JMP     CZDOT
+PLX:    RET
+;
+; ==== 7: Polymarker =========================================================
+;
+; 1 dot, 2 plus, 3 asterisk, 4 circle, 5 diagonal cross, MHGT high. Each
+; is the centre dot and "spokes" drawn from their outer ends in to the
+; centre, which a line doesn't draw -- so no pixel twice, and XOR works.
+;
+PMARK:  MOV     AL,2
+        CALL    CTLW
+        OR      AX,AX
+        JZ      PLX
+        MOV     PLCNT,AX
+        MOV     AL,1
+        CALL    USEPAT
+        MOV     AL,MCOL
+        CALL    DRWCOL
+        MOV     AX,MHGT         ;the arm: half the height
+        SHR     AX,1
+        MOV     MARM,AX
+        MOV     CX,181          ;and a diagonal arm: * 0.707
+        MUL     CX
+        MOV     CX,256
+        DIV     CX
+        MOV     MDIA,AX
+        MOV     PMPTR,OFFSET PTSIN
+PM1:    MOV     SI,PMPTR
+        MOV     AX,[SI]
+        MOV     MX,AX
+        MOV     AX,2[SI]
+        MOV     MY,AX
+        ADD     PMPTR,4
+        CMP     MTYPE,4
+        JE      PMCIR
+        MOV     BX,MX           ;the centre dot
+        MOV     CX,MY
+        CALL    CZDOT
+        MOV     AL,MTYPE
+        CMP     AL,1
+        JE      PMNX
+        CMP     AL,5
+        JE      PMX
+        MOV     AX,MARM         ;plus, asterisk: the four straight spokes
+        MOV     SI,OFFSET SPPLUS
+        CALL    SPOKES
+        CMP     MTYPE,3
+        JNE     PMNX
+        MOV     AX,MDIA         ;asterisk: and four shorter diagonals
+        MOV     SI,OFFSET SPDIAG
+        CALL    SPOKES
+        JMPS    PMNX
+PMX:    MOV     AX,MARM         ;cross: the diagonals, full length
+        MOV     SI,OFFSET SPDIAG
+        CALL    SPOKES
+        JMPS    PMNX
+PMCIR:  MOV     BX,MX
+        MOV     CX,MY
+        CALL    CZMOVE
+        MOV     BX,MARM
+        CALL    CZCRCL
+PMNX:   DEC     PLCNT
+        JZ      PMR
+        JMP     PM1
+PMR:    RET
+;
+; SPOKES -- four spokes round MX, MY, AX long, in the directions at SI
+; (DB dx, dy: -1, 0 or 1)
+SPOKES: MOV     SPLEN,AX
+        MOV     DI,4
+SPK1:   MOV     AL,[SI]         ;the outer end: MX + dx * SPLEN
+        MOV     BX,MX
+        CALL    ADDSL
+        PUSH    BX
+        MOV     AL,1[SI]
+        MOV     BX,MY
+        CALL    ADDSL
+        MOV     CX,BX
+        POP     BX
+        CALL    CZMOVE
+        MOV     BX,MX           ;in to the centre
+        MOV     CX,MY
+        CALL    CZLINE
+        ADD     SI,2
+        DEC     DI
+        JNZ     SPK1
+        RET
+;
+; ADDSL -- BX += AL * SPLEN, AL = -1, 0 or 1
+ADDSL:  CMP     AL,0
+        JE      AS2
+        JL      AS1
+        ADD     BX,SPLEN
+        RET
+AS1:    SUB     BX,SPLEN
+AS2:    RET
+;
+; ==== 8: Text ===============================================================
+;
+; contrl(4) characters in intin, from ptsin(1), ptsin(2): the bottom left
+; of the first character itself (its baseline), not of its cell. In
+; replace mode the cells are opaque (their 0 bits in color 0).
+;
+TEXT:   MOV     AL,4
+        CALL    CTLW
+        OR      AX,AX
+        JNZ     TX00
+        RET
+TX00:   CMP     AX,TXMAX        ;at most TXMAX
+        JBE     TX0
+        MOV     AX,TXMAX
+TX0:    MOV     CX,AX
+        PUSH    CX
+        MOV     SI,OFFSET INTIN ;the words' low bytes into TXBUF
+        MOV     DI,OFFSET TXBUF
+        CLD
+TX1:    LODSW
+        STOSB
+        LOOP    TX1
+        MOV     AL,1            ;from ptsin(1), (2)
+        CALL    PTW
+        MOV     TXX,AX
+        MOV     AL,2
+        CALL    PTW
+        MOV     TXY,AX
+        POP     CX
+;
+; TXDRAW -- draw the CL characters at TXBUF with their baseline starting
+; at TXX, TXY, in the text attributes
+TXDRAW: PUSH    CX
+        MOV     SI,OFFSET CZF8  ;the font
+        CMP     TFONT,2
+        JNE     TX2
+        MOV     SI,OFFSET CZF11
+TX2:    CALL    CZTFNT
+        MOV     CL,0            ;opaque in replace mode
+        CMP     WMODE,1
+        JNE     TX3
+        MOV     CL,TXOPAQ
+TX3:    MOV     AL,TSCAL        ;cz86gfx's text state: scale, direction, flags
+        MOV     BYTE PTR CZTST+8,AL
+        MOV     AL,TDIR
+        MOV     BYTE PTR CZTST+9,AL
+        MOV     BYTE PTR CZTST+10,CL
+        MOV     AL,TCOL
+        CALL    DRWCOL
+        CALL    FMET            ;the pen: the baseline's rows below it,
+        MOV     AL,4[SI]        ;scaled, back along the up direction
+        MUL     TSCAL
+        MOV     SPLEN,AX
+        MOV     BL,TDIR         ;the up vector, at TDIR + 90 degrees
+        XOR     BH,BH
+        SHL     BX,1
+        MOV     DI,BX
+        MOV     AL,UPVEC[DI]    ;-ux
+        NEG     AL
+        MOV     BX,TXX
+        CALL    ADDSL
+        MOV     CZTST,BX        ;cz86gfx's pen
+        MOV     AL,UPVEC+1[DI]  ;-uy
+        NEG     AL
+        MOV     BX,TXY
+        CALL    ADDSL
+        MOV     CZTST+2,BX
+        POP     CX
+        MOV     SI,OFFSET TXBUF
+        CALL    CZTSTR
+        MOV     PSTATE,1        ;cz86gfx left the pattern RAM solid
+TXR:    RET
+;
+; TXECHO -- draw the character AL with its baseline at X = BX, Y = CX (an
+; input string's echo); AX = the width of a cell, to move on by
+TXECHO: MOV     TXBUF,AL
+        MOV     TXX,BX
+        MOV     TXY,CX
+        MOV     CL,1
+        CALL    TXDRAW
+        CALL    FMET            ;the cell width, scaled
+        MOV     AL,2[SI]
+        MUL     TSCAL
+        RET
+;
+; ==== 11: Generalized drawing primitives =====================================
+;
+GDP:    MOV     AL,6            ;the primitive, contrl(6)
+        CALL    CTLW
+        CMP     AX,1
+        JE      BAR
+        CMP     AX,2
+        JNE     GD1
+        JMP     ARC
+GD1:    CMP     AX,3
+        JNE     GD2
+        JMP     PIE
+GD2:    CMP     AX,4
+        JNE     GD3
+        JMP     CIRCLE
+GD3:    RET                     ;5, ruling characters, and the rest: nothing
+;
+; 1: bar, ptsin(1)-(4) = two opposite corners, in the fill attributes
+BAR:    CALL    CORNRS          ;BX0, BY0 .. BX1, BY1
+        MOV     AL,FCOL
+        CALL    DRWCOL
+        CMP     FSTYL,0
+        JE      BAROUT
+        CALL    FPAT
+        CALL    USEPAT
+        MOV     AL,BYTE PTR BX0 ;the pattern lined up with the screen's grid
+        MOV     AH,BYTE PTR BY0
+        AND     AX,0F0FH
+        SHL     AX,1
+        SHL     AX,1
+        SHL     AX,1
+        SHL     AX,1
+        MOV     BX,AX
+        MOV     AL,05H
+        CALL    CZWPR
+        CALL    BMOVE
+        MOV     BX,BX1
+        MOV     CX,BY1
+        CALL    CZFRCT
+        CMP     FSTYL,1
+        JE      BARX            ;solid: no perimeter needed
+        CALL    NOXOR
+        JE      BARX
+BAROUT: MOV     AL,1
+        CALL    USEPAT
+        MOV     AL,FCOL
+        CALL    DRWCOL
+        CALL    BMOVE
+        MOV     BX,BX1
+        MOV     CX,BY1
+        JMP     CZRECT
+BARX:   RET
+BMOVE:  MOV     BX,BX0
+        MOV     CX,BY0
+        JMP     CZMOVE
+;
+; CORNRS -- BX0, BY0 = the lower left, BX1, BY1 = the upper right of the
+; corners in ptsin(1)-(4)
+CORNRS: MOV     AL,1
+        CALL    PTW
+        MOV     BX0,AX
+        MOV     AL,3
+        CALL    PTW
+        MOV     BX1,AX
+        CMP     AX,BX0          ;the smaller first (signed)
+        JGE     CR1
+        XCHG    AX,BX0
+        MOV     BX1,AX
+CR1:    MOV     AL,2
+        CALL    PTW
+        MOV     BY0,AX
+        MOV     AL,4
+        CALL    PTW
+        MOV     BY1,AX
+        CMP     AX,BY0
+        JGE     CR2
+        XCHG    AX,BY0
+        MOV     BY1,AX
+CR2:    RET
+;
+; 2: arc, in the line attributes: the ACRTC's own, counter-clockwise from
+; the start point, ptsin(3)-(4), round the centre, ptsin(1)-(2), to the
+; ray through the end point, ptsin(5)-(6)
+ARC:    MOV     AL,LTYPE
+        CALL    USEPAT
+        MOV     AL,LCOL
+        CALL    DRWCOL
+        MOV     AL,3
+        CALL    PTW
+        MOV     BX,AX
+        MOV     AL,4
+        CALL    PTW
+        MOV     CX,AX
+        CALL    CZMOVE
+        MOV     AL,1            ;Xc, Yc, Xe, Ye
+        CALL    PTW
+        MOV     ARCT,AX
+        MOV     AL,2
+        CALL    PTW
+        MOV     ARCT+2,AX
+        MOV     AL,5
+        CALL    PTW
+        MOV     ARCT+4,AX
+        MOV     AL,6
+        CALL    PTW
+        MOV     ARCT+6,AX
+        MOV     SI,OFFSET ARCT
+        MOV     AL,OPAARC
+        JMP     CZARC
+;
+; 4: circle, centre ptsin(1)-(2), radius ptsin(5), in the fill attributes
+CIRCLE: MOV     AL,1
+        CALL    PTW
+        MOV     MX,AX
+        MOV     AL,2
+        CALL    PTW
+        MOV     MY,AX
+        MOV     AL,5
+        CALL    PTW
+        MOV     SPLEN,AX
+        MOV     AL,FCOL
+        CALL    DRWCOL
+        CMP     FSTYL,0
+        JE      CIROUT
+        CALL    FPAT
+        CALL    USEPAT
+        MOV     BX,MX
+        MOV     CX,MY
+        MOV     DX,SPLEN
+        CALL    FCIRC
+        CMP     FSTYL,1
+        JE      CIRX            ;solid: the spans cover its edge
+        CALL    NOXOR
+        JE      CIRX
+CIROUT: MOV     AL,1
+        CALL    USEPAT
+        MOV     AL,FCOL
+        CALL    DRWCOL
+        MOV     BX,MX
+        MOV     CX,MY
+        CALL    CZMOVE
+        MOV     BX,SPLEN
+        JMP     CZCRCL
+CIRX:   RET
+;
+; 3: pie slice, centre ptsin(1)-(2), radius ptsin(7), from intin(1) to
+; intin(2) tenths of a degree, counter-clockwise, in the fill attributes:
+; a polygon, the centre and points on the arc 10 degrees apart.
+PIE:    MOV     AL,1
+        CALL    PTW
+        MOV     MX,AX
+        MOV     AL,2
+        CALL    PTW
+        MOV     MY,AX
+        MOV     AL,7
+        CALL    PTW
+        MOV     SPLEN,AX
+        MOV     AL,1            ;the angles, to whole degrees
+        CALL    ANGDEG
+        MOV     PA0,AX
+        MOV     AL,2
+        CALL    ANGDEG
+        CMP     PA0,AX          ;the end at or before the start: + 360
+        JL      PI1
+        ADD     AX,360
+PI1:    MOV     PA1,AX
+        MOV     PPTR,OFFSET PIEPT       ;the centre first
+        MOV     AX,MX
+        CALL    PPUT
+        MOV     AX,MY
+        CALL    PPUT
+        MOV     PNPT,1
+PI2:    MOV     AX,PA0          ;each 10 degrees from the start, then the end
+        CMP     AX,PA1
+        JGE     PI3
+        CALL    PPOINT
+        ADD     PA0,10
+        JMPS    PI2
+PI3:    MOV     AX,PA1
+        MOV     PA0,AX
+        CALL    PPOINT
+        MOV     AL,FCOL
+        CALL    DRWCOL
+        CMP     FSTYL,0
+        JE      PIOUT
+        CALL    FPAT
+        CALL    USEPAT
+        MOV     CX,PNPT
+        MOV     SI,OFFSET PIEPT
+        CALL    FPOLY
+        CALL    NOXOR
+        JE      PIX
+PIOUT:  MOV     AL,1
+        CALL    USEPAT
+        MOV     AL,FCOL
+        CALL    DRWCOL
+        MOV     CX,PNPT
+        MOV     SI,OFFSET PIEPT
+        JMP     OUTLN
+;
+; PPOINT -- the arc's point at PA0 degrees onto the polygon
+PPOINT: CMP     PNPT,MAXPIE
+        JAE     PIX             ;full
+        INC     PNPT
+        MOV     CX,SPLEN
+        MOV     AX,PA0          ;X = MX + r cos a
+        CALL    ICOS
+        CALL    SMULQ
+        ADD     AX,MX
+        CALL    PPUT
+        MOV     AX,PA0          ;Y = MY + r sin a
+        CALL    ISIN
+        CALL    SMULQ
+        ADD     AX,MY
+;
+; PPUT -- the word AX onto the pie's points
+PPUT:   MOV     DI,PPTR
+        MOV     [DI],AX
+        ADD     PPTR,2
+PIX:    RET
+;
+; ANGDEG -- AX = intin(AL), tenths of a degree, as whole degrees (rounded;
+; negative is 0)
+ANGDEG: CALL    INW
+        OR      AX,AX
+        JNS     AD1
+        XOR     AX,AX
+AD1:    ADD     AX,5
+        XOR     DX,DX
+        MOV     BX,10
+        DIV     BX
+        RET
+;
+; ==== 10: Cell array ========================================================
+;
+; ptsin(1)-(2) the lower left, (3)-(4) the upper right; contrl(6) the
+; length of a row in intin, (7) the cells used of each, (8) the rows,
+; (9) the writing mode for it. Rows go top down. Each cell is a filled
+; rectangle in its color index.
+;
+CELLA:  CALL    CORNRS
+        MOV     AL,7
+        CALL    CTLW
+        MOV     CAX,AX
+        MOV     AL,8
+        CALL    CTLW
+        MOV     CNR,AX
+        MOV     AL,6
+        CALL    CTLW
+        MOV     CRL,AX
+        CMP     CAX,0           ;no cells: just the outline, in line color
+        JE      CAOUTJ
+        CMP     CNR,0
+        JNE     CA0
+CAOUTJ: JMP     CAOUT
+CA0:    MOV     AL,WMODE        ;this array's own writing mode
+        MOV     CWM,AL
+        MOV     AL,CZDM
+        MOV     CDM,AL
+        MOV     AL,9
+        CALL    CTLW
+        CALL    SETWM
+        MOV     AL,1
+        CALL    USEPAT
+        MOV     AX,BX1          ;the width, height
+        SUB     AX,BX0
+        INC     AX
+        MOV     CWID,AX
+        MOV     AX,BY1
+        SUB     AX,BY0
+        INC     AX
+        MOV     CHGT,AX
+        MOV     CRN,0
+CA1:    MOV     AX,CRN          ;this row's top and bottom
+        CALL    CROWY
+        MOV     CYT,AX
+        MOV     AX,CRN
+        INC     AX
+        CALL    CROWY
+        INC     AX
+        MOV     CYB,AX
+        MOV     AX,CRN          ;CPTR = intin + CRN * CRL words
+        MUL     CRL
+        SHL     AX,1
+        ADD     AX,OFFSET INTIN
+        MOV     CPTR,AX
+        MOV     CCX,0
+CA2:    MOV     AX,CCX          ;this cell's left and right
+        CALL    CCOLX
+        MOV     CXL,AX
+        MOV     AX,CCX
+        INC     AX
+        CALL    CCOLX
+        DEC     AX
+        MOV     CXR,AX
+        CMP     AX,CXL          ;too narrow to draw? skip it
+        JL      CA3
+        MOV     AX,CYT
+        CMP     AX,CYB
+        JL      CA3
+        MOV     SI,CPTR
+        MOV     AX,[SI]
+        CALL    LDCOL
+        CALL    DRWCOL
+        MOV     BX,CXL
+        MOV     CX,CYB
+        CALL    CZMOVE
+        MOV     BX,CXR
+        MOV     CX,CYT
+        CALL    CZFRCT
+CA3:    ADD     CPTR,2
+        INC     CCX
+        MOV     AX,CCX
+        CMP     AX,CAX
+        JAE     CA4
+        JMP     CA2
+CA4:    INC     CRN
+        MOV     AX,CRN
+        CMP     AX,CNR
+        JAE     CA5
+        JMP     CA1
+CA5:    MOV     AL,CWM          ;the writing mode back
+        MOV     WMODE,AL
+        MOV     AL,CDM
+        MOV     CZDM,AL
+        RET
+CAOUT:  MOV     AL,1
+        CALL    USEPAT
+        MOV     AL,LCOL
+        CALL    DRWCOL
+        CALL    BMOVE
+        MOV     BX,BX1
+        MOV     CX,BY1
+        JMP     CZRECT
+;
+; CCOLX -- AX = BX0 + AX * CWID / CAX, a column's left edge
+CCOLX:  MUL     CWID
+        DIV     CAX
+        ADD     AX,BX0
+        RET
+;
+; CROWY -- AX = BY1 - AX * CHGT / CNR, the top of a row (rows from the top)
+CROWY:  MUL     CHGT
+        DIV     CNR
+        NEG     AX
+        ADD     AX,BY1
+        RET
+;
+        DSEG
+;
+SPPLUS  DB      1,0, 0,1, 0FFH,0, 0,0FFH
+SPDIAG  DB      1,1, 0FFH,1, 0FFH,0FFH, 1,0FFH
+UPVEC   DB      0,1, 0FFH,1, 0FFH,0, 0FFH,0FFH
+        DB      0,0FFH, 1,0FFH, 1,0, 1,1
+;
+PLCNT   RW      1
+PMPTR   RW      1
+MARM    RW      1               ;the marker's arm
+MDIA    RW      1               ;its diagonal arm
+MX      RW      1               ;this marker's (circle's, pie's) centre
+MY      RW      1
+SPLEN   RW      1
+TXBUF   RB      TXMAX
+TXX     RW      1               ;the text's baseline start
+TXY     RW      1
+BX0     RW      1               ;bar and cell array corners
+BY0     RW      1
+BX1     RW      1
+BY1     RW      1
+ARCT    RW      4
+PA0     RW      1
+PA1     RW      1
+PPTR    RW      1
+PNPT    RW      1
+PIEPT   RW      2*MAXPIE+2
+CAX     RW      1               ;cell array: cells across
+CNR     RW      1               ;rows
+CRL     RW      1               ;intin words a row
+CWID    RW      1
+CHGT    RW      1
+CRN     RW      1
+CCX     RW      1
+CYT     RW      1
+CYB     RW      1
+CXL     RW      1
+CXR     RW      1
+CPTR    RW      1
+CWM     RB      1
+CDM     RB      1
+;
+        END

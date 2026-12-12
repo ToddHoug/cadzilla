@@ -45,7 +45,9 @@ board and can be assembled/run on real S100/Altair bus hardware or altairsim emu
     suffix because a project name is unique across the toolchain directories:
     autodemo86 (autodemo, CP/M name AUTODM86), czptest86 (CZPTST86),
     rockfall86 (ROCKFL86) and czdiag86. The first three link cz86gfx; czdiag86
-    is standalone, like czdiag, and its HW.A86 is the board's 16-bit word access
+    is standalone, like czdiag, and its HW.A86 is the board's 16-bit word access.
+    ddcz86 is the GSX-86 screen driver, ddcz ported (`DDCZ1K`/`DDCZ800`/
+    `DDCZ640.SYS`, cz86gfx 1.8; README, `docs/design/gsx86-driver.md`)
 
   Each shared library lives with the toolchain that builds it. `rmac/ddcz`
   links czgfx, and the zcc projects use cz88gfx. A project name is unique
@@ -175,7 +177,8 @@ board and can be assembled/run on real S100/Altair bus hardware or altairsim emu
   - `tools/demodisk86.py` makes the x86 demo disk, `demodisk/CADZ86.DSK`:
     the CP/M-86 system disk plus every x86 program but hello86, with
     pascal100 machines to boot it: `cadzilla86.toml`, `cadzilla286.toml`
-    and `cadzilla88.toml` at `host_bus = "8"` (same skill).
+    and `cadzilla88.toml` at `host_bus = "8"` (same skill). Its B:,
+    `CADZ86B.DSK`, is the GSX-86 disk with the ddcz86 drivers.
 - `tests/` — emulator test programs and expected output
 
 ## Conventions
@@ -280,8 +283,16 @@ Software toolchains (`tools/altairsim/README.md`):
     1.1, where RASM86 reads 128 bytes per 1K and halts the CPU. About 50 s.
 
   (`hello86`, `demo86`, `autodemo86`, `czptest86`, `rockfall86`, `czdiag86`,
-  and the cz86gfx library; skill `cadzilla-build-x86`;
+  `ddcz86`, and the cz86gfx library; skill `cadzilla-build-x86`;
   `tools/dos86/README.md`.)
+  - A `cpmbuild.conf` `sys = A B` key copies each `A.CMD` to `A.SYS` (GSX-86
+    drivers), and puts the `.SYS` on `A:`.
+  - The GSX-86 runtime (GDOS 1.3 `GRAPHICS.CMD`, GSXTEST 2, DR Graph, DR Draw,
+    DRI's test suite) is on the tracked `tools/pascal100/pristine/GSX86.DSK`
+    and `GSX86TST.DSK` (`make_gsx86disk.py`). A project with a
+    `gsx86-runtime` file gets copies in its `work/` (`install_gsx86.py`).
+    `tools/pascal100/scripts/gsxshots.py` pictures every GSXTEST screen
+    and compares two drivers.
 - New projects: skill `new-cadzilla-project`
   (`--toolchain asm|m80|z88dk|zcc|rmac|x86`, `--cpu 8080|8085|z80` for
   z88dk and zcc, `--mode WxH`).

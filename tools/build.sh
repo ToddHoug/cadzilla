@@ -48,10 +48,14 @@
 #    --host cdos  (about 50 s) RASM86 1.4 + LINK86 2.02 inside Concurrent DOS
 #                 8-16 on the cdos86 build machine, which sync_pristine.sh
 #                 --cdos adds to work/: p100session.py build --host cdos;
-#    --verify     both, and fails unless the two .CMDs match.
-# p100session.py build then puts the .CMD on the shared A:, so
+#    --verify     both, and fails unless the two .CMDs (and any .SYSs) match.
+# p100session.py build then puts the .CMD on the shared A: (or, for a
+# cpmbuild.conf 'sys' project, its GSX-86 drivers as .SYS), so
 #        cd software/<toolchain>/<name>/work && pascal100 cadzilla86.toml
-# (or cadzilla286.toml) boots to A> with it ready to run.
+# (or cadzilla286.toml) boots to A> with it ready to run. A project with a
+# tracked gsx86-runtime file (software/x86/ddcz86) also gets GSX-86's
+# GRAPHICS.CMD on A: and copies of tools/pascal100/pristine/GSX86.DSK and
+# GSX86TST.DSK in work/, to mount as B: (install_gsx86.py), with no download.
 #
 # CP/M sources (.ASM .MAC .INC .SUB in src/) with LF-only lines get CP/M's
 # CR/LF first (crlf.sh): an LF-only source assembles to nothing, silently.
@@ -83,7 +87,7 @@ while [ $# -gt 0 ]; do
     --host) [ $# -ge 2 ] || usage; HOST="$2"; HOST_SET=1; shift
             case "$HOST" in dos|cdos) ;; *) usage ;; esac ;;
     --verify) VERIFY=1; HOST_SET=1 ;;
-    -h|--help) sed -n '5,56p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '5,61p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) usage ;;
     *) [ -z "$ARG" ] || usage; ARG="$1" ;;
   esac
@@ -158,12 +162,26 @@ if [ "$TC" = x86 ]; then
   }
   if [ "$CLEAN" -eq 1 ] || [ ! -f "$TOML" ]; then
     "$P100/scripts/sync_pristine.sh" "${CDOS[@]}" "$WORK" | sed 's/^/  /'
+    rm -f "$WORK/.gsx86-runtime"         # a fresh A: has no GRAPHICS.CMD yet
   elif stale_machine \
        || [ ! -f "$WORK/CDOS1FD.DSK" ] || [ "$P100/pristine/CDOS1FD.DSK" -nt "$WORK/CDOS1FD.DSK" ] \
        || { [ ${#CDOS[@]} -gt 0 ] && { [ ! -f "$WORK/CDOS816.DSK" ] \
               || [ "$P100/pristine/cdos86.toml" -nt "$WORK/cdos86.toml" ] \
               || [ "$P100/pristine/CDOS816.DSK" -nt "$WORK/CDOS816.DSK" ]; }; }; then
     "$P100/scripts/sync_pristine.sh" --machine-only "${CDOS[@]}" "$WORK" | sed 's/^/  /'
+  fi
+  # A project with a gsx86-runtime file (software/x86/ddcz86) gets GSX-86's
+  # GRAPHICS.CMD and its own src/ASSIGN.SYS on its A:, and copies of the GSX-86
+  # disks in work/, to mount as B: (install_gsx86.py), again whenever the two
+  # pristine disks or ASSIGN.SYS change.
+  if [ -f "$PROJ/gsx86-runtime" ]; then
+    want="$(cat "$P100/pristine/GSX86.DSK" "$P100/pristine/GSX86TST.DSK" \
+            "$PROJ/src/ASSIGN.SYS" 2>/dev/null | sha256sum | cut -d' ' -f1)"
+    if [ "$(cat "$WORK/.gsx86-runtime" 2>/dev/null)" != "$want" ]; then
+      python3 "$P100/scripts/install_gsx86.py" "$WORK" "${VERBOSE[@]}" | sed 's/^/  /'
+      [ "${PIPESTATUS[0]}" -eq 0 ] || exit 1
+      echo "$want" > "$WORK/.gsx86-runtime"
+    fi
   fi
   shopt -s nullglob
   for f in "$PROJ"/src/*.A86 "$PROJ"/src/*.INC "$PROJ"/src/*.SUB; do
@@ -173,18 +191,20 @@ if [ "$TC" = x86 ]; then
     fi
   done
   shopt -u nullglob
-  # dos: DRI's DOS RASM86/LINKCMD in DOSBox on the host, then the .CMD onto A:.
+  # dos: DRI's DOS RASM86/LINKCMD in DOSBox on the host, then the .CMD (or a
+  # cpmbuild.conf sys project's .SYSs) onto A:. p100session.py finds the program
+  # name from the project as dosbuild.py does: a .SUB that links several programs
+  # need not be named after the first.
   dos_build() {
-    local out cmd
+    local out
     out="$(python3 "$REPO_ROOT/tools/dos86/dosbuild.py" "$PROJ" 2>&1)" \
       || { printf '%s\n' "$out" >&2; return 1; }
     printf '%s\n' "$out" | sed 's/^/  /'
-    cmd="$(printf '%s\n' "$out" | sed -n 's|^  build/\([A-Z0-9]*\)\.CMD .*|\1|p' | head -n1)"
-    if [ -z "$cmd" ]; then
+    if ! printf '%s\n' "$out" | grep -q '^  build/[A-Z0-9$_-]*\.\(CMD\|SYS\) '; then
       echo "error: dosbuild.py didn't say which .CMD it built" >&2
       return 1
     fi
-    python3 "$P100/scripts/p100session.py" build "$PROJ" --name "$cmd" --host dos "${VERBOSE[@]}"
+    python3 "$P100/scripts/p100session.py" build "$PROJ" --host dos "${VERBOSE[@]}"
   }
   # cdos: RASM86/LINK86 inside Concurrent DOS on cdos86, then the .CMD onto A:.
   cdos_build() {
@@ -194,15 +214,16 @@ if [ "$TC" = x86 ]; then
     "${HOST}_build"
     exit $?
   fi
-  # --verify: both hosts, and their .CMDs must match byte for byte.
+  # --verify: both hosts, and their .CMDs (and any sys .SYSs) must match byte for byte.
   dos_build || exit 1
   SAVED="$(mktemp -d)"
   trap 'rm -rf "$SAVED"' EXIT
-  cp "$PROJ"/build/*.CMD "$SAVED"/
+  shopt -s nullglob
+  cp "$PROJ"/build/*.CMD "$PROJ"/build/*.SYS "$SAVED"/
   echo "  -- and again on cdos86"
   cdos_build || exit 1
   status=0
-  for f in "$SAVED"/*.CMD; do
+  for f in "$SAVED"/*.CMD "$SAVED"/*.SYS; do
     if cmp -s "$f" "$PROJ/build/$(basename "$f")"; then
       echo "  verify: build/$(basename "$f") is byte-identical from DOSBox and cdos86"
     else

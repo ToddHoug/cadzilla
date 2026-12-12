@@ -9,7 +9,11 @@ gitignored demodisk/ (made again from scratch every run):
   CADZ86.DSK          pascal100's CP/M-86 1.1 system disk (tools/pascal100/
                       pristine/CPM86SYS.DSK: ASM86, GENCMD, DDT86, PIP, R/W ...)
                       plus every x86 program and a README.TXT listing them
-  CADZ86B.DSK         an empty B: for the CP/M-86 machines
+  CADZ86B.DSK         B: for the CP/M-86 machines: empty, or with a GSX-86
+                      driver project (software/x86/ddcz86), the GSX-86 disk
+                      (a copy of tools/pascal100/pristine/GSX86.DSK: GRAPHICS,
+                      GSXTEST, DR Graph, DR Draw) plus its drivers and
+                      ASSIGN.SYS. A: has no room for them.
   cadzilla86.toml     CP/M-86 on the CPU 86/87 (8086), SW1-6 16-bit (word I/O)
   cadzilla286.toml    CP/M-86 on the CPU 286 (80286), SW1-6 16-bit (word I/O)
   cadzilla88.toml     CP/M 8-16 on the CPU 8085/88 (8088), SW1-6 8-bit (byte
@@ -27,7 +31,9 @@ the same .CMDs run on all three.
 
 What goes on the disk: build/*.CMD of every project under software/x86/ that
 has a machine.toml, except the hello example (hello86). The library (cz86gfx)
-has none, so its link check is left off. A project is first built with
+has none, so its link check is left off. A GSX-86 driver project (one with a
+gsx86-runtime file) gives its build/*.SYS and src/ASSIGN.SYS, which go on B:
+(above). A project is first built with
 tools/build.sh if build/ has no program, or a file in its src/ is newer than
 it; --build rebuilds every one.
 
@@ -39,6 +45,7 @@ Exit status: 0 made, 1 a build or the CP/M session failed, 2 usage or setup.
 """
 import argparse
 import fcntl
+import re
 import shutil
 import subprocess
 import sys
@@ -78,7 +85,12 @@ DESCRIBE = {
     "CZPTST86.CMD": "cz86gfx PAINT-seed, ELPS-limit and AREA-stop check",
     "ROCKFL86.CMD": "space rock shooter: W thrust, A/D turn, space fire, Q",
     "CZDIAG86.CMD": "board diagnostics, PASS/FAIL, from a menu (A runs all; destructive)",
+    "DDCZ1K.SYS": "GSX-86 driver, 1024x768 (workstation 01)",
+    "DDCZ800.SYS": "GSX-86 driver, 800x600 (workstation 02; SET cad0 mode=800x600)",
+    "DDCZ640.SYS": "GSX-86 driver, 640x480 (workstation 03; SET cad0 mode=640x480)",
+    "ASSIGN.SYS": "GSX-86 workstation numbers to drivers",
 }
+GSX86_DISK = "GSX86.DSK"            # B:'s base when a GSX-86 driver is on the disk
 
 
 def board(toml, id_):
@@ -93,12 +105,14 @@ class Project:
         self.path = path
         self.key = f"{path.parent.name}/{path.name}"
         self.mode = board(path / "machine.toml", "cad0").get("mode", MODE)
+        self.gsx = (path / "gsx86-runtime").is_file()   # a GSX-86 driver: its .SYS files
 
     def programs(self):
         build = self.path / "build"
         if not build.is_dir():
             return []
-        return sorted(f for f in build.iterdir() if f.is_file() and f.suffix == ".CMD")
+        ext = ".SYS" if self.gsx else ".CMD"
+        return sorted(f for f in build.iterdir() if f.is_file() and f.suffix == ext)
 
     def stale(self):
         progs = self.programs()
@@ -127,26 +141,29 @@ def build_projects(projects, rebuild_all):
                 raise BuildError(f"software/{p.key}: still no .CMD in build/")
 
 
-def stage(projects, stagedir):
-    """Copy the programs into stagedir; returns (sections, warnings)."""
+def stage(projects, stagedir, stage_b):
+    """Copy the programs into stagedir, and a GSX-86 driver project's files into
+    stage_b (for B:); returns (sections, warnings)."""
     warnings, sections, seen = [], [], {}
     for p in projects:
         if p.mode != MODE:
             warnings.append(f"software/{p.key} left off: it draws at {p.mode}, "
                             f"the machines are strapped {MODE}")
             continue
-        names = []
-        for f in p.programs():
+        names, files = [], p.programs()
+        if p.gsx and (p.path / "src" / "ASSIGN.SYS").is_file():
+            files.append(p.path / "src" / "ASSIGN.SYS")
+        for f in files:
             if f.name in seen:
                 raise SetupError(f"{f.name} comes from both {seen[f.name]} and {f}")
             seen[f.name] = f
-            shutil.copyfile(f, stagedir / f.name)
+            shutil.copyfile(f, (stage_b if p.gsx else stagedir) / f.name)
             names.append(f.name)
-        sections.append((f"software/{p.key}", names))
+        sections.append((f"software/{p.key}" + (", on B:" if p.gsx else ""), names))
     return sections, warnings
 
 
-def readme(sections, machines):
+def readme(sections, machines, gsx):
     lines = [
         "CADzilla x86 demo disk",
         "======================",
@@ -166,6 +183,14 @@ def readme(sections, machines):
         "cz86gfx 1.8 and CZDIAG86 find the host bus (SW1-6) themselves: word I/O",
         "in 16-bit mode, bytes in 8-bit mode. An 8088 needs SW1-6 On (8-bit).",
     ]
+    if gsx:
+        lines += [
+            "",
+            "GSX-86: on cadzilla86 and cadzilla286, B: is the GSX-86 disk (GSX-86 1.3's",
+            "GRAPHICS, GSXTEST 2, DR Graph, DR Draw; its README.TXT) with the CADzilla",
+            "drivers. Type B: then GRAPHICS (it loads GSX and DDCZ1K, listed first",
+            "in ASSIGN.SYS), then GSXTEST, GRAPH or DRAW.",
+        ]
     for title, names in sections:
         lines += ["", title]
         for n in names:
@@ -217,9 +242,12 @@ def cpm816_disk():
     old_hd.unlink(missing_ok=True)
 
 
-def make_disk(builddir, stagedir, log, verbose):
-    """The CP/M-86 session: R everything onto a copy of the system disk."""
-    for src, name in ((PRISTINE / "CPM86SYS.DSK", DISK), (PRISTINE / "EMPTY.DSK", DISKB)):
+def make_disk(builddir, stagedir, stage_b, log, verbose, gsx):
+    """The CP/M-86 session: R everything onto a copy of the system disk, and with
+    gsx, stage_b onto B:, a copy of the GSX-86 disk."""
+    disks = ((PRISTINE / "CPM86SYS.DSK", DISK),
+             (PRISTINE / (GSX86_DISK if gsx else "EMPTY.DSK"), DISKB))
+    for src, name in disks:
         shutil.copyfile(src, builddir / name)
         (builddir / name).chmod(0o644)
     session = P100Session(builddir / "cadzilla86.toml", log, verbose)
@@ -232,6 +260,19 @@ def make_disk(builddir, stagedir, log, verbose):
         session.cmd("R *.*", 600)
         session.cmd("DIR")
         session.cmd("STAT A:")
+        if gsx:
+            session.hostdir(stage_b)
+            session.PROMPT = "B>"
+            session.cmd("B:")
+            session.cmd("A:R *.*", 600)         # R and STAT are on A:
+            listing = session.cmd("DIR")
+            session.cmd("A:STAT B:")
+            session.PROMPT = "A>"
+            session.cmd("A:")
+            for f in stage_b.iterdir():
+                base, ext = f.name.split(".")
+                if not re.search(rf"\b{base}\s+{ext}\b", listing):
+                    raise BuildError(f"{f.name} didn't arrive on B:")
         session.close()
     finally:
         if session.proc.poll() is None:
@@ -240,7 +281,9 @@ def make_disk(builddir, stagedir, log, verbose):
                 session.proc.wait(timeout=10)
             except subprocess.TimeoutExpired:
                 session.proc.kill()
-    errors = scan(session.transcript, prompts=(P100Session.PROMPT,))
+    errors = scan(session.transcript, prompts=(P100Session.PROMPT, "B>"))
+    errors += [f"R: {step}: the disk is full" for step, out in session.transcript
+               if "disk is full" in out]
     if errors:
         raise BuildError("\n".join(errors))
     r = subprocess.run([sys.executable, str(P100 / "scripts" / "check_dsk86.py"),
@@ -269,16 +312,18 @@ def main():
         projects = find_projects()
         build_projects(projects, args.build)
         shutil.rmtree(builddir, ignore_errors=True)
-        stagedir = builddir / "stage"
+        stagedir, stage_b = builddir / "stage", builddir / "stageb"
         stagedir.mkdir(parents=True)
-        sections, warnings = stage(projects, stagedir)
+        stage_b.mkdir()
+        sections, warnings = stage(projects, stagedir, stage_b)
+        gsx = any(stage_b.iterdir())
         machines = ["cadzilla86", "cadzilla286", "cadzilla88"]
         cpm816_disk()
-        (stagedir / "README.TXT").write_bytes(readme(sections, machines))
+        (stagedir / "README.TXT").write_bytes(readme(sections, machines, gsx))
         write_machines(builddir, ["cadzilla86"])
         log.write_text(f"tools/demodisk86.py  ({time.strftime('%Y-%m-%d %H:%M:%S')})\n")
         print(f"== demodisk/{DISK}: {sum(len(n) for _, n in sections) + 1} files")
-        make_disk(builddir, stagedir, log, args.verbose)
+        make_disk(builddir, stagedir, stage_b, log, args.verbose, gsx)
         for name in (DISK, DISKB):
             (builddir / name).replace(OUT / name)
         write_machines(OUT, machines)
