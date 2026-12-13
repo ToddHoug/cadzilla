@@ -19,8 +19,8 @@ file's source):
                 DRAW.BIN, FONTB/C.BIN, DRMSG40/80.TXT, T1.PIX, TEST1.PIX), and
                 README.TXT
   GSX86TST.DSK  DRI's GSX-86 test suite: RUN.CMD, TESTGIOS, MODETEST, RUBAND,
-                SCRN01-29 (no 06, 16-18, 20-23), SCRNX0, SCRNX1, the SUBMIT
-                files, TSTSUITE.DOC (WordStar), and README.TXT
+                SCRN01-29 (no 06, 16-18 or 20-23), SCRNX0, SCRNX1, the
+                SUBMIT files, TSTSUITE.DOC (WordStar), and README.TXT
 
 How:
   1. run fetch_upstream.sh (with --from DIR if given), which fills and checks
@@ -70,7 +70,7 @@ DISKS = {
                                                11, 12, 13, 14, 15, 19)]
                 + ["SCRNX0.CMD", "SCRNX1.CMD"]
                 + [f"SCRN{n}.CMD" for n in range(24, 30)]
-                + ["GSXTESTS.SUB", "TEST1.SUB", "TEST2.SUB", "TEST3.SUB", "TSTSUITE.DOC"],
+                + ["GSXTESTS.SUB", "TEST1.SUB", "TEST2.SUB", "TSTSUITE.DOC"],
 }
 
 README = {
@@ -112,18 +112,18 @@ Made by tools/pascal100/scripts/make_gsx86disk.py from the archives listed
 in tools/pascal100/upstream/README.md. Load GSX-86 (A>GRAPHICS) first.
 
   TESTGIOS.CMD  17 frames, the first test for a new driver: RUN TESTGIOS
-  MODETEST.CMD  the input modes: RUN MODETEST
+  MODETEST.CMD  every primitive in the four writing modes: RUN MODETEST
   RUBAND.CMD    rubber-band lines (RUBAND.DOC)
   SCRN*.CMD     the test suite proper, one screen each: RUN SCRN01 ...
   RUN.CMD       DRI's loader for the tests
-  GSXTESTS.SUB  every SCRN test in order; TEST1/2/3.SUB are its parts
+  GSXTESTS.SUB  every SCRN test in order; TEST1/2.SUB are its parts
   TSTSUITE.DOC  DRI's test suite documentation (WordStar, 1 Nov 83)
 
-SCRN01-10 and TESTGIOS, MODETEST and RUBAND come from the GSX-86 1.3
-distribution's Test Suite disks 1 and 3. Its disk 2 is damaged, so SCRN11-29,
-SCRNX0, SCRNX1 and TEST2.SUB come from another copy of the suite (gsx-tst.zip,
-the Unofficial CP/M Web Site), a different build. There are no SCRN06, 16-18
-or 20-23.
+SCRN01-10 come from the GSX-86 1.3 distribution's Test Suite disk 1. Its
+disks 2 and 3 are damaged, so everything else comes from another copy of the
+suite (gsx-tst.zip, the Unofficial CP/M Web Site), a different build. There
+are no SCRN06 or 16-18. That copy also has SCRN20A, SCRN20B and SCRN21-23,
+which GSXTESTS.SUB doesn't run; they don't fit on this disk with the rest.
 
 Digital Research's software here is public domain.
 """,

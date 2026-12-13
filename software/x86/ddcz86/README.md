@@ -77,7 +77,8 @@ download.
     user 0.
   - Mount `GSX86TST.DSK` as B: for DRI's test suite: `RUN`, TESTGIOS,
     MODETEST, RUBAND and the SCRN screens (`GSXTESTS.SUB` runs them all;
-    `TSTSUITE.DOC`, in WordStar format, says what each should show).
+    `TSTSUITE.DOC`, in WordStar format, says what each should show). Run
+    each as `RUN <name>` from B:. The SCRN screens wait for SPACE.
 
 ```
 monitor: CONFIG LOAD <repo>/software/x86/ddcz86/work/cadzilla86.toml
@@ -245,15 +246,53 @@ CP/M-86 release, on `GSX86.DSK`.
   gives "Cannot open file", because DR Graph adds no type.
 - **Two runs:** they gave identical pictures.
 
+**DRI's test suite (2026-12-12, cadzilla86, `DDCZ1K`):** on
+`GSX86TST.DSK`, each program run as `RUN <name>` from B: with the suite's own
+RUN-86 1.1.
+- **The damaged disk:** the GSX-86 1.3 set's Test Suite Vol 3 is damaged.
+  - Its TESTGIOS, MODETEST and RUBAND have no CMD header, and that alone
+    caused the `Bdos Err On F: Select` seen earlier.
+  - The disk now takes them from `gsx-tst.zip`
+    (`tools/pascal100/upstream/README.md`).
+  - RUN-86 1.1 works on CP/M-86 1.1. DR Graph's RUN-86 1.0 isn't needed for
+    the suite.
+- **TESTGIOS:** all 17 frames run, and it exits to `B>`.
+  - Frames 1 and 3-10 draw as `TSTSUITE.DOC` describes. Frame 3's mode 3
+    line vanishes, as the doc says it should.
+  - Frame 2's escapes go to the console as ANSI, so the graphics screen
+    stays blank.
+  - Frame 8 (cell inquiry) and frame 9 (line widths) show this driver's
+    limits: no read-back, and one width only.
+  - Frames 11-13 (color representation) look alike. That is correct:
+    frames 12 and 13 inquire index 1 and set it back to the same value.
+  - Frame 14 draws a polygon through 5 locator points. Frame 15 shows
+    `KEY=2` for a choice. Frame 16 shows the string typed with echo off.
+  - Frame 17 asks for echo (intin(3) = 1) but passes no echo point
+    (contrl(2) = 0). This driver, like ddcz, echoes only at a given point,
+    so nothing shows while typing. The string comes back right.
+- **MODETEST:** its one screen draws every primitive in the four writing
+  modes, over a red and a black background.
+- **SCRN01-26, SCRNX0, SCRNX1:** 80 screens, all run.
+  - SCRN01's Open Workstation table matches this driver's answers, except
+    "Min/Max Line Widths 0/0". The driver returns 1 pixel; why the test
+    shows 0 is not yet known.
+  - The suite spaces its rows by the smallest character height, which is 7
+    pixels here. So most screens are small, in the top part of the screen.
+  - **One driver fault: SCRN12** (zero-length primitives).
+    - The pie, arc and circle calls with no points (contrl(2) = 0) still
+      draw, from stale ptsin.
+    - The driver copies at least 4 points for the GDPs, and draws whatever
+      they hold.
+    - ddcz has the same logic. A GDP with no points should draw nothing.
+  - SCRN24-26 are timing tests that clear the screen at the end, so their
+    pictures are blank.
+  - SCRN27's text never settled into one picture for `gsxshots.py`, and
+    SCRN28 and 29 were not run.
+- **SCRN20A-23 are not on the disk.** These are the locator, choice, string
+  and valuator tests, from `gsx-tst.zip`. With them the suite needs 656K,
+  and the disk holds 596K.
+
 **Not yet run:**
-- **DRI's test suite** (GSX86TST.DSK). Its programs are large-model `.CMD`s
-  loaded by `RUN.CMD`, RUN-86 1.1. On CP/M-86 1.1, `RUN TESTGIOS` gives
-  `Bdos Err On F: Select`, before any GSX call. RUN-86 makes at least one
-  BDOS call that CP/M-86 1.1 doesn't have (function 163), so it probably
-  needs CP/M-86 Plus or Concurrent CP/M (cadzilla286cd), which is untried.
-  `gsxshots.py suite` is ready for it.
-  - DR Graph's RUN-86 1.0 does load large-model programs on CP/M-86 1.1. It
-    may run the suite too; that is untried.
 - **DR Draw** (on `GSX86.DSK`).
 - **The input tests** (GSXTEST I), and `GRAPHICS NO` after a run.
 

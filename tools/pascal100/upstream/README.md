@@ -34,7 +34,6 @@ on its source site (HEAD requests).
 | `gsx8613b.zip` | <http://www.cpm.z80.de/download/gsx8613b.zip>, "GSX-86 v1.3 BINARY" on the Unofficial CP/M Web Site's binary page | `6409f775a3a2fae99062f10f4eb9e507eee44c4e1378ca52364aa943a8cb5ecb` |
 | `gsx-tst.zip` | <http://www.cpm.z80.de/download/gsx-tst.zip>, "GSX TEST suite" | `617c585a2f765d31046824e013836e587452fd13c45bfa86374fcd33c911252b` |
 | `test_v1.zip` | <http://www.cpm.z80.de/download/test_v1.zip>, "Test Suite Vol 1", disk 12 of 14 of the 17-disk GSX-86 1.3 set | `91ef0dad635a0df0dd12e407b0c4ca65056b2d54649595a3e31c2c3afa74ae7b` |
-| `test_v3.zip` | <http://www.cpm.z80.de/download/test_v3.zip>, "Test Suite Vol 3", disk 14 of 14 | `f2ba7c8a2f7869b4690b9feef03925d7ba0f1dc8539aee6b05d07b090b314f66` |
 | `screen.zip` | <http://www.cpm.z80.de/download/screen.zip>, "Screen Driver Documentation", disk 7 of 14 | `4e1bc36820849d800971a8790508c5fc6e6ccf61265ed389b866307bf3f1cc83` |
 | `gsxtest.zip` | <https://seasip.info/Cpm/software/GSXTEST.ZIP>, John Elliott's GSXTEST 2 (2026-04-29). The same file as `tools/altairsim/upstream/gsxtest.zip`, so the GSX-80 and GSX-86 runs use the same test version | `012c9f154a62c30d6e7e65c6c6c3c6ab716f9fa3564110a0e574ed586e4e9760` |
 | `drgraph-ti.7z` | <https://winworldpc.com/product/dr-graph/1x>, "DR-Graph 1.0 [TI Professional Computer] (5.25-320K)". `Files/disk02/` is the CP/M-86 disk | `131158effdf461d87681b594dd6c3c0ee4f9a3023ca4bf907d10287f8d703ce4` |
@@ -57,8 +56,25 @@ The files taken from each archive, with their SHA-256s, are listed in
     runs.
   - `GSX86TST.DSK` therefore takes those, and a good `TEST2.SUB`, from
     `gsx-tst.zip`.
-  - That zip is a different build of the same suite: its SCRN01-10, TESTGIOS,
-    MODETEST and RUBAND all differ from the 1.3 set's, which the disk uses.
+  - That zip is a different build of the same suite: its SCRN01-10 differ
+    from the 1.3 set's, which the disk uses.
+- **The 1.3 set's Test Suite Vol 3 (`test_v3.zip`, disk 14,
+  <http://www.cpm.z80.de/download/test_v3.zip>) is damaged as well.**
+  - Every file in it is scrambled: `READ.ME`, `TEST3.SUB` and `RUBAND.DOC`
+    are binary junk, and there is a zero-length `########.###`.
+  - TESTGIOS and MODETEST start with zeros and RUBAND with code from the
+    middle of a program, so none has a CMD header. They are the same sizes
+    as `gsx-tst.zip`'s.
+  - Through RUN-86 1.1 on CP/M-86 1.1 they stop with `Bdos Err On F:
+    Select`. Through DR Graph's RUN-86 1.0 they print their own code as text.
+  - So TESTGIOS, MODETEST, RUBAND and RUBAND.DOC come from `gsx-tst.zip`
+    too, and `fetch_upstream.sh` no longer fetches `test_v3.zip`. Its
+    SHA-256 was
+    `f2ba7c8a2f7869b4690b9feef03925d7ba0f1dc8539aee6b05d07b090b314f66`.
+  - `gsx-tst.zip` also has SCRN20A, SCRN20B and SCRN21-23, which no 1.3
+    disk has. `GSXTESTS.SUB` doesn't run them; its `TEST3.SUB` does. They
+    are not on `GSX86TST.DSK`: with them the suite needs 656K, and the
+    disk holds 596K.
   - `gsx-tst.zip` also holds GSX-86 1.2's `GRAPHICS.CMD` and a third-party
     `MPBBC284.SYS`. Neither is used.
 - **The 1.3 binaries come in serialized copies.** `GRAPHICS.CMD`, `GINSTALL.CMD`

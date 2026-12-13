@@ -49,7 +49,6 @@ archives=(
   "gsx8613b.zip|GSX-86/gsx8613b.zip|http://www.cpm.z80.de/download/gsx8613b.zip|6409f775a3a2fae99062f10f4eb9e507eee44c4e1378ca52364aa943a8cb5ecb"
   "gsx-tst.zip|GSX-86/gsx-tst.zip|http://www.cpm.z80.de/download/gsx-tst.zip|617c585a2f765d31046824e013836e587452fd13c45bfa86374fcd33c911252b"
   "test_v1.zip|GSX-86-V1.3/test_v1.zip|http://www.cpm.z80.de/download/test_v1.zip|91ef0dad635a0df0dd12e407b0c4ca65056b2d54649595a3e31c2c3afa74ae7b"
-  "test_v3.zip|GSX-86-V1.3/test_v3.zip|http://www.cpm.z80.de/download/test_v3.zip|f2ba7c8a2f7869b4690b9feef03925d7ba0f1dc8539aee6b05d07b090b314f66"
   "screen.zip|GSX-86-V1.3/screen.zip|http://www.cpm.z80.de/download/screen.zip|4e1bc36820849d800971a8790508c5fc6e6ccf61265ed389b866307bf3f1cc83"
   # John Elliott updates GSXTEST now and then; a new upload fails this pin.
   # It is the same file as tools/altairsim/upstream/gsxtest.zip (GSX-80 side).
@@ -91,8 +90,11 @@ files=(
   # The test suite. SCRN01-10 come from the 1.3 set's Test Suite Vol 1. Vol 2
   # (test_v2.zip) is broken -- its TEST2.SUB is 256 bytes of 8086 code and it
   # has no SCRN files -- so SCRN11-29, X0, X1 and a good TEST2.SUB come from
-  # gsx-tst.zip, a different build of the same suite. MODETEST, RUBAND and
-  # TESTGIOS are Vol 3's.
+  # gsx-tst.zip, a different build of the same suite. Vol 3 (test_v3.zip) is
+  # damaged too: every file in it, TESTGIOS, MODETEST and RUBAND included, is
+  # scrambled, with no CMD header. So those and RUBAND.DOC also come from
+  # gsx-tst.zip. Its SCRN20A, 20B and 21-23 (and the TEST3.SUB that runs
+  # them) would not fit on the disk with the rest, so they are left out.
   "GSX86TST|test_v1.zip|GSXTESTS.SUB|GSXTESTS.SUB|738c8f0d629f28482cedea0311a9d8217b133c646069b7ffdd39bf0394648905"
   "GSX86TST|test_v1.zip|RUN.CMD|RUN.CMD|c482b5bce24a1ab9666d43087b64ca8e0616c42dfdc761db3938e7ddce2c8c20"
   "GSX86TST|test_v1.zip|SCRN01.CMD|SCRN01.CMD|8697355b481336438cc254b8a59daf6715d325fb4b635eb8d6b392ddfc73c665"
@@ -105,11 +107,10 @@ files=(
   "GSX86TST|test_v1.zip|SCRN09.CMD|SCRN09.CMD|5c079104ba339885d6544f0751f4229d77257dcb8fef8e425b1c4ec495374593"
   "GSX86TST|test_v1.zip|SCRN10.CMD|SCRN10.CMD|96a61df848aa122c1ffe924c8e72aa737a13159a39428b244985a0722d39f81e"
   "GSX86TST|test_v1.zip|TEST1.SUB|TEST1.SUB|fed996ec21d1f203fdec44a25808a4897a47166ee13e383b5a36663d3cbb720d"
-  "GSX86TST|test_v3.zip|MODETEST.CMD|MODETEST.CMD|ebef38d66636f97099a44cefd10d19231560e5a8c32e3049658efadb7fdd850d"
-  "GSX86TST|test_v3.zip|RUBAND.CMD|RUBAND.CMD|b3590417450f62a19960428d2f2a50ce3dbc99f415f8320991b3138c1296fff7"
-  "GSX86TST|test_v3.zip|RUBAND.DOC|RUBAND.DOC|93606c5018d6a4556d681fac2f7f3b6747ee404e185c63616770de83eeb08eeb"
-  "GSX86TST|test_v3.zip|TESTGIOS.CMD|TESTGIOS.CMD|1925c3dc3c50cafa7bb130627924e7f8f562a5f761bfdfd808eca46ea25fe79c"
-  "GSX86TST|test_v3.zip|TEST3.SUB|TEST3.SUB|bf37b1b3d1a1013fb2773f51618683cc1ab8a818e355f3f3e380b897cf2673b5"
+  "GSX86TST|gsx-tst.zip|TESTGIOS.CMD|TESTGIOS.CMD|d2f9c6f8a9d4a12b11124d2b63bc0f6730b119fa64d94d6e69c5f3a4f0e4db6a"
+  "GSX86TST|gsx-tst.zip|MODETEST.CMD|MODETEST.CMD|031bdd4f5c03ee359cda53f8db53d3a55a41b1ee38b8ac131be85259186bed41"
+  "GSX86TST|gsx-tst.zip|RUBAND.CMD|RUBAND.CMD|e235a61f12a94ac2ddebc07e75ecfaf264727be5dc8514e052131e6a1222bc85"
+  "GSX86TST|gsx-tst.zip|RUBAND.DOC|RUBAND.DOC|99a3a4cdce3378a89a60590099604431dcee5e359f5dac089888466b191bd558"
   "GSX86TST|gsx-tst.zip|SCRN11.CMD|SCRN11.CMD|c8f256bb2528f9b9d5a295a3aa653938c95871f87d79d72dd8533b4bafb772b7"
   "GSX86TST|gsx-tst.zip|SCRN12.CMD|SCRN12.CMD|fe5b9458226bed594fd485efe8a895be697d9df81b2ffad72726fe980496220d"
   "GSX86TST|gsx-tst.zip|SCRN13.CMD|SCRN13.CMD|1678d379ba067cdc8e0d444aa882290181f1e202e817903860fb897b11fa54ea"

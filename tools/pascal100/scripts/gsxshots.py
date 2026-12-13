@@ -54,7 +54,7 @@ TESTS = (["X", "A1", "A2"] + [f"C{i}" for i in range(1, 6)] + ["E5"]
          + [f"T{i}" for i in range(2, 7)])
 SIZES = {1: (1024, 768), 2: (800, 600), 3: (640, 480)}
 MAIN_END = "ESC  exit"
-SUITE_KEYS = ["\r", "1", "\r", "ESC", "\r"]
+SUITE_KEYS = ["\r", " ", "1", "\r", "ESC", "\r"]
 SUB_END = "Main menu"
 
 
@@ -107,8 +107,8 @@ class Shooter:
     def suite(self, cmd, name, most=60):
         """Type cmd, a program that pauses between screens; picture each screen
         (<name>-NN.png), then press RETURN, until the prompt is back. A key that
-        changes nothing is followed by the next of SUITE_KEYS (a choice wants a
-        digit, a locator any key, a stuck screen ESC)."""
+        changes nothing is followed by the next of SUITE_KEYS (the SCRN tests
+        want SPACE, a choice a digit, a locator any key, a stuck screen ESC)."""
         self.out.mkdir(parents=True, exist_ok=True)
         self.s.run(100, input=cmd + "\r")
         last, n, stuck, log = None, 0, 0, ""

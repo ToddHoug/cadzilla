@@ -50,8 +50,13 @@ the GSX-86 disks are made from, with their hashes.
 - **The 1.3 set's Test Suite Vol 2 is damaged.**
   - Its `TEST2.SUB` is 8086 code.
   - SCRN11-29, X0 and X1 are on none of the 17 disks.
-  - `gsx-tst.zip` has them, but it is a different build (its SCRN01-10 and
-    TESTGIOS differ).
+  - `gsx-tst.zip` has them, but it is a different build (its SCRN01-10
+    differ).
+- **The 1.3 set's Test Suite Vol 3 is damaged too.** Every file is
+  scrambled: TESTGIOS, MODETEST and RUBAND have no CMD header. Their good
+  copies come from `gsx-tst.zip`.
+  - The damage, not RUN-86 1.1, was why the suite gave `Bdos Err On F:
+    Select` on CP/M-86 1.1. RUN-86 1.1 runs the good copies there.
 - **There is no CRT driver binary for CP/M-86 in the 1.3 set**: Masters A/B hold
   only printer and plotter drivers. The screen drivers come only as:
   - the skeletons;

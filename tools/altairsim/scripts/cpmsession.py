@@ -107,7 +107,9 @@ class Session:
         self.proc = subprocess.Popen(
             [self.find_binary(), str(toml), "--mcp"], cwd=str(toml.parent),
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            text=True, bufsize=1)
+            # errors: a guest's 8-bit console bytes can reach the JSON raw
+            # (pascal100, DRI's TESTGIOS); keep reading past them
+            text=True, errors="replace", bufsize=1)
         self.next_id = 0
         self._rpc("initialize", {"protocolVersion": "2024-11-05", "capabilities": {},
                                  "clientInfo": {"name": "cpmsession", "version": "1"}})
