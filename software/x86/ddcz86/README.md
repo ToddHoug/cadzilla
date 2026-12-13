@@ -73,7 +73,8 @@ download.
   `tools/pascal100/scripts/make_gsx86disk.py` (sources and checksums are in
   `tools/pascal100/upstream/README.md`).
   - Mount `GSX86.DSK` as B: for GSXTEST 2, DR Graph (TI Professional
-    CP/M-86: `GRAPH`, chart `SAMPLE`) and DR Draw (`DRAW`), all in user 0.
+    CP/M-86: `RUN GRAPH`, chart `SAMPLE.DAT`) and DR Draw (`DRAW`), all in
+    user 0.
   - Mount `GSX86TST.DSK` as B: for DRI's test suite: `RUN`, TESTGIOS,
     MODETEST, RUBAND and the SCRN screens (`GSXTESTS.SUB` runs them all;
     `TSTSUITE.DOC`, in WordStar format, says what each should show).
@@ -219,6 +220,31 @@ T4 and T5. The other 11 differ only for these two reasons:
   `ASSIGN.SYS` on its B:, a copy of `GSX86.DSK`. `B:`, `GRAPHICS`, `GSXTEST`
   there draws the same X and G2 as above.
 
+**DR Graph (2026-12-12, cadzilla86, `DDCZ1K`):** the TI Professional
+CP/M-86 release, on `GSX86.DSK`.
+- **How it runs:**
+  - Type `A>GRAPHICS`, then `B:`, then `RUN GRAPH`.
+  - Its `GRAPH.CMD` is a large-model program, so `RUN.CMD` (RUN-86 1.0, from
+    the same DR Graph disk) loads it.
+  - Typed as plain `GRAPH`, CP/M-86 loads it wrong and it crashes before its
+    first GSX call.
+- **What it does:**
+  - It draws its menus as text through escape 5. ddcz86 passes that text on
+    to the console as ANSI.
+  - RECALL (2) of `SAMPLE.DAT`, then Display (9), draws the SGM chart.
+    - The chart has three curves: two hatched bar series and a line.
+    - It also shows the legend, the axes in stroke text, and the titles in
+      two text sizes.
+    - "Press <RETURN> to continue" sits on the bottom row.
+  - MULTIPLE (7), format 1, with `SAMPLE.DAT` as both a and b, draws the
+    two charts side by side, each scaled into its half of the page.
+    - It takes about 2.5 minutes in pascal100. DR Graph does its arithmetic
+      in its own 8087 emulator (INT 34h-3Fh), and pascal100 has no 8087.
+  - After each one, RETURN goes back to its menu. `0` `0` exits to `B>`.
+- **The name:** RECALL needs the whole name, `SAMPLE.DAT`. Typing `SAMPLE`
+  gives "Cannot open file", because DR Graph adds no type.
+- **Two runs:** they gave identical pictures.
+
 **Not yet run:**
 - **DRI's test suite** (GSX86TST.DSK). Its programs are large-model `.CMD`s
   loaded by `RUN.CMD`, RUN-86 1.1. On CP/M-86 1.1, `RUN TESTGIOS` gives
@@ -226,7 +252,9 @@ T4 and T5. The other 11 differ only for these two reasons:
   BDOS call that CP/M-86 1.1 doesn't have (function 163), so it probably
   needs CP/M-86 Plus or Concurrent CP/M (cadzilla286cd), which is untried.
   `gsxshots.py suite` is ready for it.
-- **DR Graph and DR Draw** (on `GSX86.DSK`).
+  - DR Graph's RUN-86 1.0 does load large-model programs on CP/M-86 1.1. It
+    may run the suite too; that is untried.
+- **DR Draw** (on `GSX86.DSK`).
 - **The input tests** (GSXTEST I), and `GRAPHICS NO` after a run.
 
 ## Known limits

@@ -14,7 +14,8 @@ The GSX-86 disks, tools/pascal100/pristine/GSX86.DSK and GSX86TST.DSK
      as B: in place of SCRATCH.DSK (CP/M-86 has not touched B: yet), and PIPs
      GRAPHICS.CMD onto A:, where the project's drivers are, and Rs the
      project's src/ASSIGN.SYS (if it has one) beside it: GRAPHICS reads
-     ASSIGN.SYS from the drive it was loaded from;
+     ASSIGN.SYS from the current drive, not the one it was loaded from
+     (A:GRAPHICS typed at B> says "Unable to Open Assign.Sys");
   3. idles, unmounts every drive, and checks the disks with check_dsk86.py.
 
 The work machine files are not changed: the next boot has SCRATCH.DSK as B:

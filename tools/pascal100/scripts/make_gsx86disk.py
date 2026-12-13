@@ -14,9 +14,10 @@ What goes on them, all user 0 (tools/pascal100/upstream/README.md has each
 file's source):
   GSX86.DSK     GSX-86 1.3's GRAPHICS.CMD (unserialized), GSXTEST 2 with its
                 notes and licence, DR Graph 1.0 for CP/M-86 (GRAPH.CMD,
-                GRAPHY.MNU, GRAPHZ.TBL, SAMPLE.DAT), DR Draw for CP/M-86
-                (DRAW.CMD, DRAW.001-008, DRAW.BIN, FONTB/C.BIN, DRMSG40/80.TXT,
-                T1.PIX, TEST1.PIX), and README.TXT
+                GRAPHY.MNU, GRAPHZ.TBL, SAMPLE.DAT, and RUN.CMD, its RUN-86
+                1.0 loader), DR Draw for CP/M-86 (DRAW.CMD, DRAW.001-008,
+                DRAW.BIN, FONTB/C.BIN, DRMSG40/80.TXT, T1.PIX, TEST1.PIX), and
+                README.TXT
   GSX86TST.DSK  DRI's GSX-86 test suite: RUN.CMD, TESTGIOS, MODETEST, RUBAND,
                 SCRN01-29 (no 06, 16-18, 20-23), SCRNX0, SCRNX1, the SUBMIT
                 files, TSTSUITE.DOC (WordStar), and README.TXT
@@ -60,7 +61,7 @@ from p100session import BuildError, P100Session, SetupError   # noqa: E402
 # stray file in the cache can never reach a disk.
 DISKS = {
     "GSX86": ["GRAPHICS.CMD", "GSXTEST.CMD", "GSXTEST.TXT", "GSXTEST.LIC",
-              "GRAPH.CMD", "GRAPHY.MNU", "GRAPHZ.TBL", "SAMPLE.DAT",
+              "GRAPH.CMD", "GRAPHY.MNU", "GRAPHZ.TBL", "SAMPLE.DAT", "RUN.CMD",
               "DRAW.CMD"] + [f"DRAW.{n:03d}" for n in range(1, 9)]
              + ["DRAW.BIN", "FONTB.BIN", "FONTC.BIN", "DRMSG40.TXT", "DRMSG80.TXT",
                 "T1.PIX", "TEST1.PIX"],
@@ -88,7 +89,10 @@ from A:, where a project puts its drivers and ASSIGN.SYS.
   GSXTEST.TXT   what each GSXTEST screen should look like
   GSXTEST.LIC   GSXTEST's licence (zlib)
   GRAPH.CMD     DR Graph 1.0 for CP/M-86 (the TI Professional release),
-                with GRAPHY.MNU, GRAPHZ.TBL and SAMPLE.DAT (DRI)
+                with GRAPHY.MNU, GRAPHZ.TBL and SAMPLE.DAT (DRI). It is a
+                large-model program: start it with B>RUN GRAPH
+  RUN.CMD       RUN-86 1.0, DR Graph's own loader (DRI). The test suite's
+                RUN-86 1.1 on GSX86TST.DSK is another program
   DRAW.CMD      DR Draw for CP/M-86, with DRAW.001-008, DRAW.BIN, FONTB.BIN,
                 FONTC.BIN, DRMSG40/80.TXT and the drawings T1.PIX, TEST1.PIX
                 (DRI)

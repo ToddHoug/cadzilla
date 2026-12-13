@@ -67,6 +67,9 @@ the GSX-86 disks are made from, with their hashes.
     1024x768, with lines and text drawn by the chip.
 - **DR Graph for CP/M-86** exists only as the TI release. Its "Files Configured
   for IBM" folder is the DOS build.
+  - Its `GRAPH.CMD` is a large-model program. It runs only through the
+    `RUN.CMD` on its disk, RUN-86 1.0: `RUN GRAPH`. The test suite's
+    RUN-86 1.1 is a different program.
 
 ## Where the documents disagree
 
