@@ -111,6 +111,9 @@ coordinates (0-32767) to raster ones before the driver sees them:
   intout(2)+1 for Y.
 - The origin stays at the bottom left, with no Y flip. That is czgfx's own
   orientation, as on GSX-80.
+- The scaling is `SHL AX,1` then an unsigned `MUL`, so a negative NDC value
+  loses its sign and wraps to the far side: x = -6584 reaches the driver as
+  818 on a 1024-pixel screen. The driver can't tell. DRI's SCRN12 shows it.
 - The scaled copy is built on the **caller's** stack, so a large polygon uses
   the program's stack, not the driver's.
 - On the way out, ptsout is scaled back to NDC, rounding up:

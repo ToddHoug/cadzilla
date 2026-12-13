@@ -278,12 +278,15 @@ RUN-86 1.1.
     shows 0 is not yet known.
   - The suite spaces its rows by the smallest character height, which is 7
     pixels here. So most screens are small, in the top part of the screen.
-  - **One driver fault: SCRN12** (zero-length primitives).
-    - The pie, arc and circle calls with no points (contrl(2) = 0) still
-      draw, from stale ptsin.
-    - The driver copies at least 4 points for the GDPs, and draws whatever
-      they hold.
-    - ddcz has the same logic. A GDP with no points should draw nothing.
+  - **SCRN12** (zero-length primitives) shows two red ellipses. They are its
+    "neg. vertices" fill areas (76 and 75 points), and neither is a driver
+    fault.
+    - The one with x >= 0 is drawn against the left edge.
+    - The one with negative x lands at the right edge, because GDOS 1.3
+      scales NDC to pixels with `SHL AX,1` then an unsigned `MUL`. That drops
+      the sign, so x = -6584 reaches the driver as 818.
+    - Its pie, arc and circle calls all pass their points; they draw
+      nothing visible.
   - SCRN24-26 are timing tests that clear the screen at the end, so their
     pictures are blank.
   - SCRN27's text never settled into one picture for `gsxshots.py`, and
