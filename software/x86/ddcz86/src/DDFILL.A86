@@ -30,7 +30,9 @@
         EXTRN   PTSIN:WORD, FCOL:BYTE, FSTYL:BYTE
         CSEG
 ;
-MAXE    EQU     48              ;the most polygon edges (vertices) filled
+MAXE    EQU     255             ;the most polygon edges (vertices) filled:
+                                ;the counts are bytes (ddcz: 48; DR Draw
+                                ;fills circles of 69)
 ;
 ; ==== 9: Filled area =========================================================
 ;

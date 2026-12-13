@@ -18,7 +18,7 @@
 ;
         INCLUDE CZ86GFX.INC
 ;
-        PUBLIC  ESCAPE, ESCINI, GCOFF, GCAT, COUT, CONIO
+        PUBLIC  ESCAPE, ESCINI, GCOFF, GCAT, GCSHOW, COUT, CONIO
 ;
         EXTRN   CTLW:NEAR, INW:NEAR, PTW:NEAR, OUTW:NEAR, SETC5:NEAR
         EXTRN   USEPAT:NEAR
@@ -231,6 +231,16 @@ EGCUR:  MOV     AL,1
         MOV     AL,2
         CALL    PTW
         MOV     CX,AX
+;
+; GCSHOW -- the graphic cursor at X = BX, Y = CX, left alone if it is up
+; there already
+GCSHOW: CMP     GCON,0
+        JE      GCAT
+        CMP     BX,GCX
+        JNE     GCAT
+        CMP     CX,GCY
+        JNE     GCAT
+        RET
 ;
 ; GCAT -- the graphic cursor at X = BX, Y = CX (moved if it is up already)
 GCAT:   PUSH    BX

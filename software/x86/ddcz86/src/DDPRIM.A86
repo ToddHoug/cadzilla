@@ -350,15 +350,39 @@ ARC:    MOV     AL,LTYPE
         MOV     AL,OPAARC
         JMP     CZARC
 ;
-; 4: circle, centre ptsin(1)-(2), radius ptsin(5), in the fill attributes
+; 4: circle, centre ptsin(1)-(2), radius ptsin(5), in the fill attributes.
+; DR Draw sends 4 points laid out as for arc and pie, centre, start, end,
+; radius, with the start point again as the end: then the radius is
+; ptsin(7). (GSXTEST 2 sends 4 points too, but with the radius in (5) and
+; a different third point.)
 CIRCLE: MOV     AL,1
         CALL    PTW
         MOV     MX,AX
         MOV     AL,2
         CALL    PTW
         MOV     MY,AX
+        MOV     AL,2            ;contrl(2): 4 or more,
+        CALL    CTLW
+        CMP     AX,4
+        JB      CIR5
+        MOV     AL,3            ;and point 3 = point 2: DR Draw's
+        CALL    PTW
+        MOV     DX,AX
         MOV     AL,5
         CALL    PTW
+        CMP     AX,DX
+        JNE     CIR5
+        MOV     AL,4
+        CALL    PTW
+        MOV     DX,AX
+        MOV     AL,6
+        CALL    PTW
+        CMP     AX,DX
+        JNE     CIR5
+        MOV     AL,7
+        JMPS    CIR1
+CIR5:   MOV     AL,5            ;the guide's
+CIR1:   CALL    PTW
         MOV     SPLEN,AX
         MOV     AL,FCOL
         CALL    DRWCOL

@@ -86,6 +86,8 @@ the GSX-86 disks are made from, with their hashes.
 | How many drivers ASSIGN.SYS may name | User's Guide: "up to five" | GDOS 1.3: a 22-entry table (`Assign_Table rb 308`, 14 bytes each), 16 layers | depends on the version; CADzilla uses three |
 | ASSIGN.SYS syntax | GSX-80 (`ddcz`): `01 @:DDCZ1K` | GSX-86: `01 DDCZ1K` or `01 B:DDCZ1K`, `.SYS` assumed, `@:` the default drive | GSX-86's |
 | Open Workstation load errors (AH) | Guide App. B: 5 driver file empty, 6 absolute segment or not CMD, 7 no room | GDOS 1.3 (`ErrorRoutine3`): 5 for an empty file *and* an absolute group, 6 for no room; 7 never comes back (a relocation error ends the program with a message instead) | 1.3's codes; the table below marks the difference |
+| Circle GDP (4) | the Guide: contrl(2) = 3; centre, a point on the circumference, the radius in ptsin(5) | DR Draw 1.0: contrl(2) = 4; centre, start, end, the radius in ptsin(7), as for arc and pie (DRI's IBM driver has no circle, so DR Draw never sends it one) | both: ddcz86 reads ptsin(7) when contrl(2) >= 4 and point 3 = point 2 (DR Draw repeats the start point as the end); GSXTEST 2 sends 4 points with the radius in ptsin(5) and another third point |
+| Sample-mode locator, no key | the Guide: contrl(5) = 0, nothing returned | DRI's IBM driver (`CO2IBMOB.A86`) writes 0 to the caller's intout(1) anyway; DR Draw reads intout(1) after every call | write the 0 (ddcz86 `NOKEY`) |
 | GRAPHICS.CMD 1.3 | Master A, `gsx8613b.zip` and DR Graph's copy differ | only in 3 serial-number bytes | not versions; `GSX86.DSK` takes the unserialized copy |
 
 ## The driver interface (GDOS 1.3 source)

@@ -16,8 +16,12 @@
 ;
 ;   locator   request: the graphic cursor (DDESC's overlay crosshair)
 ;             from ptsin(1), (2), moved by the keys until a terminator.
-;             Sample: no cursor; a move returns the new point, a
-;             terminator returns the key, no key returns nothing.
+;             Sample: the crosshair stays up at the point (programs such
+;             as DR Draw draw no cursor of their own); a move returns the
+;             new point, a terminator returns the key alone (DR Draw
+;             reads keys so, waiting for contrl(3) = 0, contrl(5) = 1),
+;             no key returns nothing but intout(1) = 0, as DRI's drivers
+;             do. Setting the locator's mode takes the crosshair down.
 ;   valuator  intin(2) is the start; up/down change it.
 ;   choice    the keys 1-9.
 ;   string    up to intin(2) keys, to RETURN; in request mode echoed on the
@@ -26,8 +30,8 @@
         PUBLIC  LOCAT, VALUAT, CHOICE, STRNG, SINMD, INPINI
 ;
         EXTRN   CTLW:NEAR, INW:NEAR, PTW:NEAR, OUTW:NEAR, PTOUT:NEAR
-        EXTRN   SETC3:NEAR, SETC5:NEAR, RET1A:NEAR, RETAX:NEAR
-        EXTRN   GCAT:NEAR, GCOFF:NEAR, TXECHO:NEAR, CONIO:NEAR
+        EXTRN   SETC3:NEAR, SETC5:NEAR, RET1A:NEAR, RETAX:NEAR, NOKEY:NEAR
+        EXTRN   GCAT:NEAR, GCOFF:NEAR, GCSHOW:NEAR, TXECHO:NEAR, CONIO:NEAR
 ;
         DSEG                    ;(an EXTRN takes the segment it is in)
         EXTRN   CZXMAX:WORD, CZYMAX:WORD
@@ -70,7 +74,12 @@ SINMD:  MOV     AL,1
         JE      SI1
         MOV     AL,1
 SI1:    MOV     IMODE[BX],AL
-        JMP     RET1A
+        OR      BX,BX           ;the locator: its sample cursor down
+        JNZ     SI2
+        PUSH    AX
+        CALL    GCOFF
+        POP     AX
+SI2:    JMP     RET1A
 SIX:    RET
 ;
 ; ==== 28: Input locator =======================================================
@@ -109,13 +118,22 @@ LCPT:   MOV     DX,LX           ;ptsout(1), (2) = the point
         CALL    PTOUT
         MOV     AX,1
         JMP     SETC3
-LCS:    CALL    KSAMP           ;sample: nothing, a move or a terminator
-        JZ      LCX
-        OR      DL,DL
+LCS:    CALL    NOKEY           ;sample: intout(1) = 0 until a key (DR
+        CALL    LCSHOW          ;Draw waits for 20H, PICK, to go); the
+                                ;cursor up at the point
+        CALL    KSAMP           ;nothing, a move or a terminator
+        JNZ     LCS1
+        RET
+LCS1:   OR      DL,DL           ;a terminator: the key alone
         JZ      RETKEY
         CALL    KMOVE
+        CALL    LCSHOW
         JMPS    LCPT
-LCX:    RET
+;
+; LCSHOW -- the graphic cursor at LX, LY
+LCSHOW: MOV     BX,LX
+        MOV     CX,LY
+        JMP     GCSHOW
 ;
 ; RETKEY -- intout(1) = the key AL, contrl(5) = 1
 RETKEY: XOR     AH,AH
@@ -141,7 +159,7 @@ VLTRM:  XOR     AH,AH           ;intout(2) = the terminator
         MOV     AX,2
         JMP     SETC5
 VLS:    CALL    KSAMP           ;sample
-        JZ      LCX
+        JZ      VMX
         OR      DL,DL
         JZ      VLTRM
         CALL    VMOVE
@@ -171,7 +189,7 @@ CHR:    CALL    KGET            ;request: wait for 1-9
         JC      CHR
         JMP     RET1A
 CHS:    CALL    KREADY          ;sample
-        JZ      LCX
+        JZ      VMX
         CALL    KGET
         MOV     DL,AL
         CALL    DIGIT

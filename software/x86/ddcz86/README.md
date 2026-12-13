@@ -100,7 +100,7 @@ It does everything ddcz does, with the same opcode behaviour (ddcz's README,
 |---|---|
 | 1-4 | open (cz86gfx `CZINIT`, GSX's default palette), close, clear, update |
 | 5 | escapes 1-19: the console as VT100 through BDOS 6; 18/19 the XOR crosshair on the overlay |
-| 6-11 | polyline, polymarker, text (CZF8/CZF11, 45-degree rotation), filled area (48 vertices, 6 patterns, 6 hatches), cell array, GDPs (bar, arc, pie, circle) |
+| 6-11 | polyline, polymarker, text (CZF8/CZF11, 45-degree rotation), filled area (255 vertices, 6 patterns, 6 hatches), cell array, GDPs (bar, arc, pie, circle) |
 | 12-26, 32 | attributes, color representation (all 256 Bt453 entries), writing mode |
 | 27 | inquire cell array: not available |
 | 28-31, 33 | locator, valuator, choice, string input from the keyboard; input mode |
@@ -115,6 +115,20 @@ Where it differs from ddcz:
   in byte I/O for the ACRTC.
   - When neither word nor byte I/O works, Open prints cz86gfx's `CZMBUS`
     message and returns nothing, and every later opcode does nothing.
+- **For DR Draw** (all found by running it; see "DR Draw" below):
+  - A filled area takes up to 255 vertices, not 48. DR Draw fills its
+    circles as 69-point polygons.
+  - A circle GDP takes its radius from ptsin(7) when it has 4 or more
+    points and point 3 is point 2 again. That is DR Draw's layout: centre,
+    start, end, radius, as for arc and pie. Otherwise the radius is
+    ptsin(5), as the guide says. GSXTEST 2 also sends 4 points, with the
+    radius in ptsin(5) and a different third point.
+  - A sample-mode locator keeps the crosshair up at the point, since DR Draw
+    draws no cursor of its own. Setting the locator's input mode takes it
+    down.
+  - A sample-mode locator writes 0 to the program's intout(1) when no key
+    is pressed, as DRI's IBM driver does. DR Draw reads intout(1) after
+    every call, and a stale 20H looks like PICK still held.
 
 ## Source
 
@@ -287,6 +301,9 @@ RUN-86 1.1.
       the sign, so x = -6584 reaches the driver as 818.
     - Its pie, arc and circle calls all pass their points; they draw
       nothing visible.
+    - Since the fill takes 255 vertices (for DR Draw), all 76 and 75
+      points are filled, not the first 48. The wrapped points then cut
+      triangular notches in both shapes. SCRN09-11 are unchanged.
   - SCRN24-26 are timing tests that clear the screen at the end, so their
     pictures are blank.
   - SCRN27's text never settled into one picture for `gsxshots.py`, and
@@ -296,8 +313,31 @@ RUN-86 1.1.
   and the disk holds 596K.
 
 **Not yet run:**
-- **DR Draw** (on `GSX86.DSK`).
 - **The input tests** (GSXTEST I), and `GRAPHICS NO` after a run.
+
+## DR Draw (2026-12-12, cadzilla86, DDCZ1K)
+
+DR Draw 1.0 for CP/M-86 (the IBM PC set on `GSX86.DSK`, `DRAW` from B:)
+runs on ddcz86 after the four driver changes above.
+- **Title and menus:** the title picture draws as it should. The menu bar,
+  the prompt line and the grid draw cleanly.
+- **Keys:** the menus are keyboard-driven.
+  - TAB and BS move the highlight; space (20H) is PICK, and `!`
+    (21H) is DONE.
+  - DR Draw reads a key by sampling the locator until a call returns a key
+    with no point. That is why a sample terminator returns the key alone.
+  - The arrows move the crosshair, 8 pixels a press (^E ^X ^S ^D: 1).
+- **Checked:**
+  - Recall the sample `T1` (a Santa face).
+  - Add a filled circle: Add, Circle, PICK the centre and the radius, Filled.
+  - DONE back to the main menu.
+  - Save as `T2`, then Recall `T2` in a new session: the picture comes back
+    with the circle.
+  - Directory asks "On which drive?".
+- **Not tried:** text, arcs, lines, markers, bars, Change/Move/Copy/Delete,
+  View and Output.
+- **After the changes:** GSXTEST 2 is 38 of 38 the same as before them, and
+  `build.sh --verify` gives byte-identical drivers from both hosts.
 
 ## Known limits
 
@@ -306,7 +346,7 @@ RUN-86 1.1.
   - no inquire cell array;
   - text rotation in 45-degree steps;
   - pie slices filled as 10-degree polygons;
-  - polygons filled up to 48 vertices;
+  - polygons filled up to 255 vertices (ddcz: 48);
   - keyboard input only.
 - **Array caps:** at most 1024 ptsin points and 1024 intin words are taken,
   and at most 128 intout words and 8 ptsout points are given back.

@@ -50,7 +50,7 @@
 ;
         PUBLIC  DDCZ
         PUBLIC  SETC3, SETC5, RET1A, RETAX, LDCOL, DRWCOL, NOXOR, SETWM
-        PUBLIC  CTLW, INW, PTW, OUTW, PTOUT
+        PUBLIC  CTLW, INW, PTW, OUTW, PTOUT, NOKEY
 ;
         EXTRN   CZINIT:NEAR, CZCLS:NEAR, CZWAIT:NEAR
         EXTRN   CZOCLS:NEAR, CZOVON:NEAR, CZOPAL:NEAR, CZCOL:NEAR
@@ -174,6 +174,16 @@ FARIN:  PUSH    DS              ;swap DS and ES
         REP     MOVSW
         PUSH    ES
         POP     DS
+        RET
+;
+; NOKEY -- a 0 in the program's own intout(1), whatever contrl(5) says (a
+; sample with no key: DR Draw reads intout(1) after every call). Keeps DI.
+NOKEY:  PUSH    DI
+        LES     DI,DWORD PTR PINTOUT
+        MOV     ES:WORD PTR [DI],0
+        PUSH    DS
+        POP     ES
+        POP     DI
         RET
 ;
 ; COPYOUT -- contrl(3), contrl(5), and that many ptsout points and intout
