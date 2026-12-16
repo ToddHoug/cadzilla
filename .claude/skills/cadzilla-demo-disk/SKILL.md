@@ -1,176 +1,132 @@
 ---
 name: cadzilla-demo-disk
-description: Gathers every CADzilla program -- the drawing demos and examples from all the software projects (firstdraw, drawdemo, gfxdemo, testpat, czbasic and its .BAS demos, the ddcz GSX drivers with the GSX-80 runtime, z88demo, cgfxdemo, cgsxdemo, dxfview and its drawings), but not the hello examples or the libraries' link checks -- onto one bootable 8MB CP/M 2.2 disk image, demodisk/CADZILLA.DSK, with a machine that boots it (Z80 by default, 1024x768), by running tools/demodisk.py, which first rebuilds any project whose program is missing or out of date. The image is gitignored and made again from scratch every run. Use this whenever the user wants a demo disk, a debug disk, all the programs on one disk, to show off or try every program, to refresh/regather/rebuild the demo disk, or to boot or run something from it. It also covers the GSX demo disk, demodisk/GSXDEMO.DSK, made by tools/gsxdemodisk.py: a bootable disk with the GSX software from GSX80.DSK (GSXTEST, DEMOGRAF, DR Graph), the ddcz drivers, ASSIGN.SYS and the GENGRAF'd GSX clients, on an 8080 machine -- use it whenever the user wants a GSX disk, a disk to run DR Graph or the GSX driver on (in altairsim or on the real Altair). It also covers the x86 demo disk, demodisk/CADZ86.DSK, made by tools/demodisk86.py: the CP/M-86 system disk plus every software/x86 program (DEMO86, AUTODM86, CZPTST86, ROCKFL86, CZDIAG86), with pascal100 machines for the 8086, 80286 and 8088 -- use it whenever the user wants an x86, CP/M-86 or 16-bit demo disk, or to run the x86 programs together. To build or debug one project on its own work/ disk, use that project's cadzilla-build-* skill instead.
+description: Makes, boots and explains the CADzilla demo machines in the gitignored demodisk/ -- five self-contained directories, each with its disk images, the machine files that boot them and a README.md, copyable anywhere -- 8080/ and z80/ (tools/demodisk.py: every CP/M 2.2 program the CPU runs -- firstdraw, drawdemo, gfxdemo, testpat, czbasic and its .BAS demos, the ddcz GSX drivers with the GSX-80 runtime, z88demo, cgfxdemo, cgsxdemo, dxfview and its drawings, the games and diagnostics -- on one bootable 8MB disk), gsx80/ (tools/gsxdemodisk.py: GSX-80 with GSXTEST, DEMOGRAF, DR Graph, the ddcz drivers and the GENGRAF'd clients, on an 8080), x86/ (tools/demodisk86.py: every software/x86 CP/M-86 program -- DEMO86, AUTODM86, CZPTST86, ROCKFL86, CZDIAG86 -- with pascal100 machines for the 8086, 80286 and 8088) and gsx86/ (tools/demodisk86.py: GSX-86 with GSXTEST, DR Graph, DR Draw, the ddcz86 drivers and the serial mouse; A: a system disk, B: the GSX-86 disk); tools/demodisks.sh makes all five. Use this whenever the user wants a demo disk or demo machine, a GSX disk, an x86/CP/M-86/16-bit demo disk, all the programs on one disk, to show off or try every program, to refresh/regather/rebuild a demo disk, to boot or run something from one, or a disk to serve to the real Altair (with cadzilla-fdcsds-serve). To build or debug one project on its own work/ disk, use that project's cadzilla-build-* skill instead.
 ---
 
-# The CADzilla demo disk
+# The CADzilla demo machines
 
-`tools/demodisk.py` puts every CADzilla program on one bootable 8MB CP/M
-disk, so they can all be run, shown or debugged from one machine. It writes
-`demodisk/` at the top of the repo. The directory is gitignored, and the disk
-is made again from scratch on every run, so it is never edited by hand.
+`demodisk/` at the top of the repo is gitignored. Each of its directories is
+one **demo machine**: the disk images, the machine files that boot them, a
+`README.md` (what it is, what's on the disks, how to run it, how to serve it)
+and the log of the session that made it. A directory is self-contained:
+copy it anywhere and run altairsim or pascal100 in it. Everything is made
+again from scratch by the scripts, never edited by hand. `demodisk/README.md`
+is the index; each script rewrites it.
 
-| File | What |
-|---|---|
-| `CADZILLA.DSK` | pristine's 62K CP/M 2.2 system disk (DDT, PIP, STAT, the assemblers, R/W), plus every program and a `README.TXT` listing them |
-| `cadzilla.toml` | the machine that boots it: drive 0 alone, 1024x768, the `--cpu` CPU (Z80 by default), flat out |
-| `cadzilla-real.toml` | the same at 2 MHz, drawing at the board's real speed: for watching the demos |
-| `CADZILLA.LOG` | the CP/M session that made the disk |
+| Directory | Machine | Disks | Script |
+|---|---|---|---|
+| `8080/` | an 8080, CP/M 2.2, every 8080 program | `CZ8080.DSK` (8MB) | `tools/demodisk.py` |
+| `z80/` | a Z80, CP/M 2.2, every program (the Z80 builds too) | `CZZ80.DSK` (8MB) | `tools/demodisk.py` |
+| `gsx80/` | an 8080, CP/M 2.2, GSX-80 + DR Graph + the ddcz drivers | `CZGSX80.DSK` (8MB) | `tools/gsxdemodisk.py` |
+| `x86/` | the 8086, 80286 and 8088 (pascal100), every x86 program | `CZ86.DSK`, `CZ86B.DSK` (empty B:), `CPM816FD.DSK` (the 8088's A:) | `tools/demodisk86.py` |
+| `gsx86/` | the 8086 and 80286 (pascal100), GSX-86 + DR Graph + DR Draw + the ddcz86 drivers + the mouse | `CZGSX86A.DSK` (A:, system), `CZGSX86B.DSK` (B:, GSX-86) | `tools/demodisk86.py` |
 
-## What goes on it
+The 8-bit machines have `cadzilla.toml` (flat out) and `cadzilla-real.toml`
+(the hardware's speed: 2 MHz 8080, 4 MHz Z80, `draw_rate = "real"`), based on
+altairsim's built-in `cadzilla`. The x86 machines are the pristine
+`tools/pascal100/pristine/` machines with the directory's disks mounted
+(`cadzilla88` with `host_bus = "8"`), plus their `-real` twins; they carry
+the SS-1 serial mouse with `capture=on`, so they need pascal100 52092de or
+later. Other files in `demodisk/` (`ALTAIR.DSK`, hand-made disks) are left
+alone and listed at the end of the index.
 
-The script finds this itself; nothing needs to be listed by hand when a
-project is added.
-- **Included:** every `software/<toolchain>/<name>/` with a `machine.toml`.
-  It brings:
-  - its `build/*.COM` and `*.PRL`;
-  - what its `cpmbuild.conf` `put`s (dxfview's `dxf/`);
-  - its `EXTRAS` in the script (czbasic's `.BAS` demos, ddcz's `ASSIGN.SYS`).
-- **Left off:**
-  - the hello examples (`*hello`);
-  - the libraries (czgfx, cz88gfx), which have no `machine.toml`, so their
-    link-check programs too;
-  - a project the machine can't run, with a warning: its `cpu0` (a Z80 or
-    8085 machine also runs 8080 code) or its cad0 `mode` (the disk's machine
-    is 1024x768).
-- **GSX:**
-  - With ddcz come `GSX.SYS`, `GENGRAF.COM`, `GSXTEST.COM` and
-    `DEMOGRAF.COM`, PIP'd from the tracked GSX disk
-    `tools/altairsim/pristine/GSX80.DSK`, mounted as B: during the session
-    (`install_gsx.py`). No download is needed.
-  - The GSX clients (`GSX_CLIENTS`: cgsxdemo) are `GENGRAF`'d on the disk.
+## What goes on the disks
 
-A new program needing more than its `.COM` on the disk gets an `EXTRAS`
-entry. A new GSX client gets a `GSX_CLIENTS` entry. A `DESCRIBE` line gives
-it a description in `README.TXT`.
+The scripts find this themselves; nothing needs listing when a project is
+added.
+- **8-bit:** every `software/<toolchain>/<name>/` with a `machine.toml`,
+  except `software/x86/` and the hello examples (`*hello`). It brings its
+  `build/*.COM` and `*.PRL`, what its `cpmbuild.conf` `put`s (dxfview's
+  `dxf/`), and its `EXTRAS` in demodisk.py (czbasic's `.BAS` demos, ddcz's
+  `ASSIGN.SYS`). A project whose `cpu0` the machine can't run is left off
+  (the 8080 disk drops z88demo and cgfxdemo); a cad0 `mode` other than
+  1024x768 is a warning. The libraries have no `machine.toml`.
+- **GSX-80:** with ddcz, the 8080/z80 disks get `GSX.SYS`, `GENGRAF.COM`,
+  `GSXTEST.COM`, `DEMOGRAF.COM` from `tools/altairsim/pristine/GSX80.DSK`
+  (`install_gsx.py`); `gsx80/` gets all of its user 0 (DR Graph too; its
+  README.TXT as `GSX80.TXT`; DR Draw is left off, it needs CP/M Plus). The
+  GSX clients (`GSX_CLIENTS`: cgsxdemo) are GENGRAF'd.
+- **x86:** `build/*.CMD` of every `software/x86/` project with a
+  `machine.toml` but hello86 go on `CZ86.DSK` (about 16K free: a new program
+  may need something left off). A GSX-86 driver project (a `gsx86-runtime`
+  file: ddcz86) gives its `.SYS` and `ASSIGN.SYS`, which go on
+  `CZGSX86B.DSK`, a copy of `tools/pascal100/pristine/GSX86.DSK` (about 146K
+  free). With none, `gsx86/` isn't made.
 
-## Make it
+A new program needing more than its `.COM` gets an `EXTRAS` entry; a new GSX
+client a `GSX_CLIENTS` entry; a `DESCRIBE` line describes it in the READMEs.
 
-1. **Check nothing has the disks loaded.** The script may rebuild projects,
-   which writes their `work/` disks, and it replaces `demodisk/CADZILLA.DSK`.
-   Run `monitor {command: "SHOW MOUNTS"}`. If a project's `work/` or
-   `demodisk/` is mounted, close that session out first (below).
-2. Run:
+## Make them
+
+1. **Check nothing has the disks loaded.** A script may rebuild projects
+   (writing their `work/` disks) and replaces the demo disks. Run
+   `monitor {command: "SHOW MOUNTS"}` on the altairsim and pascal100 MCP
+   servers, and `ps` for a pascal100 or altairsim the owner runs in a
+   terminal. Close out any session on a `work/` or `demodisk/` disk.
+2. Run one or all:
 
    ```bash
-   tools/demodisk.py              # rebuild only what's out of date
-   tools/demodisk.py --build      # rebuild every project first
-   tools/demodisk.py --cpu 8080   # an 8080 machine (Z80 programs left off)
+   tools/demodisks.sh                 # all five (about 3.5 min without rebuilds)
+   tools/demodisk.py                  # 8080/ and z80/ (seconds)
+   tools/demodisk.py --cpu 8080       # one of them (--cpu repeats; 8085 also works)
+   tools/gsxdemodisk.py [--cpu z80]   # gsx80/ (8080 by default)
+   tools/demodisk86.py [--only x86|gsx86]   # x86/ and gsx86/ (about 3 min)
    ```
 
-   - A project is rebuilt with `tools/build.sh` if `build/` has no program,
-     or a file in its `src/` or `include/` is newer than it.
-   - The whole run takes about two minutes with six rebuilds, and seconds
-     without.
+   - `--build` rebuilds every project first; otherwise only a project whose
+     `build/` has no program, or whose `src/`/`include/` (x86: `src/` or
+     `cz86gfx.version`) is newer, is rebuilt.
    - `--verbose` echoes the CP/M session.
-3. Read what it prints:
-   - each project and the files it put on the disk;
-   - any **warnings**, about a project left off or a missing GSX cache.
-     Pass these on to the user.
-   - Exit 0 means the disk was made and its sectors checked.
-   - Exit 1 means a build or the CP/M session failed. The error lines
-     follow; the session is in `demodisk/CADZILLA.LOG`, a project build's
-     in its `build/<NAME>.LOG`. The old disk is kept: the new one is made in
-     `demodisk/.build/` and moved into place only when it is good.
-   - Exit 2 is a setup error.
+   - The scripts share `demodisk/.lock`; only one runs at a time. Each makes
+     its disks in `demodisk/.build-<name>/` and moves them into place only
+     after the session and the disk check pass, so a failure keeps the old
+     machine.
+   - The first run after the change from the old flat layout deletes the
+     old top-level files (`CADZILLA.DSK`, `GSXDEMO.DSK`, `CADZ86*.DSK`, their
+     tomls and logs); hand-made files there are kept.
+3. Read what it prints: each section's files, any `left off` and `warning`
+   lines (pass these on), and `boot it:` lines. Exit 0 made, 1 a build or
+   session failed (the error lines, then the transcript `demodisk/<dir>/<NAME>.LOG`
+   or a project's `build/<NAME>.LOG`), 2 a setup error.
 
-## Boot it
+## Boot them
 
-A person runs:
+A person runs, in the directory (or a copy of it):
 
 ```
-cd demodisk && altairsim cadzilla.toml         # or cadzilla-real.toml
-A0>TYPE README.TXT
+altairsim cadzilla.toml              # 8080/, z80/, gsx80/  -> A0>
+pascal100 cadzilla86.toml            # x86/, gsx86/         -> A>
 ```
+
+On gsx86: `B:`, `GRAPHICS`, then `GSXTEST`, `GRAPH` or `DRAW`, all at B:
+(`B:DRAW` from A: can't find DR Draw's overlays). On x86's `cadzilla88` the
+programs are on B:.
 
 Over MCP:
-- `monitor {command: "CONFIG LOAD <repo>/demodisk/cadzilla.toml"}`
-- `run {from: 0xFF00, until: "A0>"}`
-- type the program, e.g. `run {input: "DXFVIEW TEST\r", timeout_ms: 60000}`.
+- altairsim: `monitor {command: "CONFIG LOAD <repo>/demodisk/8080/cadzilla.toml"}`,
+  `run {from: 0xFF00, until: "A0>"}`, then e.g.
+  `run {input: "DXFVIEW TEST\r", timeout_ms: 60000}`.
+- pascal100: as `cadzilla-pascal100` says, cadzilla86 with
+  `run {from: 1048560, until: "A>"}`, cadzilla286 and cadzilla88 with
+  `run {until: "A>"}`. The MCP server must run a pascal100 with mouse capture,
+  or CONFIG LOAD fails with `unknown option 'capture'`.
 
 To check a picture, `snapshot` it and render it with
 `tools/altairsim/scripts/cadzilla_png.py <snap> <out.png>`.
 
-Running programs writes to the image, as on any CP/M disk. That's fine: the
-next `tools/demodisk.py` makes it again.
+Running programs writes to the images, as on any CP/M disk; the next run of
+the script makes them again.
 
-## The GSX demo disk
+**Close the session out** when done: back at the prompt, `run` with no input
+until idle, UNMOUNT every drive (`dsk0:drive0`; pascal100 `fd0:drive0`,
+`fd0:drive1`), then `DISPLAY CLOSE`. Unmounting while the BIOS is still
+flushing leaves a bad sector; `tools/altairsim/scripts/check_dsk.py` (8-bit)
+or `tools/pascal100/scripts/check_dsk86.py` finds one.
 
-`tools/gsxdemodisk.py` makes `demodisk/GSXDEMO.DSK`, a bootable disk for
-GSX-80 programs, beside `CADZILLA.DSK`:
+## The real hardware
 
-| File | What |
-|---|---|
-| `GSXDEMO.DSK` | the 62K CP/M 2.2 system disk, plus the GSX software, the drivers, the clients and a `README.TXT` |
-| `gsxdemo.toml` | its machine: drive 0 alone, 1024x768, the `--cpu` CPU (8080 by default, like the real Altair) |
-| `gsxdemo-real.toml` | the same at 2 MHz, drawing at the board's real speed |
-| `GSXDEMO.LOG` | the CP/M session that made the disk |
-
-What goes on it:
-- **The GSX software:** all of user 0 of `tools/altairsim/pristine/GSX80.DSK`,
-  PIP'd from it in B: (`install_gsx.gsx_session`). That's GSX-80 1.0, GENGRAF,
-  GSXTEST, DEMOGRAF, DR Graph with its charts, and the sources and notes.
-  The GSX disk's `README.TXT` becomes `GSX80.TXT`. DR Draw is left off,
-  because it needs CP/M Plus.
-- **The driver:** `software/rmac/ddcz`'s `DDCZ*.PRL` and `ASSIGN.SYS`.
-- **The clients:** every project in demodisk.py's `GSX_CLIENTS`, GENGRAF'd,
-  if the machine's CPU runs it. A new client added there goes on both disks.
-
-```bash
-tools/gsxdemodisk.py              # rebuild ddcz/the clients only if out of date
-tools/gsxdemodisk.py --build      # rebuild them first
-tools/gsxdemodisk.py --cpu z80    # a Z80 machine
-cd demodisk && altairsim gsxdemo.toml
-```
-
-It shares demodisk.py's lock, makes the disk in `demodisk/.gsxbuild/`, and
-moves it into place only when it is good. The exit codes are demodisk.py's.
-For the real Altair, serve a copy with fdcsds (skill
-`cadzilla-fdcsds-serve`), never `GSXDEMO.DSK` itself.
-
-**Close the session out** when done. Get back to `A0>`, `run` with no input
-until it is idle, then `monitor {command: "UNMOUNT dsk0:drive0"}` and
-`monitor {command: "DISPLAY CLOSE"}`. Unmounting
-while the BIOS is still flushing leaves a bad sector;
-`tools/altairsim/scripts/check_dsk.py demodisk/CADZILLA.DSK` finds one.
-
-## The x86 demo disk
-
-`tools/demodisk86.py` makes `demodisk/CADZ86.DSK`, the CP/M-86 twin of
-`CADZILLA.DSK`, for pascal100 (skill `cadzilla-pascal100`). The x86 programs
-are `.CMD`s, so demodisk.py leaves them off its 8-bit disk.
-
-| File | What |
-|---|---|
-| `CADZ86.DSK` | pristine `CPM86SYS.DSK` (ASM86, GENCMD, DDT86, PIP, R/W), plus `build/*.CMD` of every `software/x86/` project with a `machine.toml` except hello86, and a `README.TXT` |
-| `CADZ86B.DSK` | B: of cadzilla86/286: a copy of `tools/pascal100/pristine/GSX86.DSK` (GSX-86's `GRAPHICS`, GSXTEST, DR Graph, DR Draw) plus ddcz86's `DDCZ*.SYS` and `ASSIGN.SYS`; with no GSX-86 driver project, an empty disk |
-| `cadzilla86.toml` | the 8086, CP/M-86 1.1, `host_bus = "16"`; programs on A: |
-| `cadzilla286.toml` | the 80286, CP/M-86 1.1, `host_bus = "16"`; programs on A: |
-| `cadzilla88.toml` | the 8088, CP/M 8-16, `host_bus = "8"`; `CADZ86.DSK` is B: |
-| `<machine>-real.toml` | each at the hardware's speed |
-| `CPM816FD.DSK` | cadzilla88's A:, the CP/M 8-16 system floppy, copied from `tools/pascal100/pristine/` when missing or older (an old `CPM816HD.DSK` is deleted) |
-| `CADZ86.LOG` | the CP/M-86 session that made the disk |
-
-```bash
-tools/demodisk86.py              # rebuild only what's out of date
-tools/demodisk86.py --build      # rebuild every x86 project first
-cd demodisk && pascal100 cadzilla86.toml
-```
-
-- A project is rebuilt with `tools/build.sh` if `build/` has no `.CMD`, or a
-  file in its `src/` or its `cz86gfx.version` is newer.
-- It takes about 45 s without rebuilds.
-- It shares demodisk.py's lock, makes the disk in `demodisk/.build86/`, and
-  moves it into place only when `check_dsk86.py` passes. The exit codes are
-  demodisk.py's.
-- The disk is nearly full (about 16K free): a new x86 program may need
-  something left off. The GSX-86 set doesn't fit there, so it goes on B:
-  (about 160K free). An `R` that fills a disk now fails the run.
-- GSX-86 on the demo disk: `B:`, then `GRAPHICS`, then `GSXTEST` (or `GRAPH`,
-  `DRAW`). It isn't on cadzilla88, whose B: is `CADZ86.DSK`.
-- cz86gfx 1.8 and czdiag86 1.1 find the host bus themselves, so the same
-  `.CMD`s run on all three machines.
-
-Over MCP, boot as `cadzilla-pascal100` says: cadzilla86 with
-`run {from: 1048560, until: "A>"}`, cadzilla286 and cadzilla88 with
-`run {until: "A>"}`. On cadzilla88 the programs are `B:<NAME>`.
+The 8-bit disks are 8MB Altair images: the real Altair boots a **copy** of
+one through the FDC+ serial disk server (skill `cadzilla-fdcsds-serve`). The
+real Altair is an 8080, so serve `8080/` or `gsx80/`, not `z80/`. The x86
+disks are CompuPro Disk 1 8-inch floppy images for pascal100; the FDC+ can't
+serve them.

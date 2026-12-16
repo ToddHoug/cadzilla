@@ -283,9 +283,9 @@ T4 and T5. The other 11 differ only for these two reasons:
     drivers. So `gsxshots.py` puts GSXTEST on its A: and erases it after.
 - **The build:** `build.sh --verify` gives byte-identical `.CMD` and `.SYS`
   files from DOSBox and cdos86.
-- **The x86 demo disk:** `tools/demodisk86.py` puts the drivers and
-  `ASSIGN.SYS` on its B:, a copy of `GSX86.DSK`. `B:`, `GRAPHICS`, `GSXTEST`
-  there draws the same X and G2 as above.
+- **The GSX-86 demo machine:** `tools/demodisk86.py` puts the drivers and
+  `ASSIGN.SYS` on its B:, a copy of `GSX86.DSK` (`demodisk/gsx86/`). `B:`,
+  `GRAPHICS`, `GSXTEST` there draws the same X and G2 as above.
 
 **DR Graph (2026-12-12, cadzilla86, `DDCZ1K`):** the TI Professional
 CP/M-86 release, on `GSX86.DSK`.

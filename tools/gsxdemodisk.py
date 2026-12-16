@@ -1,22 +1,24 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Todd Houg
-"""Make a bootable 8MB CP/M disk for running GSX-80 programs on the CADzilla.
+"""Make the CADzilla GSX-80 demo machine: a bootable 8MB CP/M disk with GSX-80.
 
     tools/gsxdemodisk.py [--build] [--cpu 8080|8085|z80] [--verbose]
 
-It writes into demodisk/ at the top of the repo, beside tools/demodisk.py's
-CADZILLA.DSK. That directory is gitignored, and this disk is made again from
-scratch on every run:
-  GSXDEMO.DSK        pristine's CP/M 2.2 (62K) system disk (CP/M, DDT, PIP,
-                     STAT, the dev tools, R/W) plus the GSX software below
-                     and a README.TXT listing it
-  gsxdemo.toml       a machine that boots it: 1024x768, the --cpu CPU (8080
-                     by default, like the real Altair)
-  gsxdemo-real.toml  the same at 2 MHz, drawing at the board's real speed
-  GSXDEMO.LOG        the CP/M session that made the disk
+It writes demodisk/gsx80/ at the top of the repo, a demo machine beside
+tools/demodisk.py's 8080/ and z80/. demodisk/ is gitignored, and this disk is
+made again from scratch on every run:
+  CZGSX80.DSK         pristine's CP/M 2.2 (62K) system disk (CP/M, DDT, PIP,
+                      STAT, the dev tools, R/W) plus the GSX software below
+                      and a README.TXT listing it
+  cadzilla.toml       the machine that boots it: 1024x768, the --cpu CPU (8080
+                      by default, like the real Altair)
+  cadzilla-real.toml  the same at the hardware's speed, drawing in real time
+  README.md           what it is, what's on the disk, how to run it in
+                      altairsim or serve a copy to the real Altair (FDC+)
+  CZGSX80.LOG         the CP/M session that made the disk
 
-    cd demodisk && altairsim gsxdemo.toml
+    cd demodisk/gsx80 && altairsim cadzilla.toml
 
 What goes on the disk:
   - The GSX software: everything in user 0 of the tracked GSX disk,
@@ -35,9 +37,9 @@ A project is first built with tools/build.sh if build/ has no program, or a
 file in its src/ or include/ is newer than it. --build rebuilds every one.
 
 To boot it on the real Altair, serve a copy with fdcsds (skill
-cadzilla-fdcsds-serve), never GSXDEMO.DSK itself.
+cadzilla-fdcsds-serve), never CZGSX80.DSK itself.
 
-Don't run this while an altairsim has demodisk/GSXDEMO.DSK loaded. It shares
+Don't run this while an altairsim has demodisk/gsx80/ loaded. It shares
 demodisk.py's lock, so the two never run at once.
 
 Exit status: 0 made, 1 a build or the CP/M session failed, 2 usage or setup.
@@ -58,8 +60,12 @@ from cpmsession import BuildError, Session, SetupError   # noqa: E402
 import install_gsx                                  # noqa: E402
 import make_gsxdisk                                 # noqa: E402
 
-DISK = "GSXDEMO.DSK"
-TOML = "gsxdemo.toml"
+DIR = "gsx80"
+DISK = "CZGSX80.DSK"
+TOML = "cadzilla.toml"
+NAME = "cadzilla-demo-gsx80"
+# What gsxdemodisk.py wrote at the top of demodisk/ before the demo machines
+LEGACY = ["GSXDEMO.DSK", "GSXDEMO.LOG", "gsxdemo.toml", "gsxdemo-real.toml", ".gsxbuild"]
 MODE = demodisk.MODE                                # DDCZ1K, ASSIGN.SYS workstation 01
 DRIVER = "rmac/ddcz"
 
@@ -80,41 +86,8 @@ DESCRIBE.update({
 QUIET = {"SINES.ASM", "DDXTEK.FOR", "SAMPLE2", "MULTIP1", "PRUEBA", "PRUVIC", "VICTOR",
          "GRAPHY.MNU", "GRAPHZ.TBL"} | {f"GRAPH{c}.OVL" for c in "123456789ABCD"}
 
-MACHINE_HEAD = """\
-# The CADzilla GSX demo disk's machine, written by tools/gsxdemodisk.py (edit
-# that, not this). It boots CP/M 2.2 (62K) from {disk} on the CADzilla board
-# at {mode}, on a {cpu_name}. It is the pristine machine with this disk alone
-# in drive 0, the CPU replaced:
-#
-#     cd demodisk && altairsim gsxdemo.toml         (flat out)
-#     cd demodisk && altairsim gsxdemo-real.toml    (2 MHz, real drawing speed)
-
-"""
-REAL = """\
-# The GSX demo disk's machine at the real Altair's 2 MHz, drawing at the
-# board's real speed. Written by tools/gsxdemodisk.py.
-
-[machine]
-name = "cadzilla-gsxdemo-real"
-base = "gsxdemo.toml"
-
-[[board]]
-id       = "cpu0"
-clock_hz = 2000000
-
-[[board]]
-id        = "cad0"
-draw_rate = "real"
-"""
-
-
 def write_machine(d, cpu):
-    body = demodisk.MACHINE.split("[machine]", 1)[1].replace(
-        'name = "cadzilla-demo"', 'name = "cadzilla-gsxdemo"', 1)
-    text = MACHINE_HEAD + "[machine]" + body
-    (d / TOML).write_text(text.format(disk=DISK, mode=MODE, cpu=cpu,
-                                      cpu_name=cpu.upper()))
-    (d / "gsxdemo-real.toml").write_text(REAL)
+    demodisk.write_machine(d, cpu, DISK, "GSX-80", "gsxdemodisk.py", NAME)
 
 
 def projects(cpu):
@@ -162,16 +135,17 @@ def stage(driver, clients, stagedir):
 
 def readme(sections, cpu, gengraf):
     lines = [
-        "CADzilla GSX demo disk",
-        "======================",
+        "CADzilla GSX-80 demo disk",
+        "=========================",
         "",
         f"Made {time.strftime('%Y-%m-%d')} by tools/gsxdemodisk.py: GSX-80 with",
         "the CADzilla drivers, on the CP/M 2.2 system disk (DDT, PIP, STAT,",
         "the assemblers and R/W are here too). Its machine is "
         + ("an " if cpu.startswith("8") else "a ") + f"{cpu.upper()}",
         f"at {MODE}:",
-        "    cd demodisk && altairsim gsxdemo.toml",
-        "    cd demodisk && altairsim gsxdemo-real.toml   (2 MHz, real speed)",
+        f"    cd demodisk/{DIR} && altairsim cadzilla.toml",
+        f"    cd demodisk/{DIR} && altairsim cadzilla-real.toml   "
+        f"({demodisk.mhz(cpu)} MHz, real speed)",
         "",
         "GSX programs use workstation 01 of ASSIGN.SYS, DDCZ1K (1024x768).",
         "Try GSXTEST, DEMOGRAF, or GRAPH (DR Graph: 2 RECALL, SAMPLE1,",
@@ -222,6 +196,28 @@ def make_disk(builddir, stagedir, gengraf, log, verbose):
         raise BuildError("the new disk has bad sectors:\n" + r.stdout + r.stderr)
 
 
+def write_readme(d, cpu, sections, gengraf, warnings):
+    intro = [
+        f"{'An' if cpu.startswith('8') else 'A'} {cpu.upper()} with the CADzilla board at {MODE}, booting CP/M 2.2 from one",
+        "8MB disk with Digital Research's GSX-80 1.0 and the CADzilla GSX driver: GSXTEST,",
+        "DEMOGRAF and DR Graph draw on the board through `DDCZ1K`.",
+    ]
+    notes = [
+        "GSX programs use workstation 01 of `ASSIGN.SYS`, `DDCZ1K` (1024x768). Try",
+        "`GSXTEST`, `DEMOGRAF`, or `GRAPH` (DR Graph: `2` RECALL, `SAMPLE1`, `9` to",
+        "display, RETURN back, `0` and `0` to exit). `DDCZ800` and `DDCZ640` need the",
+        "board strapped to their mode (`SET cad0 mode=800x600` at the monitor).",
+    ]
+    if gengraf:
+        notes += ["", f"GENGRAF has been run on {', '.join(gengraf)}."]
+    notes += ["", "DR Draw is not here: it needs CP/M Plus (user 1 of the GSX disk).", ""]
+    leftoff = [w.split(" left off")[0] for w in warnings if " left off" in w]
+    demodisk.readme_8bit(d, title="GSX-80", script="gsxdemodisk.py",
+                         remake="tools/gsxdemodisk.py", disk=DISK, cpu=cpu, intro=intro,
+                         sections=sections, describe=DESCRIBE, quiet=QUIET, notes=notes,
+                         leftoff=leftoff)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--build", action="store_true", help="rebuild the projects first")
@@ -235,26 +231,30 @@ def main():
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
-        print("error: demodisk.py or gsxdemodisk.py is already running", file=sys.stderr)
+        print("error: another demo disk script is running", file=sys.stderr)
         return 2
-    builddir = OUT / ".gsxbuild"
-    log = OUT / "GSXDEMO.LOG"
+    d = OUT / DIR
+    builddir = OUT / ".build-gsx80"
+    log = d / "CZGSX80.LOG"
     try:
         if not install_gsx.GSXDISK.is_file():
             raise SetupError(f"{install_gsx.GSXDISK} not found")
         driver, clients, warnings = projects(args.cpu)
         demodisk.build_projects([driver] + clients, args.build)
+        demodisk.remove_legacy(LEGACY)
         shutil.rmtree(builddir, ignore_errors=True)
         stagedir = builddir / "stage"
         stagedir.mkdir(parents=True)
+        d.mkdir(exist_ok=True)
         sections, gengraf = stage(driver, clients, stagedir)
         (stagedir / "README.TXT").write_bytes(readme(sections, args.cpu, gengraf))
         write_machine(builddir, args.cpu)
         log.write_text(f"tools/gsxdemodisk.py  ({time.strftime('%Y-%m-%d %H:%M:%S')})\n")
-        print(f"== demodisk/{DISK}: {sum(len(n) for _, n in sections) + 1} files")
+        print(f"== demodisk/{DIR}/{DISK}: {sum(len(n) for _, n in sections) + 1} files")
         make_disk(builddir, stagedir, gengraf, log, args.verbose)
-        (builddir / DISK).replace(OUT / DISK)
-        write_machine(OUT, args.cpu)
+        (builddir / DISK).replace(d / DISK)
+        write_machine(d, args.cpu)
+        write_readme(d, args.cpu, sections, gengraf, warnings)
         shutil.rmtree(builddir)
     except SetupError as e:
         print(f"error: {e}", file=sys.stderr)
@@ -265,12 +265,13 @@ def main():
             print(f"  transcript: {log.relative_to(REPO)}", file=sys.stderr)
         return 1
     finally:
+        demodisk.write_index()
         lock.close()
     for title, names in sections:
         print(f"  {title}: {' '.join(names)}")
     for w in warnings:
         print(f"  warning: {w}")
-    print(f"  boot it: cd demodisk && altairsim {TOML}   ({args.cpu}, {MODE})")
+    print(f"  boot it: cd demodisk/{DIR} && altairsim cadzilla.toml   ({args.cpu}, {MODE})")
     return 0
 
 

@@ -1,6 +1,6 @@
 ---
 name: cadzilla-fdcsds-serve
-description: Mounts a CP/M disk image on a locally run FDC+ serial disk server (the `fdcsds` command, on /dev/ttyUSB1 at 460800 baud) so the real Altair 8800c can boot from it -- by default a copy of demodisk/CADZILLA.DSK, or a project's work/ disk, or any 8MB/330K/75K image. Use this whenever the user wants to boot, run or test something on the real Altair from a local disk image, mount or remount a disk for the FDC+, refresh the Altair's disk after a rebuild, or start/stop/check the local fdcsds server. It replaces the old routine of copying the image to an fdcsds server on another machine.
+description: Mounts a CP/M disk image on a locally run FDC+ serial disk server (the `fdcsds` command, on /dev/ttyUSB1 at 460800 baud) so the real Altair 8800c can boot from it -- by default a copy of a demo machine's disk (demodisk/8080/CZ8080.DSK), or a project's work/ disk, or any 8MB/330K/75K image. Use this whenever the user wants to boot, run or test something on the real Altair from a local disk image, mount or remount a disk for the FDC+, refresh the Altair's disk after a rebuild, or start/stop/check the local fdcsds server. It replaces the old routine of copying the image to an fdcsds server on another machine.
 ---
 
 # Serving a disk to the real Altair with fdcsds
@@ -30,17 +30,18 @@ reads wrong (`tools/altairsim/REFERENCE.md`, "GSX graphics").
    in (CLAUDE.md, real-board sessions). Check `pgrep -a fdcsds`; only one
    server may own the port. Stop an old one with `stop_terminal_tab`.
 2. **Choose the image and serve a copy.** The server writes to the image
-   whenever CP/M writes, so never mount a master (`demodisk/CADZILLA.DSK`,
+   whenever CP/M writes, so never mount a master (`demodisk/8080/CZ8080.DSK`,
    a project's `work/` disk, a release `.DSK`). Copy it first:
 
    ```bash
-   cp demodisk/CADZILLA.DSK demodisk/ALTAIR.DSK
+   cp demodisk/8080/CZ8080.DSK demodisk/ALTAIR.DSK
    ```
 
    `demodisk/` is gitignored. Make the image first with
    `tools/demodisk.py` (skill `cadzilla-demo-disk`) if it is missing or old.
    For GSX programs (the ddcz drivers, DR Graph, GSXTEST, cgsxdemo), serve a
-   copy of `demodisk/GSXDEMO.DSK` instead, made by `tools/gsxdemodisk.py`.
+   copy of `demodisk/gsx80/CZGSX80.DSK` instead, made by `tools/gsxdemodisk.py`.
+   Each demo machine's `README.md` gives the same steps for its disk.
    A project's `work/CPM22SYS.DSK` also boots, if it is built.
 3. **Start it** in a Terminal tab (title `fdcsds`, cwd the repo root):
 
@@ -89,9 +90,9 @@ adapter is replaced, tell the owner and update it.
   disk reaches the Altair only by this copy-and-restart.
 - **Never run it while altairsim has the same image mounted**; both would
   write it.
-- **The Altair is an 8080.** Z80 builds on the demo disk (z88demo, cgfxdemo)
-  fail on it; try the 8080 programs (`tools/demodisk.py --cpu 8080` leaves the
-  Z80 ones off) (memory `real-altair-is-8080`).
+- **The Altair is an 8080.** Z80 builds (z88demo, cgfxdemo) fail on
+  it, so serve the 8080 demo machine's disk (`demodisk/8080/CZ8080.DSK`, which
+  leaves them off), not the Z80 one (memory `real-altair-is-8080`).
 - Copy the image back (`cp demodisk/ALTAIR.DSK ...`) only if files written on
   the Altair are wanted.
 - A hang shows as the server's track/command freezing with no console output

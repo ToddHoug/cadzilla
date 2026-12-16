@@ -172,18 +172,24 @@ board and can be assembled/run on real S100/Altair bus hardware or altairsim emu
     Its transcript goes to `build/<NAME>.LOG`.
   - Never run it on a `work/` that the MCP server has loaded: both would
     write the same disk image.
-  - `tools/demodisk.py` gathers every program but the hello examples
-    onto one bootable 8MB disk, the gitignored `demodisk/CADZILLA.DSK`, with
-    a Z80 machine to boot it (skill `cadzilla-demo-disk`).
-  - `tools/gsxdemodisk.py` makes the bootable GSX demo disk,
-    `demodisk/GSXDEMO.DSK`: the GSX software PIP'd from `GSX80.DSK`, the
-    ddcz drivers and `ASSIGN.SYS`, and the GSX clients GENGRAF'd, with an
-    8080 machine (same skill).
-  - `tools/demodisk86.py` makes the x86 demo disk, `demodisk/CADZ86.DSK`:
-    the CP/M-86 system disk plus every x86 program but hello86, with
-    pascal100 machines to boot it: `cadzilla86.toml`, `cadzilla286.toml`
-    and `cadzilla88.toml` at `host_bus = "8"` (same skill). Its B:,
-    `CADZ86B.DSK`, is the GSX-86 disk with the ddcz86 drivers.
+  - The gitignored `demodisk/` holds five demo machines, each a directory
+    with its disks, the machine files that boot them and a `README.md`;
+    a directory can be copied anywhere and run there (skill
+    `cadzilla-demo-disk`; `demodisk/README.md` lists them;
+    `tools/demodisks.sh` makes all five):
+    - `8080/` and `z80/` (`tools/demodisk.py`): every program but the hello
+      examples that the CPU runs, on one 8MB disk (`CZ8080.DSK`,
+      `CZZ80.DSK`);
+    - `gsx80/` (`tools/gsxdemodisk.py`): `CZGSX80.DSK`, the GSX software
+      PIP'd from `GSX80.DSK`, the ddcz drivers and `ASSIGN.SYS`, and the
+      GSX clients GENGRAF'd, on an 8080;
+    - `x86/` (`tools/demodisk86.py`): `CZ86.DSK`, the CP/M-86 system disk
+      plus every x86 program but hello86, with `cadzilla86.toml`,
+      `cadzilla286.toml` and `cadzilla88.toml` (`host_bus = "8"`);
+    - `gsx86/` (`tools/demodisk86.py`): A: `CZGSX86A.DSK`, the system disk;
+      B: `CZGSX86B.DSK`, the GSX-86 disk with the ddcz86 drivers; on
+      cadzilla86 and cadzilla286.
+    The 8-bit disks boot a real Altair through fdcsds (serve a copy).
 - `tests/` — emulator test programs and expected output
 
 ## Conventions

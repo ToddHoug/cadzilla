@@ -63,9 +63,10 @@ project's `work/` `A:` has everything below, with no download:
   (`tools/altairsim/scripts/install_gsx.py`). It does this once for each
   version of the disk, and again after `--clean`.
 - **A bootable disk with all of it** is `tools/gsxdemodisk.py`, which makes
-  the gitignored `demodisk/GSXDEMO.DSK`. It holds the GSX disk's user 0, the
-  drivers, `ASSIGN.SYS` and the GSX clients (cgsxdemo, GENGRAF'd), with an
-  8080 machine, `demodisk/gsxdemo.toml`. Serve a copy of it to the real
+  the GSX-80 demo machine, the gitignored `demodisk/gsx80/`: `CZGSX80.DSK`
+  holds the GSX disk's user 0, the drivers, `ASSIGN.SYS` and the GSX clients
+  (cgsxdemo, GENGRAF'd), booted by an 8080 machine, `cadzilla.toml`, beside
+  it with a `README.md`. Serve a copy of the disk to the real
   Altair with fdcsds (skill `cadzilla-fdcsds-serve`).
 - **Re-creating the GSX disk** from its upstream archives is
   `tools/altairsim/scripts/make_gsxdisk.py`
