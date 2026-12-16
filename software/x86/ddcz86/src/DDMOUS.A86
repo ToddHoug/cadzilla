@@ -1,0 +1,193 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; DDMOUS.A86 -- CADzilla GSX-86 driver: a Microsoft serial mouse on the
+; System Support 1's 2651 serial port (5CH-5FH), read by polling. DDINP
+; uses it for the locator and the valuator, beside the keyboard.
+;
+; The mouse: 1200 baud, 7 data bits, no parity, 1 stop bit. It takes its
+; power from RTS and DTR, and sends its ident, 'M', when RTS goes off and
+; on again. A packet is three bytes: the first has bit 6 set,
+;   1 L R Y7 Y6 X7 X6,   0 X5-X0,   0 Y5-Y0,
+; dx and dy are 8-bit two's complement, +dy down. Each button change is a
+; packet of its own. A mouse sends the next packet only when the last one
+; has been read, and adds up its motion meanwhile, so nothing is lost
+; between calls (pascal100's `mouse` endpoint does the same).
+;
+; Open (MSINIT) programs the 2651, powers the mouse and waits for 'M'.
+; With no 'M' MSPRES stays 0 and the driver is keys only. MSPOLL reads what
+; the mouse has sent: motion adds to MSDX, MSDY (in device pixels, +Y up),
+; and a button going down is kept in MSKEY as a GSX terminator, 20H for the
+; left button, 21H for the right (DR Draw's PICK and DONE). MSPOLL stops at
+; that packet and reads nothing more until MSBUTN has taken the button, so
+; a click is never reported ahead of the motion that came before it.
+;
+        PUBLIC  MSINIT, MSOFF, MSPOLL, MSTAKE, MSBUTN, MSCLR
+;
+        DSEG
+        PUBLIC  MSPRES
+        CSEG
+;
+MSDATA  EQU     5CH             ;the 2651: received byte
+MSSTAT  EQU     5DH             ;status
+MSMODE  EQU     5EH             ;MR1 then MR2
+MSCMD   EQU     5FH             ;command
+RXRDY   EQU     02H             ;status: a byte is waiting
+;
+MR1V    EQU     4AH             ;1 stop, no parity, 7 bits, async x16
+MR2V    EQU     77H             ;1200 baud (bits 7-4: the SS-1's 0111)
+CMDON   EQU     36H             ;RTS, reset error, RxEN, DTR: powered
+CMDRTS  EQU     16H             ;the same with RTS off
+CMDOFF  EQU     00H             ;RTS and DTR off: no power, receiver off
+;
+MSSCAL  EQU     0               ;device pixels per count: 1 SHL MSSCAL
+;
+; ==== MSINIT -- at Open: the port, the mouse's power and its ident =========
+;
+; MSPRES = 1 if a mouse answered. Clobbers AX, CX.
+MSINIT: CALL    MSCLR
+        MOV     MSPRES,0
+        MOV     MSN,0
+        MOV     MSOLD,0
+        IN      AL,MSCMD        ;(the Signetics data sheet: a command
+                                ; read points a 2651 at MR1 again)
+        MOV     AL,MR1V         ;the frame, then the baud rate: the pair
+        OUT     MSMODE,AL       ; leaves the pointer where it was
+        MOV     AL,MR2V
+        OUT     MSMODE,AL
+        MOV     AL,CMDRTS       ;power with RTS off, then on: the ident
+        OUT     MSCMD,AL
+        IN      AL,MSDATA       ;(nothing old waiting)
+        IN      AL,MSDATA
+        MOV     AL,CMDON
+        OUT     MSCMD,AL
+        XOR     CX,CX           ;65536 polls, far over one frame (7.5 ms)
+MI3:    IN      AL,MSSTAT
+        TEST    AL,RXRDY
+        JNZ     MI4
+        LOOP    MI3
+        RET                     ;no answer: no mouse
+MI4:    IN      AL,MSDATA
+        AND     AL,7FH
+        CMP     AL,'M'
+        JNE     MI5
+        MOV     MSPRES,1
+        RET
+MI5:    MOV     AL,CMDOFF       ;something, but not a mouse: leave it off
+        OUT     MSCMD,AL
+        RET
+;
+; ==== MSOFF -- at Close: the mouse off ======================================
+;
+MSOFF:  CMP     MSPRES,0
+        JE      MOX
+        MOV     MSPRES,0
+        PUSH    AX
+        MOV     AL,CMDOFF
+        OUT     MSCMD,AL
+        POP     AX
+MOX:    RET
+;
+; ==== MSCLR -- forget the motion and the button not yet taken ===============
+;
+MSCLR:  MOV     MSDX,0
+        MOV     MSDY,0
+        MOV     MSKEY,0
+        RET
+;
+; ==== MSPOLL -- read the packets waiting =====================================
+;
+; Keeps all registers.
+MSPOLL: CMP     MSPRES,0
+        JE      MP0
+        CMP     MSKEY,0         ;a button not yet taken: read nothing
+        JE      MP00
+MP0:    RET
+MP00:   PUSH    AX
+        PUSH    CX
+MP1:    IN      AL,MSSTAT
+        TEST    AL,RXRDY
+        JZ      MP9
+        IN      AL,MSDATA
+        AND     AL,7FH
+        TEST    AL,40H
+        JZ      MP2
+        MOV     MSB1,AL         ;a packet's first byte
+        MOV     MSN,1
+        JMPS    MP1
+MP2:    CMP     MSN,1
+        JNE     MP3
+        MOV     MSB2,AL         ;its second
+        MOV     MSN,2
+        JMPS    MP1
+MP3:    CMP     MSN,2
+        JNE     MP1             ;outside a packet (a Logitech's '3'): skip
+        MOV     MSN,0           ;its third: the packet is whole
+                                ;dy = Y7 Y6 from byte 1, Y5-Y0
+        MOV     AH,MSB1
+        AND     AH,0CH
+        MOV     CL,4
+        SHL     AH,CL
+        OR      AL,AH
+        CBW
+        NEG     AX              ;+Y up on the screen
+        MOV     CL,MSSCAL
+        SHL     AX,CL
+        ADD     MSDY,AX
+        MOV     AL,MSB1         ;dx = X7 X6 from byte 1, X5-X0
+        AND     AL,03H
+        MOV     CL,6
+        SHL     AL,CL
+        OR      AL,MSB2
+        CBW
+        MOV     CL,MSSCAL
+        SHL     AX,CL
+        ADD     MSDX,AX
+        MOV     AL,MSB1         ;the buttons: 20H left, 10H right
+        AND     AL,30H
+        MOV     AH,MSOLD
+        MOV     MSOLD,AL
+        NOT     AH
+        AND     AL,AH           ;the ones that went down
+        JZ      MP1
+        MOV     AH,20H          ;the left (if both, the left)
+        TEST    AL,20H
+        JNZ     MP4
+        MOV     AH,21H
+MP4:    MOV     MSKEY,AH        ;and stop here
+MP9:    POP     CX
+        POP     AX
+        RET
+;
+; ==== MSTAKE -- the motion so far ===========================================
+;
+; BX = dx, CX = dy (+ up), cleared; ZF if both are 0. Keeps the rest.
+MSTAKE: XOR     BX,BX
+        XOR     CX,CX
+        XCHG    BX,MSDX
+        XCHG    CX,MSDY
+        PUSH    AX
+        MOV     AX,BX
+        OR      AX,CX
+        POP     AX
+        RET
+;
+; ==== MSBUTN -- the button that went down ===================================
+;
+; AL = 20H (left) or 21H (right), NZ, and taken; or AL = 0, ZF.
+MSBUTN: MOV     AL,0
+        XCHG    AL,MSKEY
+        OR      AL,AL
+        RET
+;
+        DSEG
+MSPRES  DB      0               ;1: a mouse answered at Open
+MSDX    DW      0               ;the motion not yet taken
+MSDY    DW      0
+MSKEY   DB      0               ;a button that went down, or 0
+MSOLD   DB      0               ;the buttons in the last packet
+MSN     DB      0               ;bytes of this packet so far (0: none)
+MSB1    DB      0               ;its first and second bytes
+MSB2    DB      0
+;
+        END

@@ -47,7 +47,8 @@ board and can be assembled/run on real S100/Altair bus hardware or altairsim emu
     rockfall86 (ROCKFL86) and czdiag86. The first three link cz86gfx; czdiag86
     is standalone, like czdiag, and its HW.A86 is the board's 16-bit word access.
     ddcz86 is the GSX-86 screen driver, ddcz ported (`DDCZ1K`/`DDCZ800`/
-    `DDCZ640.SYS`, cz86gfx 1.8; README, `docs/design/gsx86-driver.md`)
+    `DDCZ640.SYS`, cz86gfx 1.8; README, `docs/design/gsx86-driver.md`); it
+    also reads the run machines' serial mouse for the locator and valuator
 
   Each shared library lives with the toolchain that builds it. `rmac/ddcz`
   links czgfx, and the zcc projects use cz88gfx. A project name is unique
@@ -131,6 +132,9 @@ board and can be assembled/run on real S100/Altair bus hardware or altairsim emu
   (`scripts/merge_machine.py`, one file); `scripts/p100session.py` is
   the headless driver. Prompt `A>`, boot `run {from: 1048560}`. Skill
   `cadzilla-pascal100`; see `tools/pascal100/README.md`.
+  - Every run machine's SS-1 serial (`ss1:serial`, 5CH-5FH) is a Microsoft
+    serial mouse, moved by the cad0 window or `MOUSE ss1:serial MOVE|CLICK`
+    (MCP `mouse`); it needs pascal100 de40f83 or later.
   - Its pristine also holds `cdos86.toml` + `CDOS816.DSK`: Concurrent DOS
     8-16 on an 80286, the x86 toolchain's `--host cdos` **build** machine (prompt `0A>`,
     never idle). `sync_pristine.sh --cdos` copies it into a work/;

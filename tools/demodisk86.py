@@ -190,6 +190,9 @@ def readme(sections, machines, gsx):
             "GRAPHICS, GSXTEST 2, DR Graph, DR Draw; its README.TXT) with the CADzilla",
             "drivers. Type B: then GRAPHICS (it loads GSX and DDCZ1K, listed first",
             "in ASSIGN.SYS), then GSXTEST, GRAPH or DRAW.",
+            "The mouse: the System Support 1's serial port is a serial mouse, which",
+            "the drivers use for the locator and valuator. Click in the cad0 window",
+            "and move and click there (left = PICK, right = DONE in DR Draw).",
         ]
     for title, names in sections:
         lines += ["", title]

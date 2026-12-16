@@ -29,7 +29,7 @@ One source builds three drivers, one for each display mode:
   open workstation 1, so put the driver matching the strap first in
   `ASSIGN.SYS`.
 - **GDOS reserves room for the first driver listed.** All three are the
-  same size: a 20224-byte `.SYS`, which `GRAPHICS` reports as 19904 bytes.
+  same size: a 23680-byte `.SYS`, which `GRAPHICS` reports as 23344 bytes.
   - Most of that is the driver's own copies of intin and ptsin (below).
 - **ASSIGN.SYS's format.** Entries look like `01 DDCZ1K`, with `.SYS`
   assumed and `@` meaning the default drive.
@@ -43,11 +43,11 @@ software/x86/ddcz86/build.sh            # dos (DOSBox), about 15 s
 software/x86/ddcz86/build.sh --verify   # dos and cdos, compared byte for byte
 ```
 
-`src/DDCZ86.SUB` assembles the eight modules and the three mode modules,
+`src/DDCZ86.SUB` assembles the nine modules and the three mode modules,
 then links each driver:
 
 ```
-LINK86 DDCZ1K=DDCZ,DDATTR,DDPRIM,DDFILL,DDCOL,DDESC,DDINP,DDMATH,DM1K,CZ86GFX.L86[S]
+LINK86 DDCZ1K=DDCZ,DDATTR,DDPRIM,DDFILL,DDCOL,DDESC,DDINP,DDMOUS,DDMATH,DM1K,CZ86GFX.L86[S]
 ```
 
 - `DDCZ` comes first, because GDOS calls the code group's offset 0.
@@ -85,7 +85,7 @@ monitor: CONFIG LOAD <repo>/software/x86/ddcz86/work/cadzilla86.toml
 monitor: UNMOUNT fd0:drive1
 monitor: MOUNT fd0:drive1 "<repo>/software/x86/ddcz86/work/GSX86.DSK"
 run {from: 1048560, until: "A>"}
-A>GRAPHICS                (GSX-86 installed / DDCZ1K .SYS is 19904 bytes long at ...)
+A>GRAPHICS                (GSX-86 installed / DDCZ1K .SYS is 23344 bytes long at ...)
 A>B:GSXTEST               (workstation 1; B:GSXTEST 2 and B:GSXTEST 3 open the others)
 ```
 
@@ -103,7 +103,7 @@ It does everything ddcz does, with the same opcode behaviour (ddcz's README,
 | 6-11 | polyline, polymarker, text (CZF8/CZF11, 45-degree rotation), filled area (255 vertices, 6 patterns, 6 hatches), cell array, GDPs (bar, arc, pie, circle) |
 | 12-26, 32 | attributes, color representation (all 256 Bt453 entries), writing mode |
 | 27 | inquire cell array: not available |
-| 28-31, 33 | locator, valuator, choice, string input from the keyboard; input mode |
+| 28-31, 33 | locator, valuator, choice, string input from the keyboard; the locator and valuator also from a serial mouse; input mode |
 
 Where it differs from ddcz:
 - **Console I/O** goes through BDOS 6 (direct console I/O) instead of the
@@ -129,6 +129,47 @@ Where it differs from ddcz:
   - A sample-mode locator writes 0 to the program's intout(1) when no key
     is pressed, as DRI's IBM driver does. DR Draw reads intout(1) after
     every call, and a stale 20H looks like PICK still held.
+- **A serial mouse** (below). ddcz is keyboard only.
+
+## The mouse
+
+The pascal100 run machines (cadzilla86, cadzilla286, cadzilla286cd,
+cadzilla88) have a Microsoft serial mouse on the System Support 1's serial
+port, a 2651 at 5CH-5FH: `connect = "mouse?window=cad0"` on `ss1:serial` in
+`tools/pascal100/pristine/`. `src/DDMOUS.A86` reads it by polling.
+
+- **Open finds it.** It programs the 2651 for 1200 baud 7N1, powers the
+  mouse (DTR and RTS on, RTS off and on again) and waits for its ident,
+  `M`. With no `M`, the driver is keyboard only, as before.
+  - Escape 16 (inquire tablet status) returns 1 when Open found a mouse,
+    else 0. GSXTEST's E3 ("Query mouse") shows it.
+  - Close workstation turns the mouse off (DTR and RTS off).
+- **The locator:** motion moves the crosshair, one pixel a count. A button
+  ends a request as its terminator: 20H for the left button, 21H for the
+  right. In DR Draw these are PICK and DONE.
+- **The valuator:** up and down motion change the value, one step a count.
+  A button ends a request the same way.
+- **Sample mode:** a call returns the motion first (the new point, or the
+  new value), and a button on a later call, alone, as a key. The driver
+  reads no more packets until it has given the button back, so a click is
+  never reported ahead of the motion before it. A button held down is
+  reported once.
+- **The keyboard still works** for every class, mixed with the mouse.
+  Choice and string input are keys only.
+- **Moving it in pascal100:**
+  - Focus the cad0 window with the pointer inside it, and move and click.
+    The guest's crosshair follows the motion, not the host pointer.
+  - Or from the monitor: `MOUSE ss1:serial MOVE 40 -20` (+dx right, +dy
+    down), `MOUSE ss1:serial CLICK L` (or `R`), `MOUSE ss1:serial` to show
+    it. The MCP server's `mouse` tool does the same.
+  - Let a move be read before clicking: give the move, run the guest, then
+    the click. pascal100's mouse sends a button change as its next packet,
+    with at most 127 counts of the motion still waiting, and the rest after
+    it. So a click given with a move of over 127 counts lands part way.
+  - The machines need a pascal100 with the `mouse` endpoint
+    (`tools/pascal100/README.md`).
+- **Scale:** `MSSCAL` in `DDMOUS.A86` is the pixels per count, as a shift
+  (0: one pixel).
 
 ## Source
 
@@ -141,6 +182,7 @@ Where it differs from ddcz:
 | `DDCOL.A86` | the color table |
 | `DDESC.A86` | escapes: the console (BDOS 6) and the overlay crosshair |
 | `DDINP.A86` | input: locator, valuator, choice, string, input mode |
+| `DDMOUS.A86` | the serial mouse: the 2651, the ident, the packets |
 | `DDMATH.A86` | 32/16 divide, a degree sine, a Q15 multiply |
 | `DM1K/DM800/DM640.A86` | the mode modules: `DMDESC`, the cz86gfx mode descriptor |
 
@@ -312,8 +354,31 @@ RUN-86 1.1.
   and valuator tests, from `gsx-tst.zip`. With them the suite needs 656K,
   and the disk holds 596K.
 
+**The mouse (2026-12-15, cadzilla86 and cadzilla286, `DDCZ1K`):** moved
+with the MCP `mouse` tool, read from snapshots.
+- **GSXTEST E3** ("Query mouse") shows 1; with `ss1:serial` connected to
+  `null` it shows 0.
+- **I1, locator request:** a move of +100, -50 (up 50) and a left click give
+  19584, 18518 (NDC: 100 pixels right and 50 up from the middle) and
+  terminator 32. On cadzilla286, -64, +32 and a right click give 14336,
+  15019 and 33.
+- **I2, locator sample:** the coordinates follow each move; a right click
+  shows terminator 33.
+- **I3, valuator request:** 30 counts up from 100 gives 130; a left click
+  ends it with 32. **I4, valuator sample:** follows the mouse.
+- **Keys** still work with the mouse in place, and with no mouse: two right
+  arrows and an up arrow, then `A`, give +16, +8 pixels and terminator 65.
+- **DR Draw:** the left button is PICK (Create, Add, Lines, each point) and
+  the right is DONE. The points land where the crosshair is (snapped to
+  DR Draw's grid).
+- **No change otherwise:** GSXTEST 2's 38 screens are the same, pixel for
+  pixel, as before the mouse, and `build.sh --verify` gives byte-identical
+  drivers from both hosts.
+- The real cad0 window moving it by hand, and cadzilla88 and cadzilla286cd,
+  have not been tried.
+
 **Not yet run:**
-- **The input tests** (GSXTEST I), and `GRAPHICS NO` after a run.
+- `GRAPHICS NO` after a run.
 
 ## DR Draw (2026-12-12, cadzilla86, DDCZ1K)
 
@@ -357,8 +422,9 @@ runs on ddcz86 after the four driver changes above.
   - no inquire cell array;
   - text rotation in 45-degree steps;
   - pie slices filled as 10-degree polygons;
-  - polygons filled up to 255 vertices (ddcz: 48);
-  - keyboard input only.
+  - polygons filled up to 255 vertices (ddcz: 48).
+- **Input:** the keyboard, and a Microsoft serial mouse on the SS-1 at
+  5CH for the locator and valuator. No tablet; the port is fixed.
 - **Array caps:** at most 1024 ptsin points and 1024 intin words are taken,
   and at most 128 intout words and 8 ptsout points are given back.
 - **No real-board run yet.** There is no 16-bit S-100 host for the board,

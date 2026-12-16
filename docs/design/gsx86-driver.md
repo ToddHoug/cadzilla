@@ -185,6 +185,11 @@ linked with cz86gfx (pinned 1.8) into three drivers, `DDCZ1K.SYS`,
   load the file (above).
 - **The opcodes:** the same table as ddcz's.
 - **The console:** BDOS 6, not the BIOS.
+- **Input:** the keyboard (BDOS 6), and for the locator and valuator a
+  Microsoft serial mouse on the System Support 1's 2651 (5CH-5FH), polled.
+  Open finds it by its `M` ident; escape 16 says whether it did. A button is
+  the terminator 20H or 21H, which DR Draw takes as PICK and DONE (ddcz86's
+  README, "The mouse").
 
 It is verified on pascal100 with:
 - GSXTEST 2, screen by screen against ddcz's GSX-80 results (the same test

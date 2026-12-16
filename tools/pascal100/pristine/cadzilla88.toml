@@ -68,14 +68,15 @@ routine = 4
   unit  = 1
   mount = "CPM86SYS.DSK"
 
-# THE SYSTEM SUPPORT 1 at 50-5F, for its clock (CLOCK.CMD). Serial port unused.
+# THE SYSTEM SUPPORT 1 at 50-5F, for its clock (CLOCK.CMD). Its serial port (5C-5F,
+# a 2651) has a Microsoft serial mouse, read by the ddcz86 GSX-86 driver.
 [[board]]
 type = "ss1"
 id   = "ss1"
 base = 50
 
   [board.unit.serial]
-  connect = "null"
+  connect = "mouse?window=cad0"   # a Microsoft serial mouse; the cad0 window moves it
 
 # THE CADZILLA at 70-77: 70 ACRTC address (OUT) / status (IN), 71 MODE (OUT only), 72-73 the
 # ACRTC data port, 74-77 the Bt453. A project's machine.toml may change mode, host_bus,

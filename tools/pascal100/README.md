@@ -78,6 +78,16 @@ CompuPro CP/M-86 1.1 on the same disks; cadzilla286cd runs Concurrent DOS 8-16 4
 cadzilla286's boards, with their system disk as its B:; cadzilla88 runs CP/M 8-16 on an 8088,
 from its own floppy (`CPM816FD.DSK`), with that disk as its B:.
 
+**The mouse.** In all four, the System Support 1's serial port (`ss1:serial`, a 2651 at
+5C-5F) is a Microsoft serial mouse, `connect = "mouse?window=cad0"`: the ddcz86 GSX-86
+driver reads it (`software/x86/ddcz86/README.md`, "The mouse"). Nothing else uses the port.
+- The cad0 window moves it while the window has focus and the pointer is inside it.
+- The monitor moves it too: `MOUSE ss1:serial MOVE 40 -20` (+dy is down), `CLICK L`,
+  `CLICK R`, and `MOUSE ss1:serial` shows its power, frame and motion not yet read. Over MCP
+  it is the `mouse` tool.
+- It needs a pascal100 with the `mouse` endpoint (pascal100 de40f83, 2026-12-15, or later).
+  An older one refuses these machine files.
+
 ### cadzilla86 (the default)
 
 | Board | id | Where | What |
@@ -85,7 +95,7 @@ from its own floppy (`CPM816FD.DSK`), with that disk as its B:.
 | CompuPro CPU 86/87 | `cpu` | | 8086, no 8087, flat out (`clock_hz = 0`) |
 | Interfacer 1 | `if1` | 00-01 | console (channel A) |
 | Disk 1 | `fd0` | C0 | `drive0` = A:, `drive1` = B:; boot routine 0 |
-| System Support 1 | `ss1` | 50-5F | clock (`CLOCK`, `TOD`) |
+| System Support 1 | `ss1` | 50-5F | clock (`CLOCK`, `TOD`); serial (5C-5F) = a mouse |
 | CADzilla | `cad0` | 70-77 | `host_bus = "16"`, `io_decode = "8"`, `mode = "1024x768"` |
 | host bridge | `hb0` | B0 | `R.CMD`, `W.CMD`, `HDIR.CMD` |
 | memory | `mem0` | | 1 MB RAM |
@@ -100,7 +110,7 @@ floppies. cadzilla286cd (below) is the same boards under Concurrent DOS.
 | CompuPro CPU 286 | `cpu` | | 80286, real mode, no 80287, J3-J6 as shipped, flat out |
 | Interfacer 4 | `if4` | 10-17 | users 4-7; user 7 is the console, LST: (4) and UL1: (5) not connected |
 | Disk 1 | `fd0` | C0 | **routine 3**; `drive0` = A:, `drive1` = B: (the same files as cadzilla86) |
-| System Support 1 | `ss1` | 50-5F | interrupt controllers, clock |
+| System Support 1 | `ss1` | 50-5F | interrupt controllers, clock; serial (5C-5F) = a mouse |
 | CADzilla | `cad0` | 70-77 | `host_bus = "16"`, **`io_decode = "16"`**, `mode = "1024x768"` |
 | host bridge | `hb0` | B0 | `R.CMD`, `W.CMD`, `HDIR.CMD` |
 | memory | `mem0` | | 1 MB RAM |
@@ -143,7 +153,7 @@ is interrupt driven, where CP/M-86 1.1's BIOS polls.
 | CompuPro CPU 286 | `cpu` | | as cadzilla286 |
 | Interfacer 4 | `if4` | 10-17 | users 4-7; **user 7 is console 0**; receive interrupts on VI2, transmit on VI3 |
 | Disk 1 | `fd0` | C0 | routine 3, **765 INT on VI4**; `drive0` = A: `CDOS1FD.DSK`, `drive1` = B: `CPM86SYS.DSK` |
-| System Support 1 | `ss1` | 50-5F | the 8259As, the tick (timer 0, slave IR1), clock |
+| System Support 1 | `ss1` | 50-5F | the 8259As, the tick (timer 0, slave IR1), clock; serial (5C-5F) = a mouse |
 | CADzilla | `cad0` | 70-77 | as cadzilla286 (`io_decode = "16"`) |
 | host bridge | `hb0` | B0 | `R`, `W`, `HDIR` (on A:, SYS) |
 | memory | `mem0` | | 1 MB RAM |
@@ -219,7 +229,7 @@ board never answers SIXTN*: a word `OUT DX,AX` to 72H is two byte cycles, 72H th
 | CompuPro CPU 8085/88 | `cpu` | FD | the 8085 starts; the boot hands the bus to the 8088. Flat out |
 | Interfacer 1 | `if1` | 00-01 | console (channel A, `rs232_inputs = "open"`) |
 | Disk 1 | `fd0` | C0 | **routine 4**; `drive0` = A: `CPM816FD.DSK`, `drive1` = B: the work/'s `CPM86SYS.DSK` |
-| System Support 1 | `ss1` | 50-5F | clock |
+| System Support 1 | `ss1` | 50-5F | clock; serial (5C-5F) = a mouse |
 | CADzilla | `cad0` | 70-77 | as cadzilla86: `host_bus = "16"`, `io_decode = "8"`, `mode = "1024x768"` |
 | host bridge | `hb0` | B0 | `R`, `W`, `HDIR` (on A: and B:) |
 | memory | `mem0` | | 1 MB RAM |

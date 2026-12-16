@@ -25,7 +25,7 @@
         EXTRN   CZOVL:NEAR, CZFRM:NEAR, CZCOL:NEAR, CZMOVE:NEAR, CZLINE:NEAR
 ;
         DSEG                    ;(an EXTRN takes the segment it is in)
-        EXTRN   INTIN:WORD, CZDM:BYTE
+        EXTRN   INTIN:WORD, CZDM:BYTE, MSPRES:BYTE
         CSEG
 ;
 BDOS    EQU     224
@@ -74,8 +74,9 @@ EQPOS:  MOV     DL,CROW
         MOV     DL,CCOL
         JMPS    RET2
 ;
-; 16: inquire tablet status: none
-ETAB:   XOR     DX,DX
+; 16: inquire tablet status: 1 if Open found a mouse (DDMOUS)
+ETAB:   MOV     DL,MSPRES
+        XOR     DH,DH
         MOV     AL,1
         CALL    OUTW
         MOV     AX,1

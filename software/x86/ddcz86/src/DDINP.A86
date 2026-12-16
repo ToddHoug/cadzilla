@@ -1,8 +1,9 @@
 ; SPDX-License-Identifier: GPL-3.0-or-later
 ; Copyright (C) 2026 Todd Houg
 ;
-; DDINP.A86 -- CADzilla GSX-86 driver: input (opcodes 28-31, 33), all from
-; the CP/M console's keyboard. The 8086 port of ddcz's DDINP.ASM.
+; DDINP.A86 -- CADzilla GSX-86 driver: input (opcodes 28-31, 33), from the
+; CP/M console's keyboard and, for the locator and the valuator, a serial
+; mouse (DDMOUS). The 8086 port of ddcz's DDINP.ASM, with the mouse added.
 ;
 ; The keyboard is read through BDOS function 6 with DL = 0FFH, which
 ; returns a key or 0 at once and acts on none (BDOS 11, console status,
@@ -13,6 +14,12 @@
 ; pixels, or 10 on a valuator; the WordStar keys ^E ^X ^S ^D move 1. Any
 ; other key ends a request and is returned as its terminator. (An ESC that
 ; isn't an arrow takes the next key with it: press ESC twice.)
+;
+; The mouse, when Open found one: its motion moves the locator (a count a
+; pixel) or, up and down, the valuator (a count a step); a button pressed
+; ends a request like a key, as the terminator 20H (left) or 21H (right).
+; In sample mode a call gives the motion first, and a button on a later
+; call, with no point, as a key; a button held down is reported once.
 ;
 ;   locator   request: the graphic cursor (DDESC's overlay crosshair)
 ;             from ptsin(1), (2), moved by the keys until a terminator.
@@ -32,6 +39,7 @@
         EXTRN   CTLW:NEAR, INW:NEAR, PTW:NEAR, OUTW:NEAR, PTOUT:NEAR
         EXTRN   SETC3:NEAR, SETC5:NEAR, RET1A:NEAR, RETAX:NEAR, NOKEY:NEAR
         EXTRN   GCAT:NEAR, GCOFF:NEAR, GCSHOW:NEAR, TXECHO:NEAR, CONIO:NEAR
+        EXTRN   MSPOLL:NEAR, MSTAKE:NEAR, MSBUTN:NEAR, MSCLR:NEAR
 ;
         DSEG                    ;(an EXTRN takes the segment it is in)
         EXTRN   CZXMAX:WORD, CZYMAX:WORD
@@ -74,6 +82,7 @@ SINMD:  MOV     AL,1
         JE      SI1
         MOV     AL,1
 SI1:    MOV     IMODE[BX],AL
+        CALL    MSCLR           ;no motion or click from before
         OR      BX,BX           ;the locator: its sample cursor down
         JNZ     SI2
         PUSH    AX
@@ -99,9 +108,17 @@ LOCAT:  MOV     AL,2            ;ptsin(1), (2): where to start, if given
 LC0:    CMP     IMODE,2
         JE      LCS
 LCR:    MOV     BX,LX           ;request: the cursor, moved by the keys
-        MOV     CX,LY
+        MOV     CX,LY           ;and the mouse
         CALL    GCAT
-        CALL    KEY
+LCR1:   CALL    KREADY
+        JNZ     LCRK
+        CALL    MSPOLL          ;no key: the mouse
+        CALL    MMOVE
+        JNZ     LCR             ;moved
+        CALL    MSBUTN
+        JZ      LCR1
+        JMPS    LCR2            ;a button: the terminator
+LCRK:   CALL    KEY
         OR      DL,DL
         JZ      LCR2
         CALL    KMOVE
@@ -123,11 +140,16 @@ LCS:    CALL    NOKEY           ;sample: intout(1) = 0 until a key (DR
                                 ;cursor up at the point
         CALL    KSAMP           ;nothing, a move or a terminator
         JNZ     LCS1
+        CALL    MSPOLL          ;no key: the mouse's motion first,
+        CALL    MMOVE
+        JNZ     LCS2
+        CALL    MSBUTN          ;then its button, alone as a key
+        JNZ     RETKEY
         RET
 LCS1:   OR      DL,DL           ;a terminator: the key alone
         JZ      RETKEY
         CALL    KMOVE
-        CALL    LCSHOW
+LCS2:   CALL    LCSHOW
         JMPS    LCPT
 ;
 ; LCSHOW -- the graphic cursor at LX, LY
@@ -146,7 +168,15 @@ VALUAT: CMP     IMODE+1,2
         MOV     AL,2            ;request: from intin(2)
         CALL    INW
         MOV     VAL,AX
-VLR:    CALL    KEY
+VLR:    CALL    KREADY
+        JNZ     VLRK
+        CALL    MSPOLL          ;no key: the mouse
+        CALL    MVAL
+        JNZ     VLR
+        CALL    MSBUTN
+        JZ      VLR
+        JMPS    VLTRM           ;a button: the terminator
+VLRK:   CALL    KEY
         OR      DL,DL
         JZ      VLTRM
         CALL    VMOVE
@@ -159,8 +189,14 @@ VLTRM:  XOR     AH,AH           ;intout(2) = the terminator
         MOV     AX,2
         JMP     SETC5
 VLS:    CALL    KSAMP           ;sample
-        JZ      VMX
-        OR      DL,DL
+        JNZ     VLS1
+        CALL    MSPOLL          ;no key: the mouse's motion, then its
+        CALL    MVAL            ;button
+        JNZ     VOUT
+        CALL    MSBUTN
+        JNZ     VLTRM
+        RET
+VLS1:   OR      DL,DL
         JZ      VLTRM
         CALL    VMOVE
 VOUT:   MOV     AX,VAL          ;intout(1) = the value
@@ -373,6 +409,39 @@ KM3:    ADD     AX,LX
         CALL    CLAMP
         MOV     LX,AX
 KMX:    RET
+;
+; MMOVE -- the mouse's motion into LX, LY, kept on the screen; NZ if it
+; moved. Clobbers AX.
+MMOVE:  PUSH    BX
+        PUSH    CX
+        CALL    MSTAKE
+        JZ      MMX
+        MOV     AX,LX
+        ADD     AX,BX
+        MOV     BX,CZXMAX
+        CALL    CLAMP
+        MOV     LX,AX
+        MOV     AX,LY
+        ADD     AX,CX
+        MOV     BX,CZYMAX
+        CALL    CLAMP
+        MOV     LY,AX
+        OR      SP,SP           ;NZ (SP is never 0)
+MMX:    POP     CX
+        POP     BX
+        RET
+;
+; MVAL -- the mouse's vertical motion into VAL; NZ if it moved at all.
+; Clobbers AX.
+MVAL:   PUSH    BX
+        PUSH    CX
+        CALL    MSTAKE
+        JZ      MVX
+        ADD     VAL,CX
+        OR      SP,SP           ;NZ
+MVX:    POP     CX
+        POP     BX
+        RET
 ;
 ; CLAMP -- AX kept to 0..BX
 CLAMP:  OR      AX,AX
