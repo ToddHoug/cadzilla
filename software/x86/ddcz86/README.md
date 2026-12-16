@@ -334,8 +334,19 @@ runs on ddcz86 after the four driver changes above.
   - Save as `T2`, then Recall `T2` in a new session: the picture comes back
     with the circle.
   - Directory asks "On which drive?".
-- **Not tried:** text, arcs, lines, markers, bars, Change/Move/Copy/Delete,
-  View and Output.
+  - On 2026-12-15, a new drawing `T3` (Create) with one of each:
+    - **Lines:** PICK each point, then DONE. The rubber band follows each
+      pick.
+    - **Bar:** PICK two corners; it is filled in the fill color.
+    - **Arc:** PICK the centre, the radius/start and the end, then Open (an
+      arc) or Filled (a pie). Both go counterclockwise from start to end.
+    - **Text:** PICK the start, type, RETURN, then DONE. It echoes with an
+      underscore cursor as it is typed. Here space is a character, not PICK.
+  - Save `T3`, then Recall it in a new session: every element comes back.
+    The grid is redrawn after the elements, so its dots show on the fills.
+  - The Add submenu's highlight goes back to Text each time.
+- **Not tried:** polygons, markers, Change/Move/Copy/Delete, View and
+  Output.
 - **After the changes:** GSXTEST 2 is 38 of 38 the same as before them, and
   `build.sh --verify` gives byte-identical drivers from both hosts.
 
