@@ -135,7 +135,7 @@ Where it differs from ddcz:
 
 The pascal100 run machines (cadzilla86, cadzilla286, cadzilla286cd,
 cadzilla88) have a Microsoft serial mouse on the System Support 1's serial
-port, a 2651 at 5CH-5FH: `connect = "mouse?window=cad0"` on `ss1:serial` in
+port, a 2651 at 5CH-5FH: `connect = "mouse?window=cad0&capture=on"` on `ss1:serial` in
 `tools/pascal100/pristine/`. `src/DDMOUS.A86` reads it by polling.
 
 - **Open finds it.** It programs the 2651 for 1200 baud 7N1, powers the
@@ -157,8 +157,15 @@ port, a 2651 at 5CH-5FH: `connect = "mouse?window=cad0"` on `ss1:serial` in
 - **The keyboard still works** for every class, mixed with the mouse.
   Choice and string input are keys only.
 - **Moving it in pascal100:**
-  - Focus the cad0 window with the pointer inside it, and move and click.
-    The guest's crosshair follows the motion, not the host pointer.
+  - The machines connect it with `capture=on`. Once a GSX program has
+    opened the workstation (the driver has powered the mouse), a click in
+    the cad0 window grabs the host pointer: it hides, and the guest's
+    crosshair follows the mouse to every edge. A banner, a line in the
+    terminal and a `[Ctrl+Alt releases mouse]` title prefix say so.
+    Ctrl+Alt, or the window losing focus, lets go; so does the program
+    closing the workstation. Before a program is running, a click only
+    focuses the window.
+  - The window's motion is in picture pixels, whatever the window's size.
   - Or from the monitor: `MOUSE ss1:serial MOVE 40 -20` (+dx right, +dy
     down), `MOUSE ss1:serial CLICK L` (or `R`), `MOUSE ss1:serial` to show
     it. The MCP server's `mouse` tool does the same.
@@ -166,8 +173,11 @@ port, a 2651 at 5CH-5FH: `connect = "mouse?window=cad0"` on `ss1:serial` in
     the click. pascal100's mouse sends a button change as its next packet,
     with at most 127 counts of the motion still waiting, and the rest after
     it. So a click given with a move of over 127 counts lands part way.
-  - The machines need a pascal100 with the `mouse` endpoint
-    (`tools/pascal100/README.md`).
+  - The machines need a pascal100 with the `mouse` endpoint and its
+    `capture` option (`tools/pascal100/README.md`).
+  - DR Draw's menus follow the highlight, not the pointer: TAB and BS move
+    it, the left button (or space) runs the highlighted item, and Enter is
+    not PICK. The mouse picks points in the drawing.
 - **Scale:** `MSSCAL` in `DDMOUS.A86` is the pixels per count, as a shift
   (0: one pixel).
 
@@ -374,8 +384,15 @@ with the MCP `mouse` tool, read from snapshots.
 - **No change otherwise:** GSXTEST 2's 38 screens are the same, pixel for
   pixel, as before the mouse, and `build.sh --verify` gives byte-identical
   drivers from both hosts.
-- The real cad0 window moving it by hand, and cadzilla88 and cadzilla286cd,
-  have not been tried.
+- **By hand (2026-12-16, cadzilla86, DR Draw, `capture=on`):** no grab
+  before DR Draw opened the workstation; after it, a click grabbed the
+  pointer, the banner, the terminal line and the title prefix showed, the
+  crosshair reached every edge and realigned against them, Ctrl+Alt let
+  go, and the pointer came back by itself when DR Draw closed. (Without
+  capture, an earlier try showed the crosshair drifting from the pointer
+  and unable to reach the edges; pascal100 now scales window motion to
+  picture pixels and has capture.)
+- cadzilla88 and cadzilla286cd have not been tried with the mouse.
 
 **Not yet run:**
 - `GRAPHICS NO` after a run.

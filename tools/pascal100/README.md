@@ -79,14 +79,18 @@ cadzilla286's boards, with their system disk as its B:; cadzilla88 runs CP/M 8-1
 from its own floppy (`CPM816FD.DSK`), with that disk as its B:.
 
 **The mouse.** In all four, the System Support 1's serial port (`ss1:serial`, a 2651 at
-5C-5F) is a Microsoft serial mouse, `connect = "mouse?window=cad0"`: the ddcz86 GSX-86
+5C-5F) is a Microsoft serial mouse, `connect = "mouse?window=cad0&capture=on"`: the ddcz86 GSX-86
 driver reads it (`software/x86/ddcz86/README.md`, "The mouse"). Nothing else uses the port.
-- The cad0 window moves it while the window has focus and the pointer is inside it.
+- The cad0 window moves it, in picture pixels, while it has focus and the pointer is inside it.
 - The monitor moves it too: `MOUSE ss1:serial MOVE 40 -20` (+dy is down), `CLICK L`,
   `CLICK R`, and `MOUSE ss1:serial` shows its power, frame and motion not yet read. Over MCP
   it is the `mouse` tool.
-- It needs a pascal100 with the `mouse` endpoint (pascal100 de40f83, 2026-12-15, or later).
-  An older one refuses these machine files.
+- With `capture=on`, a click in the cad0 window grabs the host pointer while the guest has the
+  mouse powered (a GSX program running); Ctrl+Alt or losing focus lets go, and a banner, a
+  terminal line and a `[Ctrl+Alt releases mouse]` title prefix say so.
+- It needs a pascal100 with the `mouse` endpoint and its `capture` option (pascal100's serial
+  mouse scaling and capture change, 2026-12-16, or later). An older one refuses these machine
+  files.
 
 ### cadzilla86 (the default)
 

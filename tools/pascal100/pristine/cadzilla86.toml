@@ -60,7 +60,7 @@ id   = "ss1"
 base = 50
 
   [board.unit.serial]
-  connect = "mouse?window=cad0"   # a Microsoft serial mouse; the cad0 window moves it
+  connect = "mouse?window=cad0&capture=on"   # a Microsoft serial mouse; a click in cad0 grabs the pointer
 
 # THE CADZILLA at 70-77: 70 ACRTC address (OUT) / status (IN), 71 MODE (OUT only), 72-73 the
 # ACRTC data port, 74-77 the Bt453. A project's machine.toml may change mode, host_bus,

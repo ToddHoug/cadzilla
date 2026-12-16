@@ -125,12 +125,14 @@ P100_BIN="${PASCAL100:-}"
 [ -n "$P100_BIN" ] || P100_BIN="$(command -v pascal100 || true)"
 [ -n "$P100_BIN" ] || P100_BIN="$HOME/Projects/Open_Source/pascal100/build/pascal100"
 P100=1
-# (HELP MOUSE: the serial mouse endpoint that the pristine run machines' ss1 uses)
-if [ -x "$P100_BIN" ] && "$P100_BIN" -n -x "SHOW BOARD cadzilla" -x "HELP MOUSE" -x QUIT >/dev/null 2>&1; then
+# (HELP MOUSE with CAPTURE: the serial mouse and its capture option, which the pristine run
+# machines' ss1 uses)
+if [ -x "$P100_BIN" ] && "$P100_BIN" -n -x "SHOW BOARD cadzilla" -x QUIT >/dev/null 2>&1 &&
+   "$P100_BIN" -n -x "HELP MOUSE" -x QUIT 2>&1 | grep -q CAPTURE; then
   ok pascal100 "$("$P100_BIN" --version | head -n1)  ($P100_BIN)"
 else
   P100=0
-  opt pascal100 "only for 16-bit/CP/M-86 work (tools/pascal100/README.md): a pascal100 with the cadzilla board and the serial mouse, on PATH or \$PASCAL100; the x86 projects won't be built"
+  opt pascal100 "only for 16-bit/CP/M-86 work (tools/pascal100/README.md): a pascal100 with the cadzilla board and the serial mouse with capture, on PATH or \$PASCAL100; the x86 projects won't be built"
 fi
 
 # DOSBox: optional, runs DRI's DOS-hosted x86 tools, the x86 projects' default build host

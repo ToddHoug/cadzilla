@@ -133,8 +133,9 @@ board and can be assembled/run on real S100/Altair bus hardware or altairsim emu
   the headless driver. Prompt `A>`, boot `run {from: 1048560}`. Skill
   `cadzilla-pascal100`; see `tools/pascal100/README.md`.
   - Every run machine's SS-1 serial (`ss1:serial`, 5CH-5FH) is a Microsoft
-    serial mouse, moved by the cad0 window or `MOUSE ss1:serial MOVE|CLICK`
-    (MCP `mouse`); it needs pascal100 de40f83 or later.
+    serial mouse with `capture=on` (a click in cad0 grabs the pointer,
+    Ctrl+Alt lets go), or moved by `MOUSE ss1:serial MOVE|CLICK` (MCP
+    `mouse`); it needs a pascal100 with mouse capture (2026-12-16).
   - Its pristine also holds `cdos86.toml` + `CDOS816.DSK`: Concurrent DOS
     8-16 on an 80286, the x86 toolchain's `--host cdos` **build** machine (prompt `0A>`,
     never idle). `sync_pristine.sh --cdos` copies it into a work/;
