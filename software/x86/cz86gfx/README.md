@@ -3,7 +3,7 @@
 czgfx ported to the 8086 for DRI's RASM86 + LINK86, for programs on the board's
 16-bit side (CP/M-86 on pascal100). It is independent of czgfx and cz88gfx (no
 shared files), keeps czgfx's routine names, and tracks its versions (`CZ86VER`
-in `src/CZ86GFX.INC`, now 1.8).
+in `src/CZ86GFX.INC`: 1.8 is released, 1.9 is dev).
 
 ## Differences from czgfx
 
@@ -43,7 +43,8 @@ On CY, print `CZMBUS` (a `$`-ended DSEG string: `EXTRN CZMBUS:BYTE`, BDOS
 function 9) and exit. `software/x86/demo86` does.
 
 and `LINK86 PROG,CZ86GFX.L86[S]` in the `.SUB`. Pin the library in
-`software/x86/<project>/cz86gfx.version` (`1.8` or `dev`). `software/x86/demo86`
+`software/x86/<project>/cz86gfx.version` (`1.8` or `dev`; double buffering and
+the window need `dev` until 1.9 is released). `software/x86/demo86`
 is a complete example.
 
 ## Host bus
@@ -106,7 +107,8 @@ transfer to the data port. `CZHBUS` (DSEG byte) holds the result: `CZHB8` or
 `CZPORT` (ports, `CZBUS`), `CZPUTN` (block send), `CZMBUS` (message), `CZCORE` (commands, stop modes, abort), `CZINIT` (modes,
 clear), `CZPAL`, `CZDRAW`, `CZPOLY`, `CZCURV`, `CZFILL` (PAINT, copy),
 `CZMODE` (drawing mode, area, CP and pixel read-back), `CZPAT`, `CZOVL`
-(overlay), `CZTXT`/`CZTXL` (text), `CZFNT8`/`CZFN11` (fonts, written by
+(overlay; `CZORG`, 1.9), `CZDBUF` (double buffering, 1.9), `CZWIN` (the window
+screen, 1.9), `CZTXT`/`CZTXL` (text), `CZFNT8`/`CZFN11` (fonts, written by
 `tools/mkfont.py`). `CZ86CHK` references every entry point.
 
 ## Building and releasing
@@ -118,12 +120,18 @@ software/x86/cz86gfx/tools/release.sh   # snapshot into releases/<ver>/ (read-on
 
 Each release is in `releases/<ver>/` (`CZ86GFX.L86`, `CZ86GFX.INC`). It is never edited: raise `CZ86VER` for the next one.
 
+`CZ86GFX.SUB` builds the library in two `LIB86` steps (`CZPART.L86`, then
+`CZ86GFX.L86` from it and the rest): one line naming every module is over
+DOS's 127-character command line, and LIB86 then gets a name cut short
+(`OBJECT FILE ERROR`, `CZFN.OBJ`).
+
 ## Releases
 
 | Version | Changes |
 |---|---|
 | 1.6 | the first release: czgfx 1.6's routines for the 8086, without its revision A board workarounds |
 | 1.8 | **either host bus**: `CZINIT` calls the new `CZBUS`, which picks word or byte I/O for the data port and returns CY (`CZEBUS`) when neither works; new `CZPUTN` (block send, from rockfall86) and `CZMBUS` (message). See *Host bus* |
+| 1.9 (**dev, not released**) | cz88gfx 1.8's **double buffering** and **window screen**, ported (`docs/design/double-buffer-window.md`; *Double buffering and the window* below). New modules `CZDBUF` (`CZDBUF`, `CZDRWB`, `CZSHWB`, `CZFLIP`, `CZVBL`) and `CZWIN` (`CZWIN`, `CZWON`, `CZWOFF`, data `CZWINF`); `CZRREG` in `CZPORT` reads a control register, with a word body and a byte body like `CZWREG`. `CZFRM`/`CZOVL` send their ORG through the new `CZORG`; `CZCLS`, `CZOCLS` and `CZRDOT` follow the buffer drawn on. `CZINIT` defines the window screen and leaves it off; a mode descriptor has 4 more bytes (the RCR count of the first displayed raster, HDS, VDS). Tested on pascal100 with `software/x86/czdbwin86`, in word I/O (cadzilla86) and byte I/O (cadzilla88, the 8088): frame, palette, overlay and the saved ACRTC registers match the 8-bit `czdbwin`'s byte for byte |
 | 1.7 | **circular arcs** (a chip rule, not a board workaround): on the real HD63484 an AARC/RARC whose end point E lies outside the circle through CP can never end; one with E on or inside always ended (`docs/design/aarc-hang-test.md`). `CZARC` now moves such an E onto or inside the circle along its ray before sending the command, as cz88gfx 1.7 and czgfx 1.7 do (*Circular arcs* below), and refuses (CF, nothing drawn, CP unchanged) an arc whose E is the centre or would move onto it. E already on or inside is sent as given, so pictures that only used such end points are unchanged. An absolute arc (`OPAARC`) now reads CP back with `CZGCP`, so it waits for the drawing queued before it. Elliptical arcs are unchanged |
 
 ### Circular arcs
@@ -141,6 +149,27 @@ Checked on pascal100 against the reference model cz88gfx 1.7 matched
 (400 cases, 308 of them with E outside, up to 10r; AARC and RARC): every
 end point sent was the reference's. pascal100 doesn't model the hang, and
 1.7 has not run on a real board.
+
+### Double buffering and the window
+
+The same as cz88gfx 1.8's (its REFERENCE has *Double buffering* and *The
+window screen*); the routines take this library's registers:
+
+| Routine | Does |
+|---|---|
+| `CZDBUF` | start: draw on buffer 1 (frame word 80000H), clear it and its overlay; buffer 0 stays on the screen |
+| `CZDRWB` | AL = the buffer to draw on (0, else 1), frame and overlay; waits for the ACRTC; CP = 0,0 |
+| `CZSHWB` | AL = the buffer to show; waits for the ACRTC, then for vertical blanking, then writes SAR1's high word |
+| `CZFLIP` | show the buffer drawn on, draw on the other; CP = 0,0 |
+| `CZVBL` | wait for the start of the next vertical blanking (RCR polled with `CZRREG`); CF if the raster counter isn't running, as in pascal100: then at once |
+| `CZWIN` | DS:SI = six words x, y, w, h, sx, sy: the screen rectangle x,y w x h shows the one at sx,sy of the buffer drawn on (sy < 0: the free rasters below the picture). x, w, sx rounded down to 16; cut to the screen; CF if under 32 x 1 is left, or x, y, w, h or sx < 0 |
+| `CZWON` / `CZWOFF` | show / take away the window (DCR 4300H / 4000H), in vertical blanking; `CZWINF` says which |
+
+All clobber AX and DX only. Data: `CZDRB`, `CZSHB` (the buffers drawn on and
+shown, 00H or 80H), `CZVB0`, `CZHDS`, `CZVDS` (from the mode descriptor).
+`CZRDOT` reads only Y 0 to `CZYMAX`. The window's horizontal rule (HWS/HWW),
+the RCR blanking range and when the chip takes a new SAR1 are still to be
+measured on a board.
 
 ## Status
 

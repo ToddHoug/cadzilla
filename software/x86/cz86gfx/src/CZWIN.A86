@@ -1,0 +1,210 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; CZWIN.A86 -- cz86gfx: the ACRTC window screen (1.9, cz88gfx 1.8's
+; CZWIN.Z88 ported; docs/design/double-buffer-window.md)
+;
+; The window is the ACRTC's fourth screen (DN 3): a rectangle of the
+; display that shows another part of frame memory, over the base screen.
+; The board shows every display fetch and loads the overlay word at the
+; fetch's address >> 3 with it, so the window shows its source's picture
+; and its overlay alike. CZINIT defines it laid out like the base screen
+; (MWR3 = MWR1) and leaves it off.
+;
+; CZWIN places it: the rectangle x,y w x h of the screen (bottom-left
+; corner, Y up, as everything else) shows the rectangle of the same size
+; whose bottom-left corner is sx,sy in the buffer drawn on (CZDRB). sy may
+; be below 0: the free rasters under the picture, where a program can
+; draw a panel and then show it (CZWON) and take it away (CZWOFF) without
+; touching the picture.
+;
+; A memory cycle is a fetch of 16 pixels, so x, w and sx are rounded down
+; to 16. The window is cut to the picture's right and top edges, and must
+; be at least 32 pixels wide: HWW is the window's fetches - 2, as HDW is
+; the base screen's on the real chip (single access: HWS = HDS + x/16,
+; HWW = w/16 - 2; interleaved, where a fetch is every second 8-pixel
+; cycle: HWS = HDS + 2*(x/16), HWW = 2*(w/16) - 3). This is the base
+; screen's measured rule carried over; the window's own has still to be
+; measured on the board. The emulators follow the manual, as they do for
+; the base screen, so there the window starts at the same place but is a
+; fetch narrower.
+;
+        INCLUDE CZ86GFX.INC
+;
+        PUBLIC  CZWIN, CZWON, CZWOFF, CZWINF
+        EXTRN   CZWREG:NEAR, CZVBL:NEAR
+;
+        DSEG                    ;(an EXTRN takes the segment it is in)
+        EXTRN   CZXMAX:WORD, CZYMAX:WORD, CZMREG:BYTE, CZDRB:BYTE
+        EXTRN   CZHDS:BYTE, CZVDS:BYTE
+        CSEG
+;
+; CZWIN -- place the window: DS:SI = a table of six words, x, y, w, h,
+; sx, sy (above). NC; or CF, and nothing changed, if x, y, w, h or sx is
+; below 0, x or y is off the screen, w is under 32 or h under 1 once cut,
+; or the source's top is above the top of the buffer. While the window
+; is shown (CZWINF) it waits for vertical blanking first. Clobbers AX, DX.
+;
+CZWIN:  PUSH    BX
+        PUSH    CX
+        PUSH    SI
+        PUSH    DI
+        LODSW                   ;the table to WX..WSY
+        MOV     WX,AX
+        LODSW
+        MOV     WY,AX
+        LODSW
+        MOV     WW,AX
+        LODSW
+        MOV     WH,AX
+        LODSW
+        MOV     WSX,AX
+        LODSW
+        MOV     WSY,AX
+        MOV     AX,WX           ;x, y, w, h, sx >= 0
+        OR      AX,WY
+        OR      AX,WW
+        OR      AX,WH
+        OR      AX,WSX
+        JS      WBAD
+        AND     WX,0FFF0H       ;x, sx to a fetch
+        AND     WSX,0FFF0H
+;
+        MOV     AX,CZXMAX       ;the width left: XMAX - x + 1
+        SUB     AX,WX
+        JB      WBAD            ;x off the screen
+        INC     AX
+        CMP     AX,WW
+        JAE     WW1
+        MOV     WW,AX           ;cut to it
+WW1:    AND     WW,0FFF0H       ;to a fetch, and >= 32
+        CMP     WW,32
+        JB      WBAD
+;
+        MOV     AX,CZYMAX       ;the height left: YMAX - y + 1
+        SUB     AX,WY
+        JB      WBAD            ;y off the screen
+        INC     AX
+        MOV     DX,WH
+        OR      DX,DX
+        JZ      WBAD            ;h = 0
+        MOV     BX,AX           ;the height left - h
+        SUB     BX,DX
+        JAE     WH1
+        MOV     WH,AX           ;cut to it
+        XOR     BX,BX
+WH1:    MOV     WTOP,BX         ;= the rasters above the window
+        JMP     WSRC
+WBAD:   JMP     WNO             ;(the refusals above, in short range)
+;
+; The source: rows from the buffer's top raster = YMAX + 1 - h - sy
+;
+WSRC:   MOV     AX,CZYMAX
+        INC     AX
+        SUB     AX,WH
+        SUB     AX,WSY
+        JS      WBAD            ;the source's top is above the buffer's
+        MOV     DI,AX           ;DI = rows
+        MOV     AX,CZXMAX       ;m = (XMAX + 1) / 32: words per raster
+        INC     AX              ;/ 16
+        MOV     CL,5
+        SHR     AX,CL
+        MUL     DI              ;AX = P = rows * m (under 64K: DX = 0)
+        MOV     DX,AX           ;SAH = P >> 12: address bits 19-16
+        MOV     CL,12
+        SHR     DX,CL
+        MOV     CL,4            ;SAL = P << 4 ...
+        SHL     AX,CL
+        MOV     BX,WSX          ;... + sx / 2
+        SHR     BX,1
+        ADD     AX,BX
+        ADC     DX,0            ;(a carry into bit 16)
+        MOV     WSAL,AX
+        CMP     CZDRB,0         ;in the buffer drawn on: + 80000H
+        JE      WS2
+        ADD     DX,8
+WS2:    AND     DX,0FH
+        MOV     WSAH,DX
+;
+; HWR: HWS = HDS + k * x/16, HWW = k * w/16 - k - 1 (k = 2 interleaved)
+;
+        MOV     BX,WX           ;BX = x / 16 (CL is still 4)
+        SHR     BX,CL
+        MOV     AX,WW           ;AX = w / 16
+        SHR     AX,CL
+        TEST    CZMREG,MDAMOD
+        JZ      WK1
+        SHL     BX,1            ;interleaved: k = 2
+        SHL     AX,1
+        SUB     AX,3
+        JMP     WK2
+WK1:    SUB     AX,2            ;single: k = 1
+WK2:    MOV     AH,CZHDS        ;AL = HWW, AH = HWS
+        ADD     AH,BL
+        MOV     WHWR,AX
+;
+        CMP     CZWINF,0        ;shown: move it in the blanking
+        JE      WPUT
+        CALL    CZVBL
+WPUT:   MOV     BL,92H          ;HWR
+        MOV     AX,WHWR
+        CALL    CZWREG
+        MOV     AL,CZVDS        ;VWS = VDS + the rasters above it
+        XOR     AH,AH
+        ADD     AX,WTOP
+        MOV     BL,94H
+        CALL    CZWREG
+        MOV     BL,96H          ;VWW = h
+        MOV     AX,WH
+        CALL    CZWREG
+        MOV     BL,0DCH         ;SAR3: high, then low
+        MOV     AX,WSAH
+        CALL    CZWREG
+        MOV     BL,0DEH
+        MOV     AX,WSAL
+        CALL    CZWREG          ;(leaves AR = r00)
+        CLC
+        JMP     WX0
+WNO:    STC
+WX0:    POP     DI
+        POP     SI
+        POP     CX
+        POP     BX
+        RET
+;
+; CZWON -- show the window (DCR SE3 = 11), in the vertical blanking
+; CZWOFF -- take it away again (SE3 = 00)
+; Both clobber AX, DX.
+;
+CZWON:  MOV     AL,1
+        MOV     DX,4300H        ;DCR: the base screen and the window
+        JMP     WSET
+CZWOFF: XOR     AL,AL
+        MOV     DX,4000H        ;DCR: the base screen alone
+WSET:   MOV     CZWINF,AL
+        PUSH    BX
+        PUSH    DX
+        CALL    CZVBL
+        POP     AX
+        MOV     BL,06H          ;DCR (leaves AR = r00)
+        CALL    CZWREG
+        POP     BX
+        RET
+;
+        DSEG
+;
+; CZWINF -- 1 while the window is shown (CZWON), else 0
+;
+CZWINF  DB      0
+WX      DW      0               ;the table, then cut and rounded
+WY      DW      0
+WW      DW      0
+WH      DW      0
+WSX     DW      0
+WSY     DW      0
+WTOP    DW      0               ;rasters from the picture's top
+WSAL    DW      0               ;SAR3
+WSAH    DW      0
+WHWR    DW      0               ;HWR
+;
+        END

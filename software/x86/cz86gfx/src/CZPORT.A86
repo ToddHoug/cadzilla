@@ -39,7 +39,7 @@
 ;
         INCLUDE CZ86GFX.INC
 ;
-        PUBLIC  CZWREG, CZPUTW, CZWAIT, CZRDW, CZSTAT
+        PUBLIC  CZWREG, CZPUTW, CZWAIT, CZRDW, CZSTAT, CZRREG
         PUBLIC  CZBUS, CZHBUS
 ;
 PRREG   EQU     82H             ;the probe's register: HDR, read/write,
@@ -95,6 +95,24 @@ RDW1:   IN      AL,DX
         IN      AX,DX
         RET
 ;
+; CZRREG -- AX = the 16-bit ACRTC control register BL (even) (1.9: CZVBL
+; reads the raster counter, RCR at r80, with it). One word IN reads the
+; whole register. Leaves AR = r00. Preserves DX.
+;
+CZRREG: PUSH    DX
+        MOV     DX,ACRSR
+        MOV     AL,BL
+        OUT     DX,AL
+        MOV     DX,ACRDAT
+        IN      AX,DX
+        PUSH    AX
+        MOV     DX,ACRSR
+        XOR     AL,AL
+        OUT     DX,AL
+        POP     AX
+        POP     DX
+        RET
+;
 ; ================ the byte bodies (8-bit MPU mode) ================
 ;
 ; The same routines, same entry and exit, a byte at a time, high first.
@@ -129,6 +147,21 @@ BPUTW1: IN      AL,DX
         POP     DX
         RET
 ;
+BRREG:  PUSH    DX              ;high byte at AR = reg, low at reg+1,
+        MOV     AL,BL           ;AR set for each (above r80 it steps
+        CALL    SETAR           ;by itself)
+        IN      AL,DX
+        MOV     AH,AL
+        MOV     AL,BL
+        INC     AL
+        CALL    SETAR
+        IN      AL,DX
+        PUSH    AX
+        CALL    AR0
+        POP     AX
+        POP     DX
+        RET
+;
 BRDW:   CALL    BRDB            ;RFR is polled for each byte
         MOV     AH,AL
 BRDB:   MOV     DX,ACRSR
@@ -145,6 +178,7 @@ BRDB1:  IN      AL,DX
 PTAB    DW      CZWREG,BWREG
         DW      CZPUTW,BPUTW
         DW      CZRDW,BRDW
+        DW      CZRREG,BRREG
         DW      0
 ;
 ; ================ the same on both ================

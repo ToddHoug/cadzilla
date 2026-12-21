@@ -46,7 +46,9 @@ board and can be assembled/run on real S100/Altair bus hardware or altairsim emu
     toolchains"), and the ports of the z88dk programs, named with a 86
     suffix because a project name is unique across the toolchain directories:
     autodemo86 (autodemo, CP/M name AUTODM86), czptest86 (CZPTST86),
-    rockfall86 (ROCKFL86) and czdiag86. The first three link cz86gfx; czdiag86
+    rockfall86 (ROCKFL86), czdbwin86 (CZDBWN86: cz86gfx 1.9's double buffering
+    and window screen, tried out; pins dev) and czdiag86. The first four link
+    cz86gfx; czdiag86
     is standalone, like czdiag, and its HW.A86 is the board's 16-bit word access.
     ddcz86 is the GSX-86 screen driver, ddcz ported (`DDCZ1K`/`DDCZ800`/
     `DDCZ640.SYS`, cz86gfx 1.8; README, `docs/design/gsx86-driver.md`); it
@@ -94,7 +96,8 @@ board and can be assembled/run on real S100/Altair bus hardware or altairsim emu
   - `build.sh` builds it on the host in DOSBox into the gitignored
     `build/CZ86GFX.L86` and links the check `CZ86CHK`; `tools/release.sh`
     snapshots `CZ86GFX.L86` + `CZ86GFX.INC` into `releases/<ver>/`
-    (`CZ86VER` in `CZ86GFX.INC`). Releases 1.6, 1.7 and 1.8 exist.
+    (`CZ86VER` in `CZ86GFX.INC`). Releases 1.6, 1.7 and 1.8 exist; 1.9
+    (double buffering, the window screen) is dev.
   - An x86 project pins a release (or `dev`) in its tracked `cz86gfx.version`;
     `dosbuild.py` and the cdos build put its two files beside the sources.
     The `.SUB` links `CZ86GFX.L86[S]` and the `.A86` has `INCLUDE CZ86GFX.INC`.

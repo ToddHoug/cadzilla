@@ -8,10 +8,11 @@ memory that no library touches today:
   programmable place and size, that shows another part of memory, with its
   own overlay.
 
-**Status (2026-12-21):** built in cz88gfx 1.8 and czgfx 1.8, both dev
-and not released yet. It runs on altairsim in `software/z88dk/czdbwin`
-and `software/m80/dbwin`, which draw the same frame memory; cz86gfx
-doesn't have it yet. The design was written from the HD63484 manual
+**Status (2026-12-21):** built in cz88gfx 1.8, czgfx 1.8 and cz86gfx
+1.9, all dev and not released yet. It runs on altairsim in
+`software/z88dk/czdbwin` and `software/m80/dbwin`, and on pascal100 in
+`software/x86/czdbwin86` (word and byte I/O); all three draw the same
+frame memory and leave the same ACRTC registers. The design was written from the HD63484 manual
 (`docs/datasheets/HD63484_User_Manual.md`), the board's U48 equations
 (`pld/src/u48b.pld`) and altairsim's model (`src/boards/cadzilla.cpp`,
 `src/chips/hd63484.cpp`). The points marked **board test** need the real
@@ -309,7 +310,10 @@ so in turn:
    run and the release are still to do.
 3. **czgfx 1.8** and **cz86gfx 1.9**: the same calls, ported. czgfx's
    rev-A board workarounds stay. czgfx 1.8 is built and run on altairsim
-   (`dbwin`: frame, overlay and registers byte-identical to `czdbwin`'s); cz86gfx needs the byte and word paths for
+   (`dbwin`: frame, overlay and registers byte-identical to `czdbwin`'s).
+   cz86gfx took it as 1.9 (1.8 was already released), with `CZRREG`'s word
+   and byte bodies in `CZPORT`; `czdbwin86` matches byte for byte on both
+   buses; cz86gfx needs the byte and word paths for
    the rCC write and the RCR read (`CZBUS`).
 4. **altairsim/pascal100:** model RCR (already on the work list). Then
    `CZVBL` is exercised in the emulator, not just bounded.

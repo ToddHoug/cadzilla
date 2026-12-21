@@ -1,0 +1,14 @@
+# software/x86/czdbwin86's own straps on top of each pascal100 run machine in
+# tools/pascal100/pristine/ (cadzilla86.toml, cadzilla286.toml, cadzilla286cd.toml).
+# tools/pascal100/scripts/sync_pristine.sh merges this into work/<machine>.toml: each
+# key replaces or joins that key in the board with the same id. Only [[board]] tables
+# (and their [board.<sub>] tables) may appear here, for ids every run machine has
+# (cpu, fd0, cad0, hb0, mem0).
+#
+# The monitor resolution: 640x480, 800x600 or 1024x768 --
+# if the program programs the ACRTC, its timing must agree with it.
+# pristine has host_bus = "16" (word OUT DX,AX to the ACRTC at 72H); set
+# host_bus = "8" here for byte transfers.
+[[board]]
+id   = "cad0"
+mode = "1024x768"

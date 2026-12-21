@@ -1,0 +1,3 @@
+# The cz86gfx library to build against: a release number from
+# software/x86/cz86gfx/releases/, or dev (software/x86/cz86gfx/build/).
+dev

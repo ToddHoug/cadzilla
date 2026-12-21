@@ -1,0 +1,405 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; CZDBWN86.A86 -- cz86gfx 1.9's double buffering and window screen, tried
+; out (docs/design/double-buffer-window.md). The x86 port of
+; software/z88dk/czdbwin's CZDBWIN.Z88, drawing the same screens.
+;
+; Build: software/x86/czdbwin86/build.sh, which links the cz86gfx its
+; cz86gfx.version pins (1.9 or dev). Run: A>CZDBWN86 on the project's
+; cadzilla86 machine (pascal100). 1024x768 (cad0 mode, machine.toml).
+;
+; It draws:
+;   - buffer 0: a white frame, "BUFFER 0", a red box at the lower left, and
+;     "OVERLAY 0" on its overlay;
+;   - a panel in buffer 0's free rasters below the picture (Y -1 to -256):
+;     green, with a frame, "WINDOW PANEL" and "PANEL OVERLAY" on the overlay;
+;   - buffer 1: a white frame, "BUFFER 1", a blue box at the lower right, and
+;     "OVERLAY 1" on its overlay.
+; It shows buffer 0 with the overlay on, places the window (512 x 256 at
+; 256,320) on the panel, and says whether the raster counter runs (it
+; doesn't in altairsim or pascal100, so the blanking waits give up at once).
+; Then it takes one-key commands:
+;   0 / 1  show buffer 0 / 1
+;   W      window on / off
+;   R / U  move the window right 64 / up 32 (wrapping)
+;   A      animate: 64 flips, a box sliding across each buffer in turn
+;   Q      quit (the board as CZINIT leaves it)
+; Before the commands it reads two pixels back (CZRDOT): buffer 1's blue
+; box and buffer 0's red box, and says if they are right. (CZRDOT reads
+; only the picture, Y 0 to CZYMAX: the panel below it can't be read back.)
+;
+        INCLUDE CZ86GFX.INC
+;
+        EXTRN   PRINT:NEAR
+        EXTRN   CZINIT:NEAR, CZCOL:NEAR, CZMOVE:NEAR, CZRECT:NEAR
+        EXTRN   CZFRCT:NEAR, CZTFNT:NEAR, CZTATR:NEAR, CZTPOS:NEAR
+        EXTRN   CZTSTR:NEAR, CZOVL:NEAR, CZFRM:NEAR, CZOVON:NEAR
+        EXTRN   CZWAIT:NEAR, CZABT:NEAR, CZRDOT:NEAR
+        EXTRN   CZDBUF:NEAR, CZDRWB:NEAR, CZSHWB:NEAR, CZFLIP:NEAR
+        EXTRN   CZVBL:NEAR, CZWIN:NEAR, CZWON:NEAR, CZWOFF:NEAR
+;
+BDOS    EQU     224
+CONIN   EQU     1
+PSTR    EQU     9
+CR      EQU     0DH
+LF      EQU     0AH
+;
+BOXY    EQU     480             ;the animated box: y, size, step
+BOXS    EQU     64
+BOXDX   EQU     8
+NFLIP   EQU     64
+;
+        DSEG                    ;(an EXTRN takes the segment it is in)
+        EXTRN   CZM1K:BYTE, CZF11:BYTE, CZMBUS:BYTE
+        EXTRN   CZDRB:BYTE, CZWINF:BYTE
+        CSEG
+;
+START:  MOV     DX,OFFSET MHELLO
+        CALL    PUTS
+        MOV     SI,OFFSET CZM1K
+        CALL    CZINIT
+        JNC     INITOK
+        MOV     DX,OFFSET CZMBUS        ;no host bus protocol works
+        CALL    PUTS
+        JMP     EXIT
+INITOK: MOV     SI,OFFSET CZF11
+        CALL    CZTFNT
+;
+; ---- buffer 0, its overlay, and the panel below it ----
+;
+        MOV     SI,OFFSET FRAME0        ;the white frame, the red box
+        CALL    SHAPES
+        MOV     AL,4
+        CALL    ATTR
+        MOV     SI,OFFSET TBUF0
+        CALL    TEXT
+        MOV     SI,OFFSET PANEL         ;the panel and its frame
+        CALL    SHAPES
+        MOV     AL,3
+        CALL    ATTR
+        MOV     SI,OFFSET TPANEL
+        CALL    TEXT
+        CALL    CZOVL
+        MOV     AL,OVSET
+        CALL    CZCOL
+        MOV     AL,3
+        CALL    ATTR
+        MOV     SI,OFFSET TOVL0
+        CALL    TEXT
+        MOV     AL,2
+        CALL    ATTR
+        MOV     SI,OFFSET TPOVL
+        CALL    TEXT
+        CALL    CZFRM
+;
+; ---- buffer 1 and its overlay ----
+;
+        CALL    CZDBUF                  ;draws on 1 from here, 0 still shown
+        MOV     SI,OFFSET FRAME1
+        CALL    SHAPES
+        MOV     AL,4
+        CALL    ATTR
+        MOV     SI,OFFSET TBUF1
+        CALL    TEXT
+        CALL    CZOVL
+        MOV     AL,OVSET
+        CALL    CZCOL
+        MOV     AL,3
+        CALL    ATTR
+        MOV     SI,OFFSET TOVL1
+        CALL    TEXT
+        CALL    CZFRM
+;
+        MOV     BX,650                  ;read back: buffer 1's blue box ...
+        MOV     CX,250
+        CALL    CZRDOT
+        CMP     AL,BLUE+BRIGHT
+        JNE     RBAD
+        XOR     AL,AL
+        CALL    CZDRWB
+        MOV     BX,150                  ;... and buffer 0's red one
+        MOV     CX,250
+        CALL    CZRDOT
+        CMP     AL,RED+BRIGHT
+        JNE     RBAD
+        MOV     DX,OFFSET MRBOK
+        JMP     RB1
+RBAD:   MOV     DX,OFFSET MRBBAD
+RB1:    CALL    PUTS
+        MOV     AL,1
+        CALL    CZDRWB
+;
+        CALL    CZOVON
+        CALL    PLACE                   ;the window on the panel, then on
+        CALL    CZWON
+        CALL    CZWAIT
+        MOV     DX,OFFSET MRCR          ;does the raster counter run?
+        CALL    PUTS
+        CALL    CZVBL
+        MOV     DX,OFFSET MRUN
+        JNC     RC1
+        MOV     DX,OFFSET MNORUN
+RC1:    CALL    PUTS
+        MOV     DX,OFFSET MHELP
+        CALL    PUTS
+;
+; ---- the commands ----
+;
+CMD:    MOV     DX,OFFSET MPRMPT
+        CALL    PUTS
+        CALL    GETKEY
+        CMP     AL,'Q'
+        JNE     CMD1
+        JMP     QUIT
+CMD1:        CMP     AL,'0'
+        JE      SHOW0
+        CMP     AL,'1'
+        JE      SHOW1
+        CMP     AL,'W'
+        JE      WTOG
+        CMP     AL,'R'
+        JE      WRIGHT
+        CMP     AL,'U'
+        JE      WUP
+        CMP     AL,'A'
+        JE      ANIMJ
+        MOV     DX,OFFSET MHELP
+        CALL    PUTS
+        JMP     CMD
+ANIMJ:  JMP     ANIM
+;
+SHOW0:  XOR     AL,AL
+        CALL    CZSHWB
+        MOV     DX,OFFSET MSHOW0
+        JMP     DONE
+SHOW1:  MOV     AL,1
+        CALL    CZSHWB
+        MOV     DX,OFFSET MSHOW1
+        JMP     DONE
+;
+WTOG:   CMP     CZWINF,0
+        JE      WT1
+        CALL    CZWOFF
+        MOV     DX,OFFSET MWOFF
+        JMP     DONE
+WT1:    CALL    CZWON
+        MOV     DX,OFFSET MWON
+        JMP     DONE
+;
+WRIGHT: MOV     AX,WTAB                 ;x += 64, back to 0 past 1024 - 512
+        ADD     AX,64
+        CMP     AX,1024-512
+        JBE     WR1
+        XOR     AX,AX
+WR1:    MOV     WTAB,AX
+        CALL    PLACE
+        MOV     DX,OFFSET MMOVED
+        JMP     DONE
+;
+WUP:    MOV     AX,WTAB+2               ;y += 32, back to 0 past 768 - 256
+        ADD     AX,32
+        CMP     AX,768-256
+        JBE     WU1
+        XOR     AX,AX
+WU1:    MOV     WTAB+2,AX
+        CALL    PLACE
+        MOV     DX,OFFSET MMOVED
+        JMP     DONE
+;
+; ANIM -- NFLIP flips. Each frame erases the box this buffer showed two
+; frames ago, draws it at the next x, and flips. BOXX0/BOXX1 keep each
+; buffer's box.
+;
+ANIM:   MOV     AL,1                    ;0 is shown: start on the hidden one
+        CALL    CZDRWB
+        XOR     AL,AL
+        CALL    CZSHWB
+        MOV     NLEFT,NFLIP
+        MOV     XNEXT,100
+AN1:    MOV     DI,OFFSET BOXX0         ;DI = this buffer's box x
+        CMP     CZDRB,0
+        JE      AN2
+        MOV     DI,OFFSET BOXX1
+AN2:    MOV     BX,[DI]                 ;erase the old one (x < 0: none yet)
+        OR      BX,BX
+        JS      AN3
+        XOR     AL,AL
+        CALL    CZCOL
+        CALL    BOXAT
+AN3:    MOV     BX,XNEXT                ;the new one
+        MOV     [DI],BX
+        MOV     AL,YELLOW+BRIGHT
+        CALL    CZCOL
+        CALL    BOXAT
+        MOV     AX,XNEXT                ;x += BOXDX, back to 100 past 900
+        ADD     AX,BOXDX
+        CMP     AX,900
+        JBE     AN4
+        MOV     AX,100
+AN4:    MOV     XNEXT,AX
+        CALL    CZFLIP
+        DEC     NLEFT
+        JNZ     AN1
+        MOV     DX,OFFSET MANIM
+        JMP     DONE
+;
+; BOXAT -- the filled box at x = BX, y = BOXY, in the drawing color
+;
+BOXAT:  PUSH    BX
+        MOV     CX,BOXY
+        CALL    CZMOVE
+        ADD     BX,BOXS-1
+        MOV     CX,BOXY+BOXS-1
+        CALL    CZFRCT
+        POP     BX
+        RET
+;
+DONE:   CALL    PUTS
+        JMP     CMD
+;
+QUIT:   MOV     SI,OFFSET CZM1K         ;buffer 0, no window, as CZINIT
+        CALL    CZINIT                  ;leaves it
+        MOV     DX,OFFSET MBYE
+        CALL    PUTS
+EXIT:   MOV     CL,0                    ;function 0, system reset
+        MOV     DL,0
+        INT     BDOS
+;
+; PLACE -- the window at WTAB, its source the panel in buffer 0. CZWIN
+; takes the source from the buffer drawn on, so draw on 0 for the call
+; and go back after.
+;
+PLACE:  MOV     AL,CZDRB
+        PUSH    AX
+        XOR     AL,AL
+        CALL    CZDRWB
+        MOV     SI,OFFSET WTAB
+        CALL    CZWIN
+        POP     AX
+        JMP     CZDRWB
+;
+; SHAPES -- the shapes in the table at SI: DB n, then n of DB color,
+; kind (0 a frame, 1 filled), DW x1,y1,x2,y2. Leaves the drawing color
+; white. Clobbers DI.
+;
+SHAPES: LODSB
+        MOV     NSHAPE,AL
+SHLP:   CMP     NSHAPE,0
+        JE      SHX
+        DEC     NSHAPE
+        LODSB
+        CALL    CZCOL
+        LODSB                   ;DI = the kind (the library keeps DI)
+        MOV     AH,0
+        MOV     DI,AX
+        LODSW
+        MOV     BX,AX
+        LODSW
+        MOV     CX,AX
+        CALL    CZMOVE
+        LODSW
+        MOV     BX,AX
+        LODSW
+        MOV     CX,AX
+        OR      DI,DI
+        JNZ     SH1
+        CALL    CZRECT
+        JMP     SHLP
+SH1:    CALL    CZFRCT
+        JMP     SHLP
+SHX:    MOV     AL,WHITE+BRIGHT
+        JMP     CZCOL
+;
+; ATTR -- text scale AL, direction 0, no flags
+;
+ATTR:   XOR     BL,BL
+        XOR     CL,CL
+        JMP     CZTATR
+;
+; TEXT -- the text at SI: DW x, y, DB n, then n characters
+;
+TEXT:   LODSW
+        MOV     BX,AX
+        LODSW
+        MOV     CX,AX
+        CALL    CZTPOS
+        LODSB
+        MOV     CL,AL
+        JMP     CZTSTR
+;
+; PUTS -- the $-string at DX, with the ACRTC idle; then abort it (as the
+; 8-bit programs do after their console I/O; it keeps the CP and the
+; parameters)
+;
+PUTS:   CALL    CZWAIT
+        CALL    PRINT
+        JMP     CZABT
+;
+; GETKEY -- AL = a key, letters in upper case
+;
+GETKEY: CALL    CZWAIT
+        MOV     CL,CONIN
+        INT     BDOS
+        CALL    CZABT
+        CMP     AL,'a'
+        JB      GK1
+        AND     AL,5FH
+GK1:    RET
+;
+        DSEG
+;
+FRAME0  DB      2
+        DB      WHITE+BRIGHT,0
+        DW      0,0,1023,767
+        DB      RED+BRIGHT,1
+        DW      100,100,400,400
+PANEL   DB      2
+        DB      GREEN+20,1
+        DW      0,-256,511,-1
+        DB      WHITE+BRIGHT,0
+        DW      0,-256,511,-1
+FRAME1  DB      2
+        DB      WHITE+BRIGHT,0
+        DW      0,0,1023,767
+        DB      BLUE+BRIGHT,1
+        DW      600,100,900,400
+NSHAPE  DB      0
+;
+TBUF0   DW      32,680
+        DB      8,'BUFFER 0'
+TPANEL  DW      24,-80
+        DB      12,'WINDOW PANEL'
+TOVL0   DW      32,600
+        DB      9,'OVERLAY 0'
+TPOVL   DW      24,-200
+        DB      13,'PANEL OVERLAY'
+TBUF1   DW      32,680
+        DB      8,'BUFFER 1'
+TOVL1   DW      32,600
+        DB      9,'OVERLAY 1'
+;
+WTAB    DW      256,320,512,256,0,-256  ;x, y, w, h, sx, sy
+BOXX0   DW      -1
+BOXX1   DW      -1
+XNEXT   DW      0
+NLEFT   DB      0
+;
+MHELLO  DB      'CZDBWN86: cz86gfx double buffering and the window',CR,LF,'$'
+MRBOK   DB      'Read-back: ok',CR,LF,'$'
+MRBBAD  DB      'Read-back: WRONG',CR,LF,'$'
+MRCR    DB      'Raster counter: $'
+MRUN    DB      'running',CR,LF,'$'
+MNORUN  DB      'not running (blanking waits give up at once)',CR,LF,'$'
+MHELP   DB      '0/1 show buffer, W window, R/U move it, A animate, Q quit'
+        DB      CR,LF,'$'
+MPRMPT  DB      '> $'
+MSHOW0  DB      CR,LF,'showing buffer 0',CR,LF,'$'
+MSHOW1  DB      CR,LF,'showing buffer 1',CR,LF,'$'
+MWON    DB      CR,LF,'window on',CR,LF,'$'
+MWOFF   DB      CR,LF,'window off',CR,LF,'$'
+MMOVED  DB      CR,LF,'window moved',CR,LF,'$'
+MANIM   DB      CR,LF,'64 flips done',CR,LF,'$'
+MBYE    DB      CR,LF,'Bye.',CR,LF,'$'
+;
+        END

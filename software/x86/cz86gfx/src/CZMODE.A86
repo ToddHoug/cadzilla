@@ -16,7 +16,7 @@
         EXTRN   CZWPR:NEAR, CZPUTW:NEAR, CZWAIT:NEAR, CZABT:NEAR, CZRDW:NEAR
 ;
         DSEG                    ;(an EXTRN takes the segment it is in)
-        EXTRN   CZDM:BYTE, CZXMAX:WORD, CZYMAX:WORD
+        EXTRN   CZDM:BYTE, CZXMAX:WORD, CZYMAX:WORD, CZDRB:BYTE
         CSEG
 ;
 ; CZOPM -- operation mode AL (OM...: 0-7)
@@ -125,7 +125,9 @@ CZGCP:  CALL    CZRDY
 ; word address (CZYMAX-Y) * words per raster + X/2, even X in the low
 ; byte. RWP is that address shifted left 4: Pr0C = 40H (the base screen)
 ; + address bits 19-12, Pr0D = the rest shifted left 4. Leaves RWP past
-; the word. Calls CZRDY first. Preserves BX, CX, SI, DI; clobbers AH, DX.
+; the word. Calls CZRDY first. Reads the buffer drawn on (1.9: CZDRB,
+; 80H for buffer 1, joins bits 19-12). Preserves BX, CX, SI, DI; clobbers
+; AH, DX.
 ;
 CZRDOT: CALL    CZRDY
         PUSH    BX
@@ -155,6 +157,7 @@ RDSH:   SHL     AX,1
         PUSH    AX              ;Pr0D: the low 16 bits
         MOV     BH,40H          ;Pr0C: the base screen, bits 19-12
         MOV     BL,DL
+        OR      BL,CZDRB        ;in the buffer drawn on (1.9)
         MOV     AL,0CH
         CALL    CZWPR
         POP     BX

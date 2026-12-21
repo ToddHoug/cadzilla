@@ -18,7 +18,7 @@
 ;     16-bit MPU mode, bytes in 8-bit mode (SW1-6); CZINIT finds out
 ;     which (CZBUS). Every port access is in CZPORT.A86
 ;
-CZ86VER EQU     0108H           ;1.8
+CZ86VER EQU     0109H           ;1.9
 ;
 ; ---- the host bus (CZHBUS, CZBUS) ----
 ;
