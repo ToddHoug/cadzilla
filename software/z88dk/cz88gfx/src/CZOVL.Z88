@@ -2,7 +2,8 @@
 ; Copyright (C) 2026 Todd Houg
 ;
 ; CZOVL.Z88 -- cz88gfx: the 1 bpp overlay
-; (A port of czgfx 1.0's CZOVL.MAC to z88dk's z80asm; CZCCR, CZSYNC, 1.4.)
+; (A port of czgfx 1.0's CZOVL.MAC to z88dk's z80asm; CZCCR, CZSYNC, 1.4;
+; CZORG and the draw buffer, 1.8.)
 ;
 ; The board's overlay is a one-bit plane over the 8-bit picture, in its
 ; own SRAM: one bit per frame pixel, shown as the Bt453's overlay color 2
@@ -16,10 +17,15 @@
 ; once, while commands wait in the FIFO, so both first wait until the
 ; ACRTC has finished drawing. Both also reset CP to 0,0, as any ORG does.
 ;
+; 1.8: the frame's ORG is on the buffer drawn on (CZDRB: frame word 0 or
+; 80000H, CZDBUF.Z88). The overlay's ORG is the same for both buffers:
+; MODE OLSEL, which CZDRWB sets, picks the overlay half.
+;
         INCLUDE "CZ88GFX.INC"
 ;
-        PUBLIC  CZOVON,CZOVOF,CZOPAL,CZOVL,CZFRM
+        PUBLIC  CZOVON,CZOVOF,CZOPAL,CZOVL,CZFRM,CZORG
         EXTERN  CZWAIT,CZWREG,CZSEND,CZMREG,CZDPB,CZCCR,CZSYNC,CZAR0
+        EXTERN  CZPUTW,CZLDW,CZDRB
 ;
         SECTION code_user
 ;
@@ -54,14 +60,11 @@ CZOPAL: MVI     A,2             ;the address, through C1C0 = 00
 ;
 CZOVL:  PUSH    D
         LXI     D,0000H         ;CCR: GBM=000, 1 bpp
-        MVI     A,14            ;the overlay's ORG, 14 bytes in
         JMP     SWITCH
 CZFRM:  PUSH    D
         LXI     D,0300H         ;CCR: GBM=011, 8 bpp
-        MVI     A,8             ;the frame's ORG, 8 bytes in
 SWITCH: PUSH    B
         PUSH    H
-        PUSH    PSW
         CALL    CZSYNC          ;(a stop's abort at the old depth)
         CALL    CZWAIT          ;nothing left to draw at the old depth
         XCHG
@@ -69,15 +72,47 @@ SWITCH: PUSH    B
         STA     CZCCR
         MVI     B,02H           ;CCR (no interrupts, as CZINIT)
         CALL    CZWREG
-        POP     PSW
-        LHLD    CZDPB           ;HL = the ORG command in the mode block
-        MOV     E,A
-        MVI     D,0
-        DAD     D
-        LXI     B,3
-        CALL    CZSEND
+        CALL    CZORG
         POP     H
         POP     B
         POP     D
+        RET
+;
+; CZORG -- send the ORG of what is drawn on (1.8): the overlay's if CCR
+; is at 1 bpp (CZCCR = 0), else the frame's, on the buffer drawn on
+; (CZDRB added to its address bits 19-12). CP = 0,0. Preserves BC, DE, HL.
+;
+CZORG:  CALL    CZSYNC
+        PUSH    B
+        PUSH    D
+        PUSH    H
+        LHLD    CZDPB           ;HL = the mode block
+        LDA     CZCCR
+        ORA     A
+        JZ      ORGOV
+        LXI     D,8             ;the frame's ORG, 8 bytes in
+        DAD     D
+        CALL    CZLDW           ;the ORG command word
+        XCHG
+        CALL    CZPUTW
+        XCHG
+        CALL    CZLDW           ;DN 1 + address bits 19-12 ...
+        LDA     CZDRB           ;... in the buffer drawn on
+        ORA     E
+        MOV     E,A
+        XCHG
+        CALL    CZPUTW
+        XCHG
+        CALL    CZLDW           ;bits 11-0, DPD
+        XCHG
+        CALL    CZPUTW
+        JMP     ORGX
+ORGOV:  LXI     D,14            ;the overlay's ORG, 14 bytes in
+        DAD     D
+        LXI     B,3
+        CALL    CZSEND
+ORGX:   POP     H
+        POP     D
+        POP     B
         RET
 ;

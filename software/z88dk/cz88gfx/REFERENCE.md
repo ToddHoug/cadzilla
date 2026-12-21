@@ -130,7 +130,7 @@ below.
 
 | Macro | Does | Notes |
 |---|---|---|
-| `GINIT mode` | set up board, palette and drawing parameters; clear to 0 | `CZM640`, `CZM800` or `CZM1K`; must match the project's monitor. Own descriptor: `LXI H,yours` / `CALL CZINIT`. Clobbers all |
+| `GINIT mode` | set up board, palette and drawing parameters; clear to 0 | `CZM640`, `CZM800` or `CZM1K`; must match the project's monitor. Own descriptor: `LXI H,yours` / `CALL CZINIT`; 1.8 adds 4 bytes at its end (`CZINIT.Z88`'s header). Clobbers all |
 | `GCLS c` | clear the screen to color c | |
 | `GCOLOR c` | set the drawing color | |
 | `GPAL i,r,g,b` | set palette entry i | clobbers BC, E |
@@ -177,7 +177,14 @@ below.
 | `GOVPAL r,g,b` | the overlay's color (Bt453 overlay color 2) | clobbers BC, E |
 | `GOVL` | draw on the overlay from here on | waits for the ACRTC; CP = 0,0 |
 | `GFRAME` | draw on the frame again | waits for the ACRTC; CP = 0,0 |
-| `GOVCLS` | clear the whole overlay | works from either |
+| `GOVCLS` | clear the whole overlay | works from either; 1.8: the overlay of the buffer drawn on |
+| `GDBUF` | start double buffering: draw on buffer 1, clear it and its overlay | 1.8; buffer 0 stays on the screen. See *Double buffering* |
+| `GDRAWB n` | draw on buffer n (0 or 1), frame and overlay | 1.8; waits for the ACRTC; CP = 0,0 |
+| `GSHOWB n` | show buffer n | 1.8; waits for the ACRTC, then for vertical blanking |
+| `GFLIP` | show the buffer drawn on, draw on the other | 1.8; CP = 0,0 |
+| `GVBL` | wait for the start of the next vertical blanking | 1.8; CY if the raster counter isn't running (the emulators): at once |
+| `GWIN x,y,w,h,sx,sy` | the window: screen rectangle x,y w x h shows the one at sx,sy of the buffer drawn on | 1.8; x, w, sx rounded down to 16; cut to the screen; CY if under 32 x 1 is left. Clobbers HL. See *The window screen* |
+| `GWINON` / `GWINOFF` | show / take away the window | 1.8; in vertical blanking |
 | `GFONT f` | draw text in font f: `CZF8` or `CZF11` | naming a font links it in; clobbers HL |
 | `GTPOS x,y` | put the text pen at x,y (the bottom-left of the next cell) | also the start of the line for `GTNL` |
 | `GTATTR s,d,f` | text scale 1-16, direction 0-7 (×45° CCW), flags 0 or `TXOPAQ` | clobbers BC |
@@ -196,7 +203,7 @@ These are the macros' register forms, and can be called directly by name.
 
 | Module | Routines |
 |---|---|
-| `CZINIT` | `CZINIT` (HL = mode descriptor), `CZCLS` (A = color), `CZOCLS` (clear the overlay), `CZPDEF` (the pattern defaults); data `CZM640`, `CZM800`, `CZM1K`, `CZXMAX`, `CZYMAX`, `CZMREG` (the MODE register's value), `CZDPB` (the mode's drawing parameter block) |
+| `CZINIT` | `CZINIT` (HL = mode descriptor), `CZCLS` (A = color), `CZOCLS` (clear the overlay), `CZPDEF` (the pattern defaults); data `CZM640`, `CZM800`, `CZM1K`, `CZXMAX`, `CZYMAX`, `CZMREG` (the MODE register's value), `CZDPB` (the mode's drawing parameter block); 1.8: `CZDRB`, `CZSHB` (the buffers drawn on and shown, as 00H or 80H), `CZVB0`, `CZHDS`, `CZVDS` (the mode's display start, for `CZVBL` and `CZWIN`) |
 | `CZDRAW` | `CZCOL` (A = color), `CZMOVE`, `CZLINE`, `CZRECT`, `CZFRCT`, `CZDOT`, `CZRMOV`, `CZRLIN`, `CZRRCT`, `CZRFRC` (HL = X, DE = Y) |
 | `CZPOLY` | `CZPLL`, `CZPLG` (HL = point table) |
 | `CZCURV` | `CZCRCL` (HL = radius, round the CP), `CZELPS` (HL = rx, DE = ry, round the CP), `CZARC` (A = `OPAARC`/`OPRARC`/`OPAEAR`/`OPREAR` + `DIRCW`, HL = parameter table) |
@@ -206,9 +213,11 @@ These are the macros' register forms, and can be called directly by name.
 | `CZTXT` | `CZTFNT` (HL = font), `CZTSTR` (HL = text, B = length); data `CZTST`, the text state |
 | `CZTXL` | `CZTPOS` (HL = X, DE = Y), `CZTATR` (A = scale, B = direction, C = flags), `CZTCHR` (A = character), `CZTNL` |
 | `CZFNT8`, `CZFN11` | the fonts: data `CZF8`, `CZF11` |
-| `CZOVL` | `CZOVON`, `CZOVOF` (show / hide), `CZOPAL` (B/C/E = R/G/B), `CZOVL` (draw on the overlay), `CZFRM` (draw on the frame) |
+| `CZOVL` | `CZOVON`, `CZOVOF` (show / hide), `CZOPAL` (B/C/E = R/G/B), `CZOVL` (draw on the overlay), `CZFRM` (draw on the frame), `CZORG` (send the ORG of what is drawn on, in the buffer drawn on; 1.8) |
+| `CZDBUF` | (1.8) `CZDBUF` (start double buffering), `CZDRWB` (A = buffer to draw on), `CZSHWB` (A = buffer to show), `CZFLIP`, `CZVBL` (CY: no raster counter) |
+| `CZWIN` | (1.8) `CZWIN` (HL = table x, y, w, h, sx, sy; CY if refused), `CZWON`, `CZWOFF`; data `CZWINF` (1 while shown) |
 | `CZPAL` | `CZPALD` (load the default palette), `CZPALS` (A = index, B/C/E = R/G/B) |
-| `CZPORT` | the only code that touches the ACRTC's ports (1.5; see *The ACRTC port accesses*): `CZWREG` (B = register, HL = value), `CZPUTW` (HL → FIFO), `CZWAIT`, `CZRSR` (A = the status register), `CZRDW` (HL = the next read-FIFO word), `CZAR0` (AR = r00, after a Bt453 write; 1.7) |
+| `CZPORT` | the only code that touches the ACRTC's ports (1.5; see *The ACRTC port accesses*): `CZWREG` (B = register, HL = value), `CZPUTW` (HL → FIFO), `CZWAIT`, `CZRSR` (A = the status register), `CZRDW` (HL = the next read-FIFO word), `CZAR0` (AR = r00, after a Bt453 write; 1.7), `CZRREG` (B = control register: HL = its value; 1.8) |
 | `CZCORE` | `CZXY` (A = opcode, HL/DE), `CZXYM` (the same, with the drawing mode), `CZCMD` (A = opcode: the command word with the drawing mode), `CZWPR` (A = drawing parameter register, HL = value), `CZSEND` (HL = table, BC = words), `CZRTAB`, `CZLDW`, `CZABT`, `CZSYNC` (abort if a stop-mode command went out: see *Drawing modes*), `CZMARK` (after a command word carrying `CZDM`); data `CZDM`, the drawing mode byte, `CZCCR`, the CCR's high byte in force, and `CZSTPF`, the stop flag (1.4) |
 
 ### The ACRTC port accesses
@@ -451,6 +460,90 @@ For how the overlay works (the CHR screen, the per-mode ORGs in `CZDPB`, the
 GBM switch), see *The overlay* in `software/m80/czgfx/README.md`. The code is the
 same.
 
+### Double buffering
+
+(1.8; `CZDBUF.Z88`; the design is `docs/design/double-buffer-window.md`.)
+Frame memory holds two pictures:
+- **buffer 0** at frame word 0, the one `GINIT` draws on and shows;
+- **buffer 1** at frame word 80000H.
+
+Each buffer has its own overlay. The board shows overlay word A/8 with
+frame word A, so frame bit 19 is the overlay SRAM's A16 (MODE OLSEL picks
+the half for drawing). **So the overlay flips with the picture.** A fixed
+overlay, a grid say, has to be drawn into both.
+
+- **Drawing.** `GDRAWB n` points every drawing macro, `GCLS`, `GOVCLS` and
+  `GRDOT` at buffer n. On the frame, that is the ORG on the buffer (`CZORG`
+  adds `CZDRB`, 00H or 80H, to its address bits 19-12). On the overlay, it
+  is OLSEL. `GDRAWB` waits for the ACRTC first, and leaves CP at 0,0.
+- **Showing.** `GSHOWB n` waits for the ACRTC, then for vertical blanking,
+  then writes SAR1's high word (rCC) with SAH = 0 or 8. SAR1's low word
+  stays 0, so the switch is one byte the chip can't catch half written.
+- **The usual loop.** Call `GDBUF` once. Then, each frame, draw on the
+  hidden buffer and `GFLIP`. `GFLIP` shows the buffer just drawn and
+  points the drawing at the other one, which still holds the frame before
+  last: erase what moved there, not the whole screen (`software/z88dk/czdbwin`'s
+  `A` command).
+- **Vertical blanking.** The HD63484 has no vsync flag or interrupt, and
+  the board has no readable sync. So `GVBL` (`CZVBL`) polls the raster
+  counter RCR (r80, read by `CZRREG` in `CZPORT`) until it reads inside
+  the display, then past it, each twice in a row. It therefore returns at
+  the start of a blanking.
+  - The mode descriptor gives the RCR count of the first displayed raster
+    (`CZVB0`: VSW + VDS + 1, if RCR counts from the start of VSYNC). The
+    "past the display" edge falls in the blanking for any origin from
+    there back to the first displayed raster. **Measure it on the board.**
+  - altairsim and pascal100 don't model RCR, which always reads 0. 32
+    reads alike in a row mean it isn't running, and `GVBL` returns CY at
+    once. So `GSHOWB`/`GFLIP` don't hang there; they just don't wait.
+- **The free memory.** Each buffer has rasters below its picture that
+  nothing displays (Y −1 to −256 at 1024x768, −710 at 800x600, −1158 at
+  640x480), with overlay below them too. Every drawing call reaches them at
+  Y < 0 in the default drawing mode (no area check; an area mode clips
+  there). `GRDOT` doesn't: it reads only Y 0 to `CZYMAX` and returns C
+  below. The window shows them.
+- **dxfview's display list** at frame word 60000H is in buffer 0's free
+  rasters at 1024x768, so it can live with double buffering while it stays
+  under 256 KB.
+
+### The window screen
+
+(1.8; `CZWIN.Z88`.) The ACRTC's fourth screen, DN 3: a rectangle of the
+display showing another part of frame memory over the base screen. The
+board shows every display fetch, and the overlay word at the fetch's
+address >> 3 with it. So the window shows its source's picture and
+overlay. `GINIT` defines it like the base screen (MWR3 = MWR1, SAR3 and
+RAR3 = 0) and leaves it off.
+
+- **`GWIN x,y,w,h,sx,sy`** shows, in the screen rectangle whose
+  bottom-left corner is x,y, w x h, the rectangle of the same size at
+  sx,sy in the buffer drawn on.
+  - sy may be below 0, the free rasters: draw a panel there once, then
+    `GWINON` and `GWINOFF` show and take it away without touching the
+    picture (`czdbwin` does).
+  - The source stays where `GWIN` put it, whatever `GDRAWB` does later.
+    To place a window on buffer 0's memory while drawing on 1, `GDRAWB 0`
+    round the `GWIN`.
+- **16-pixel steps.** A memory cycle is a fetch of 16 pixels, so x, w and
+  sx are rounded down to 16. The window is cut to the screen's right and
+  top edges, and `GWIN` returns CY (nothing changed) if x, y or sx is
+  below 0, x or y is off the screen, or less than 32 x 1 is left.
+- **The registers.**
+  - VWS = VDS + the rasters above it, VWW = h.
+  - SAR3 = the buffer + (`CZYMAX` + 1 − h − sy) × words per raster + sx/2.
+  - HWR carries the base screen's measured rule over to the window: the
+    chip makes HDW+2 fetches, so HWW = w/16 − 2 and HWS = HDS + x/16
+    (interleaved, 640x480: HWW = 2·w/16 − 3, HWS = HDS + 2·x/16).
+  - **The window's own rule has still to be measured on the board.**
+    altairsim follows the manual, as for the base screen, so its window
+    starts in the same place but is one fetch narrower.
+- **`GWINON` / `GWINOFF`** set DCR to 4300H / 4000H in vertical blanking,
+  and `CZWINF` says which. A `GWIN` while the window is shown also waits
+  for blanking, so a window can be dragged without tearing.
+- Keep it inside the picture. The board shows every fetch, so a window in
+  a porch would drive pixels where the monitor expects blanking; `GWIN`'s
+  cut sees to that.
+
 ### Text
 
 Text is drawn one character at a time with the ACRTC's PTN command, in CL1
@@ -662,6 +755,9 @@ example: z88demo's ten screens, call for call.
 | `GPTN x,y,w,h,dir` / `CZPTN` at the CP | `cz_ptn(x, y, w, h, dir)` / `cz_ptn_cp(w, h, dir)` |
 | `GOVON` `GOVOFF` `GOVL` `GFRAME` `GOVCLS` | `cz_ovon()` `cz_ovoff()` `cz_ovl()` `cz_frame()` `cz_ovcls()` |
 | `GOVPAL r,g,b` | `cz_ovpal(r, g, b)` |
+| `GDBUF` `GDRAWB n` `GSHOWB n` `GFLIP` | `cz_dbuf()` `cz_drawbuf(n)` `cz_showbuf(n)` `cz_flip()` (1.8) |
+| `GVBL` | `cz_vbl()`: 1 if the raster counter isn't running (1.8) |
+| `GWIN x,y,w,h,sx,sy` / `GWINON` / `GWINOFF` | `cz_win(x, y, w, h, sx, sy)`: 1 if refused / `cz_winon()` / `cz_winoff()` (1.8) |
 | `GFONT f` | `cz_font(CZ_F8)` / `cz_font(CZ_F11)` |
 | `GTPOS x,y` / `GTATTR s,d,f` | `cz_tpos(x, y)` / `cz_tattr(s, d, f)` |
 | `GTEXT "text"` / `GTSTR` / `GTCHR c` / `GTNL` | `cz_text("text")` / `cz_tstr(s, n)` / `cz_tchr(c)` / `cz_tnl()` |

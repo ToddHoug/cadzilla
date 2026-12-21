@@ -88,6 +88,14 @@ int main(void)
     cz_ovon();
     cz_ovoff();
 
+    cz_dbuf();
+    cz_drawbuf(1);
+    cz_showbuf(0);
+    cz_flip();
+    if (cz_vbl() || cz_win(0, 0, 32, 1, 0, -1))
+        cz_winoff();
+    cz_winon();
+
     cz_font(CZ_F8);
     cz_font(CZ_F11);
     cz_tpos(1, 2);

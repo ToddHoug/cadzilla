@@ -15,7 +15,7 @@
 ;
         PUBLIC  CZOPM,CZCMOD,CZAMOD,CZCOL0,CZCCMP
         PUBLIC  CZAMIN,CZAMAX,CZAFUL,CZGCP,CZRDOT
-        EXTERN  CZDM,CZWPR,CZPUTW,CZRDW,CZXMAX,CZYMAX,CZSYNC
+        EXTERN  CZDM,CZWPR,CZPUTW,CZRDW,CZXMAX,CZYMAX,CZSYNC,CZDRB
 ;
         SECTION code_user
 ;
@@ -117,7 +117,8 @@ CZGCP:  CALL    CZSYNC
 ; byte. A raster is 16*m words (m = (CZXMAX+1)/32: 20, 25 or 32), so
 ; RWP, the address shifted left 4, is rows*m*256 + (X AND NOT 1)*8:
 ; Pr0C = 40H (the base screen) + address bits 19-12, Pr0D = bits 11-0
-; shifted left 4. Leaves RWP past the word. Preserves BC, DE, HL.
+; shifted left 4. Leaves RWP past the word. Reads the buffer drawn on
+; (1.8: CZDRB, 80H for buffer 1, joins bits 19-12). Preserves BC, DE, HL.
 ;
 CZRDOT: CALL    CZSYNC
         PUSH    B
@@ -168,7 +169,10 @@ RDM3:   XCHG                    ;DE = rows * m
         MOV     A,D
         ACI     0
         PUSH    H
-        MOV     L,A             ;Pr0C: the base screen, bits 19-12
+        MOV     L,A             ;Pr0C: the base screen, bits 19-12,
+        LDA     CZDRB           ;in the buffer drawn on (1.8)
+        ORA     L
+        MOV     L,A
         MVI     H,40H
         MVI     A,0CH
         CALL    CZWPR

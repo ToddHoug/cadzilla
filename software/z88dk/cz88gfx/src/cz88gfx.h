@@ -36,7 +36,7 @@
 
 #include <cadzilla.h>       /* the board's ports and the CZ_SR_ status bits */
 
-#define CZ88GFX_VERSION 0x0107  /* this header's release: major, minor */
+#define CZ88GFX_VERSION 0x0108  /* this header's release: major, minor */
 
 /* ---- setup ---- */
 
@@ -228,6 +228,26 @@ extern void cz_frame(void);     /* draw on the frame again; CP = 0,0 */
 extern void cz_ovcls(void);     /* clear the overlay */
 extern void cz_ovpal(unsigned char r, unsigned char g,
                      unsigned char b) __smallc __z88dk_callee;
+
+/* ---- double buffering (1.8) ----
+ * Buffer 0 is the one cz_init draws on and shows; buffer 1 is the second
+ * picture, with its own overlay (so the overlay flips with it). Drawing,
+ * cz_cls, cz_ovcls and cz_rdot work on the buffer drawn on. */
+extern void cz_dbuf(void);      /* draw on 1, clear it and its overlay */
+extern void cz_drawbuf(unsigned char n) __z88dk_fastcall; /* CP = 0,0 */
+extern void cz_showbuf(unsigned char n) __z88dk_fastcall; /* in blanking */
+extern void cz_flip(void);      /* show the one drawn on, draw the other */
+extern unsigned char cz_vbl(void);  /* wait for blanking; 1: no raster counter */
+
+/* ---- the window screen (1.8) ----
+ * The screen rectangle x,y (bottom-left) w x h shows the one at sx,sy of
+ * the buffer drawn on, picture and overlay; sy < 0 is the free memory
+ * below the picture. x, w and sx are rounded down to 16. 0, or 1 if
+ * refused (under 32 x 1 left, or x, y or sx < 0). */
+extern unsigned char cz_win(int x, int y, unsigned int w, unsigned int h,
+                            int sx, int sy) __smallc __z88dk_callee;
+extern void cz_winon(void);     /* show the window, in blanking */
+extern void cz_winoff(void);    /* take it away */
 
 /* ---- text ---- */
 

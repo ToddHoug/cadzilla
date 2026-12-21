@@ -1,0 +1,231 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; CZDBUF.Z88 -- cz88gfx: double buffering and the vertical blanking wait
+; (1.8; docs/design/double-buffer-window.md)
+;
+; The 2 MB frame memory is two halves of 1 MB, and every mode's picture
+; fits in one: buffer 0 is at frame word 0, buffer 1 at 80000H. The
+; overlay's display address is the frame's >> 3, so frame address bit
+; 19 is the overlay SRAM's A16 and each buffer has its own overlay half,
+; which MODE OLSEL picks for drawing. So:
+;   - drawing on buffer b is the frame's ORG on b (CZORG adds CZDRB to its
+;     address bits 19-12), the CLR's RWP (CZCLS), the RD's (CZRDOT) and
+;     OLSEL = b for the overlay (CZOVL, CZOCLS), at the same addresses;
+;   - showing buffer b is SAR1's high word (rCC) = b * 8: SAH, address
+;     bits 19-16. SAR1's low word stays 0, so the switch is one byte the
+;     chip can't catch half written.
+; The overlay flips with the picture: each buffer's is its own.
+;
+; Vertical blanking. The HD63484 has no vertical sync flag or interrupt,
+; and the board has no readable sync, so CZVBL polls the raster counter
+; RCR (r80), as czdiag does. It waits for the display to start and then
+; for the next blanking, so it returns at the start of a blanking. The
+; mode descriptor says where the display starts in RCR's count (CZVB0:
+; VSW + VDS + 1, if RCR counts from the start of VSYNC; to be measured on
+; the board); waiting for the first raster past the display finds a
+; blanking even if RCR counts from anywhere between there and the first
+; displayed raster. altairsim and pascal100 don't model RCR (it reads 0),
+; so a counter that stops changing makes CZVBL give up at once (CY).
+;
+; REVA-HAZARD: CZVBL's RCR reads are IN/OUTs to the ACRTC; they are in
+; CZPORT (CZRREG), whose alignment keeps the next fetch's A1 right. A
+; program's own code still must keep the next fetch of its IN/OUTs off
+; xx70H-77H (README, "Revision A board workarounds").
+;
+        INCLUDE "CZ88GFX.INC"
+;
+        PUBLIC  CZDBUF,CZDRWB,CZSHWB,CZFLIP,CZVBL
+        EXTERN  CZSYNC,CZWAIT,CZWREG,CZRREG,CZMREG,CZDRB,CZSHB,CZVB0
+        EXTERN  CZYMAX,CZORG,CZCLS,CZOCLS
+;
+VSTUCK  EQU     32              ;RCR reads alike in a row: it isn't running
+VMAXRD  EQU     8192            ;RCR reads before giving up anyway
+;
+        SECTION code_user
+;
+; CZDBUF -- start double buffering: draw on buffer 1, clear its picture
+; to color 0 and its overlay, and wait for the clears. Buffer 0 stays on
+; the screen. CP = 0,0. Preserves BC, DE, HL; returns CZWAIT's status.
+;
+CZDBUF: MVI     A,1
+        CALL    CZDRWB
+        CALL    CZOCLS
+        XRA     A
+        CALL    CZCLS
+        JMP     CZWAIT
+;
+; CZDRWB -- draw on buffer A from here on (0, or anything else for 1):
+; the frame and the overlay alike, whichever is being drawn on. Waits
+; for the ACRTC to finish what it was drawing first: OLSEL and the ORG
+; take effect at once. CP = 0,0 (it sends an ORG). Preserves BC, DE, HL.
+;
+CZDRWB: PUSH    B
+        PUSH    H
+        MOV     B,A
+        CALL    CZSYNC
+        CALL    CZWAIT
+        LDA     CZMREG          ;C = MODE, OLSEL off ...
+        ANI     0FFH-MDOLSL
+        MOV     C,A
+        MVI     L,00H           ;L = CZDRB: buffer 0
+        MOV     A,B
+        ORA     A
+        JZ      DRW0
+        MOV     A,C             ;... or on, for buffer 1
+        ORI     MDOLSL
+        MOV     C,A
+        MVI     L,80H           ;frame address bits 19-12: 80000H
+DRW0:   MOV     A,L
+        STA     CZDRB
+        MOV     A,C
+        STA     CZMREG
+        OUT     MODEREG
+        CALL    CZORG           ;the ORG of what is drawn on, in it
+        POP     H
+        POP     B
+        RET
+;
+; CZSHWB -- show buffer A (0, or anything else for 1): wait for the ACRTC
+; to finish drawing, then for vertical blanking (CZVBL), then switch the
+; display to it. Preserves BC, DE, HL.
+;
+CZSHWB: PUSH    B
+        PUSH    H
+        MOV     B,A
+        CALL    CZSYNC
+        CALL    CZWAIT          ;what is queued for it drawn first
+        CALL    CZVBL
+        LXI     H,0000H         ;SAR1 high: SDA 0, SAH 0 ...
+        MVI     C,00H
+        MOV     A,B
+        ORA     A
+        JZ      SHW0
+        MVI     L,08H           ;... or SAH 8: frame word 80000H
+        MVI     C,80H
+SHW0:   MOV     A,C
+        STA     CZSHB
+        MVI     B,0CCH          ;SAR1 (rCC-rCD); leaves AR = r00
+        CALL    CZWREG
+        POP     H
+        POP     B
+        RET
+;
+; CZFLIP -- show the buffer drawn on (CZSHWB), then draw on the other one
+; (CZDRWB). CP = 0,0. Preserves BC, DE, HL.
+;
+CZFLIP: LDA     CZDRB
+        CALL    CZSHWB
+        LDA     CZDRB
+        XRI     80H
+        JMP     CZDRWB
+;
+; CZVBL -- wait for the start of the next vertical blanking: for RCR to
+; read inside the display, then past it, each twice in a row. NC once
+; it has; CY if RCR isn't running (VSTUCK reads alike in a row, as in an
+; emulator) or VMAXRD reads went by without it. Preserves BC, DE, HL.
+;
+CZVBL:  PUSH    B
+        PUSH    D
+        PUSH    H
+        LHLD    CZVB0           ;VBEND = the last displayed raster
+        XCHG
+        LHLD    CZYMAX
+        DAD     D
+        SHLD    VBEND
+        LXI     H,0FFFFH        ;no read yet
+        SHLD    VLAST
+        XRA     A
+        STA     VSAME
+        LXI     H,VMAXRD
+        SHLD    VTRIES
+        MVI     B,0             ;in the display ...
+        CALL    VWANT
+        JC      VBLX
+        MVI     B,1             ;... then past it
+        CALL    VWANT
+VBLX:   POP     H
+        POP     D
+        POP     B
+        RET
+;
+; VWANT -- read RCR until VCLASS gives B twice in a row: NC; or CY (give
+; up). Clobbers A, C, DE, HL.
+;
+VWANT:  MVI     C,0             ;reads in a row that gave B
+VWLP:   CALL    VREAD
+        RC
+        CMP     B
+        JNZ     VW0
+        INR     C
+        MOV     A,C
+        CPI     2
+        JC      VWLP
+        ORA     A               ;(NC)
+        RET
+VW0:    MVI     C,0
+        JMP     VWLP
+;
+; VREAD -- read RCR once and class it: A = 1 if it is in the blanking, 0
+; if in the display, NC; CY to give up. Preserves BC.
+;
+VREAD:  LHLD    VTRIES
+        DCX     H
+        SHLD    VTRIES
+        MOV     A,H
+        ORA     L
+        STC
+        RZ                      ;out of reads
+        PUSH    B
+        MVI     B,80H           ;RCR
+VRD1:   CALL    CZRREG          ;high, low ...
+        XCHG
+        CALL    CZRREG          ;... and high again: no carry between
+        MOV     A,H
+        CMP     D
+        JNZ     VRD1
+        POP     B               ;DE = RCR
+        LHLD    VLAST
+        MOV     A,L
+        CMP     E
+        JNZ     VNEW
+        MOV     A,H
+        CMP     D
+        JNZ     VNEW
+        LDA     VSAME           ;the same as the last read
+        INR     A
+        STA     VSAME
+        CPI     VSTUCK
+        CMC
+        RC                      ;RCR isn't running
+        JMP     VCLASS
+VNEW:   XCHG
+        SHLD    VLAST
+        XCHG
+        XRA     A
+        STA     VSAME
+;
+; VCLASS -- DE = RCR: in the blanking if below CZVB0 or past VBEND
+;
+VCLASS: LHLD    CZVB0
+        MOV     A,E             ;DE - CZVB0
+        SUB     L
+        MOV     A,D
+        SBB     H
+        JC      VBLNK
+        LHLD    VBEND
+        MOV     A,L             ;VBEND - DE
+        SUB     E
+        MOV     A,H
+        SBB     D
+        JC      VBLNK
+        XRA     A               ;in the display (NC)
+        RET
+VBLNK:  MVI     A,1
+        ORA     A               ;(NC)
+        RET
+;
+VBEND:  DW      0
+VLAST:  DW      0
+VTRIES: DW      0
+VSAME:  DB      0

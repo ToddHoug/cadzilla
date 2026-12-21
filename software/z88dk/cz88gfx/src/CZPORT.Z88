@@ -6,7 +6,7 @@
 ; The routines that touch the ACRTC's ports, ACRSR (70H, status/address
 ; register) and ACRDAT (72H, data/FIFO), and nothing else live here, so
 ; that their addresses are fixed: CZWREG, CZPUTW, CZWAIT, CZRSR, CZRDW,
-; CZAR0. No other module has an IN or OUT to those ports (tools/build.sh
+; CZAR0, CZRREG. No other module has an IN or OUT to those ports (tools/build.sh
 ; checks).
 ;
 ; REVA-HAZARD: this module's ALIGN 4 and every NOP and DEFS below exist only
@@ -40,7 +40,7 @@
 ;
         INCLUDE "CZ88GFX.INC"
 ;
-        PUBLIC  CZWREG,CZPUTW,CZWAIT,CZRSR,CZRDW,CZAR0
+        PUBLIC  CZWREG,CZPUTW,CZWAIT,CZRSR,CZRDW,CZAR0,CZRREG
 ;
 ; The section is aligned to 4: ALIGN right after SECTION makes the
 ; linker pad before the section, whatever precedes it in the program. It
@@ -155,3 +155,29 @@ CZAR0:  XRA     A               ;1
         OUT     ACRSR           ;2      next 0
         RET                     ;0
 ;
+;
+; CZRREG -- HL = the 16-bit ACRTC control register B (even), read as two
+; bytes, high (AR = B) then low (AR = B+1), as CZWREG writes it (1.8:
+; CZVBL's raster counter, RCR at r80). AR is set for each byte, so the
+; step AR takes by itself above r80 doesn't matter. Leaves AR = r00.
+; Preserves BC, DE.
+;
+; Starts at 0 (mod 4).
+;
+        ALIGN   4
+CZRREG: MOV     A,B             ;0
+        NOP                     ;1
+        OUT     ACRSR           ;2      next 0
+        IN      ACRDAT          ;0      next 2
+        MOV     H,A             ;2
+        MOV     A,B             ;3
+        INR     A               ;0
+        NOP                     ;1
+        OUT     ACRSR           ;2      next 0
+        IN      ACRDAT          ;0      next 2
+        MOV     L,A             ;2
+        XRA     A               ;3
+        NOP                     ;0
+        NOP                     ;1
+        OUT     ACRSR           ;2      next 0
+        RET                     ;0

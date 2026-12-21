@@ -49,7 +49,7 @@
 ; <major>.<minor>/ (CZ88GFX.LIB and this file); each project pins one in
 ; its software/<toolchain>/<project>/cz88gfx.version.
 ;
-CZ88VER EQU     0107H           ;1.7
+CZ88VER EQU     0108H           ;1.8
 ;
 ; ---- the library's symbols (see each module for its entry conditions) ----
 ;
@@ -58,6 +58,9 @@ CZ88VER EQU     0107H           ;1.7
         EXTERN  CZDM,CZCMD,CZXYM,CZWPR,CZCCR,CZSYNC,CZMARK,CZSTPF
         EXTERN  CZINIT,CZM640,CZM800,CZM1K,CZXMAX,CZYMAX,CZCLS,CZPDEF
         EXTERN  CZOCLS,CZMREG,CZDPB
+        EXTERN  CZDRB,CZSHB,CZVB0,CZHDS,CZVDS,CZRREG,CZORG
+        EXTERN  CZDBUF,CZDRWB,CZSHWB,CZFLIP,CZVBL
+        EXTERN  CZWIN,CZWON,CZWOFF,CZWINF
         EXTERN  CZPALD,CZPALS
         EXTERN  CZCOL,CZMOVE,CZLINE,CZRECT,CZFRCT,CZDOT
         EXTERN  CZRMOV,CZRLIN,CZRRCT,CZRFRC
@@ -486,6 +489,71 @@ GFRAME  MACRO
         ENDM
 GOVCLS  MACRO
         CALL    CZOCLS
+        ENDM
+;
+; ================= double buffering (1.8) =================
+;
+; Frame memory holds two pictures: buffer 0 (frame word 0, the one GINIT
+; draws on and shows) and buffer 1 (80000H). Each has its own overlay, so
+; the overlay flips with the picture. Every drawing macro, GCLS, GOVCLS
+; and GRDOT work on the buffer drawn on; the display shows the other one
+; or the same.
+;
+; GDBUF -- start: draw on buffer 1, clear it and its overlay; 0 stays on
+;   the screen
+; GDRAWB n -- draw on buffer n (0 or 1), the frame or the overlay,
+;   whichever is drawn on. Waits for the ACRTC first; CP = 0,0
+; GSHOWB n -- show buffer n: waits for the ACRTC, then for vertical
+;   blanking
+; GFLIP -- show the buffer drawn on and draw on the other (CP = 0,0)
+; GVBL -- wait for the start of the next vertical blanking. CY if the
+;   raster counter isn't running (the emulators don't model it): then
+;   it returns at once
+;
+GDBUF   MACRO
+        CALL    CZDBUF
+        ENDM
+GDRAWB  MACRO   NV
+        MVI     A,NV
+        CALL    CZDRWB
+        ENDM
+GSHOWB  MACRO   NV
+        MVI     A,NV
+        CALL    CZSHWB
+        ENDM
+GFLIP   MACRO
+        CALL    CZFLIP
+        ENDM
+GVBL    MACRO
+        CALL    CZVBL
+        ENDM
+;
+; ================= the window screen (1.8) =================
+;
+; A rectangle of the screen that shows another part of the buffer drawn
+; on, picture and overlay alike, over the base screen: for instance a
+; panel drawn once in the free rasters below the picture (Y < 0), shown
+; and taken away without touching the picture. GINIT leaves it off.
+;
+; GWIN x,y,w,h,sx,sy -- the screen rectangle x,y (bottom-left) w x h
+;   shows the one at sx,sy of the buffer drawn on. x, w and sx are
+;   rounded down to 16; it is cut to the screen's right and top; CY (and
+;   nothing changed) if less than 32 x 1 is left, or x, y or sx < 0.
+;   Clobbers HL
+; GWINON / GWINOFF -- show / take away the window, in vertical blanking
+;
+GWIN    MACRO   XV,YV,WV,HV,SXV,SYV
+        LOCAL   SKIP,TBL
+        JMP     SKIP
+TBL:    DW      XV,YV,WV,HV,SXV,SYV
+SKIP:   LXI     H,TBL
+        CALL    CZWIN
+        ENDM
+GWINON  MACRO
+        CALL    CZWON
+        ENDM
+GWINOFF MACRO
+        CALL    CZWOFF
         ENDM
 ;
 ; ================= text =================

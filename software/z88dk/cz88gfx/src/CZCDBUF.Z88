@@ -1,0 +1,51 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; CZCDBUF.Z88 -- cz88gfx C bindings for CZDBUF and CZWIN: double buffering,
+; the vertical blanking wait and the window screen (1.8; cz88gfx.h)
+;
+        INCLUDE "CZ88GFX.INC"
+;
+        PUBLIC  _cz_dbuf,_cz_drawbuf,_cz_showbuf,_cz_flip,_cz_vbl
+        PUBLIC  _cz_win,_cz_winon,_cz_winoff
+        EXTERN  CZCPOP,CZCAV
+;
+        SECTION code_user
+;
+        DEFC    _cz_dbuf = CZDBUF       ;void cz_dbuf(void)
+        DEFC    _cz_flip = CZFLIP       ;void cz_flip(void)
+        DEFC    _cz_winon = CZWON       ;void cz_winon(void)
+        DEFC    _cz_winoff = CZWOFF     ;void cz_winoff(void)
+;
+; void cz_drawbuf(unsigned char n) fastcall
+; void cz_showbuf(unsigned char n) fastcall
+;
+_cz_drawbuf:
+        MOV     A,L
+        JMP     CZDRWB
+_cz_showbuf:
+        MOV     A,L
+        JMP     CZSHWB
+;
+; unsigned char cz_vbl(void) -- 0, or 1 if the raster counter isn't
+; running (CZVBL returned CY)
+;
+_cz_vbl:
+        CALL    CZVBL
+        JMP     CYRET
+;
+; unsigned char cz_win(int x, int y, unsigned int w, unsigned int h,
+;                      int sx, int sy) -- 0, or 1 if refused (CY)
+;
+_cz_win:
+        MVI     C,6
+        CALL    CZCPOP
+        LXI     H,CZCAV         ;x, y, w, h, sx, sy: CZWIN's table
+        CALL    CZWIN
+;
+; CYRET -- the result for C: HL = 0, or 1 if the routine returned CY
+;
+CYRET:  LXI     H,0
+        RNC
+        INR     L
+        RET

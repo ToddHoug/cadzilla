@@ -92,6 +92,15 @@ START:  RET                     ;nothing below is ever executed
         GFRAME
         GOVCLS
 ;
+        GDBUF
+        GDRAWB  1
+        GSHOWB  0
+        GFLIP
+        GVBL
+        GWIN    0,0,1024,256,0,-256
+        GWINON
+        GWINOFF
+;
         GFONT   CZF8
         GFONT   CZF11
         GTPOS   10,20
@@ -160,6 +169,15 @@ START:  RET                     ;nothing below is ever executed
         CALL    CZSYNC
         CALL    CZMARK
         LXI     H,CZSTPF
+        CALL    CZRREG          ;(1.8)
+        CALL    CZORG
+        LDA     CZDRB
+        LDA     CZSHB
+        LHLD    CZVB0
+        LDA     CZHDS
+        LDA     CZVDS
+        LDA     CZWINF
+        CALL    CZWIN
         RET
 ;
         GPTS    PTS1,(5,5,50,5,50,50)

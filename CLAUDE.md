@@ -36,7 +36,8 @@ board and can be assembled/run on real S100/Altair bus hardware or altairsim emu
     czptest (cz88gfx 1.3's PAINT-seed and ELPS-limit check for a real board),
     rockfall (a vector space rock shooter for the 8080: XOR-drawn RPLG
     shapes, HUD on the overlay, its own FIFO-load ACRTC sender), czflick
-    (the display-flicker test matrix: drawing x host bus activity)
+    (the display-flicker test matrix: drawing x host bus activity), czdbwin
+    (cz88gfx 1.8's double buffering and window screen, tried out; pins dev)
   - `zcc/`: chello, cgfxdemo, cgsxdemo, dxfview, arctest (the real-board
     AARC hang test: which arcs never end; `docs/design/aarc-hang-test.md`)
   - `x86/`: hello86, demo86, cz86gfx (8086 CP/M-86 programs for the board's
