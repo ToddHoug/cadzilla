@@ -1,0 +1,323 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; DBWIN.MAC -- czgfx 1.8's double buffering and window screen, tried out
+; (docs/design/double-buffer-window.md). The M80 port of
+; software/z88dk/czdbwin's CZDBWIN.Z88, drawing the same screens.
+;
+; Built in CP/M by M80 + L80 against the czgfx its czgfx.version pins
+; (1.8 or dev), on B::
+;   software/m80/dbwin/build.sh      -> build/DBWIN.COM, on A:
+;   A0>DBWIN
+;
+; It sets up 1024x768 and draws:
+;   - buffer 0: a white frame, "BUFFER 0", a red box at the lower left, and
+;     "OVERLAY 0" on its overlay;
+;   - a panel in buffer 0's free rasters below the picture (Y -1 to -256):
+;     green, with a frame, "WINDOW PANEL" and "PANEL OVERLAY" on the overlay;
+;   - buffer 1: a white frame, "BUFFER 1", a blue box at the lower right, and
+;     "OVERLAY 1" on its overlay.
+; It shows buffer 0 with the overlay on, places the window (512 x 256 at
+; 256,320) on the panel, and says whether the raster counter runs (it
+; doesn't in altairsim or pascal100, so the blanking waits give up at once).
+; Then it takes one-key commands:
+;   0 / 1  show buffer 0 / 1
+;   W      window on / off
+;   R / U  move the window right 64 / up 32 (wrapping)
+;   A      animate: 64 flips, a box sliding across each buffer in turn
+;   Q      quit (the board as GINIT leaves it)
+; Before the commands it reads two pixels back (GRDOT): buffer 1's blue
+; box and buffer 0's red box, and says if they are right. (GRDOT reads
+; only the picture, Y 0 to CZYMAX: the panel below it can't be read back.)
+;
+        INCLUDE B:CZGFX.INC
+;
+BDOS    EQU     0005H
+CONIN   EQU     1
+PSTRING EQU     9
+CR      EQU     0DH
+LF      EQU     0AH
+;
+BOXY    EQU     480             ;the animated box: y, size, step
+BOXS    EQU     64
+BOXDX   EQU     8
+NFLIP   EQU     64
+;
+        CSEG
+;
+START:  LXI     SP,STACK
+        LXI     D,MHELLO
+        CALL    PRINT
+        GINIT   CZM1K
+        GFONT   CZF11
+;
+; ---- buffer 0, its overlay, and the panel below it ----
+;
+        GCOLOR  WHITE+BRIGHT
+        GBOX    0,0,1023,767
+        GFBOX   100,100,400,400,RED+BRIGHT
+        GCOLOR  WHITE+BRIGHT
+        GTATTR  4,0,0
+        GTPOS   32,680
+        GTEXT   <'BUFFER 0'>
+        GFBOX   0,-256,511,-1,GREEN+20
+        GCOLOR  WHITE+BRIGHT
+        GBOX    0,-256,511,-1
+        GTATTR  3,0,0
+        GTPOS   24,-80
+        GTEXT   <'WINDOW PANEL'>
+        GOVL
+        GCOLOR  OVSET
+        GTATTR  3,0,0
+        GTPOS   32,600
+        GTEXT   <'OVERLAY 0'>
+        GTATTR  2,0,0
+        GTPOS   24,-200
+        GTEXT   <'PANEL OVERLAY'>
+        GFRAME
+;
+; ---- buffer 1 and its overlay ----
+;
+        GDBUF                   ;draws on 1 from here, 0 still shown
+        GCOLOR  WHITE+BRIGHT
+        GBOX    0,0,1023,767
+        GFBOX   600,100,900,400,BLUE+BRIGHT
+        GCOLOR  WHITE+BRIGHT
+        GTATTR  4,0,0
+        GTPOS   32,680
+        GTEXT   <'BUFFER 1'>
+        GOVL
+        GCOLOR  OVSET
+        GTATTR  3,0,0
+        GTPOS   32,600
+        GTEXT   <'OVERLAY 1'>
+        GFRAME
+;
+        GRDOT   650,250         ;read back: buffer 1's blue box ...
+        CPI     BLUE+BRIGHT
+        JNZ     RBAD
+        GDRAWB  0
+        GRDOT   150,250         ;... and buffer 0's red one
+        CPI     RED+BRIGHT
+        JNZ     RBAD
+        LXI     D,MRBOK
+        JMP     RB1
+RBAD:   LXI     D,MRBBAD
+RB1:    CALL    PRINT
+        GDRAWB  1
+;
+        GOVON
+        CALL    PLACE           ;the window on the panel, then on
+        GWINON
+        GWAIT
+        LXI     D,MRCR          ;does the raster counter run?
+        CALL    PRINT
+        GVBL
+        LXI     D,MRUN
+        JNC     ST1
+        LXI     D,MNORUN
+ST1:    CALL    PRINT
+        LXI     D,MHELP
+        CALL    PRINT
+;
+; ---- the commands ----
+;
+CMD:    LXI     D,MPRMPT
+        CALL    PRINT
+        CALL    GETKEY
+        CPI     'Q'
+        JZ      QUIT
+        CPI     '0'
+        JZ      SHOW0
+        CPI     '1'
+        JZ      SHOW1
+        CPI     'W'
+        JZ      WTOG
+        CPI     'R'
+        JZ      WRIGHT
+        CPI     'U'
+        JZ      WUP
+        CPI     'A'
+        JZ      ANIM
+        LXI     D,MHELP
+        CALL    PRINT
+        JMP     CMD
+;
+SHOW0:  GSHOWB  0
+        LXI     D,MSHOW0
+        JMP     DONE
+SHOW1:  GSHOWB  1
+        LXI     D,MSHOW1
+        JMP     DONE
+;
+WTOG:   LDA     CZWINF##
+        ORA     A
+        JZ      WT1
+        GWINOFF
+        LXI     D,MWOFF
+        JMP     DONE
+WT1:    GWINON
+        LXI     D,MWON
+        JMP     DONE
+;
+WRIGHT: LHLD    WTAB            ;x += 64, back to 0 past 1024 - 512
+        LXI     D,64
+        DAD     D
+        LXI     D,-(1024-512+1)
+        DAD     D
+        JNC     WR1             ;(no carry: still <= 512)
+        LXI     H,-(1024-512+1)
+WR1:    LXI     D,1024-512+1
+        DAD     D
+        SHLD    WTAB
+        CALL    PLACE
+        LXI     D,MMOVED
+        JMP     DONE
+;
+WUP:    LHLD    WTAB+2          ;y += 32, back to 0 past 768 - 256
+        LXI     D,32
+        DAD     D
+        LXI     D,-(768-256+1)
+        DAD     D
+        JNC     WU1
+        LXI     H,-(768-256+1)
+WU1:    LXI     D,768-256+1
+        DAD     D
+        SHLD    WTAB+2
+        CALL    PLACE
+        LXI     D,MMOVED
+        JMP     DONE
+;
+; ANIM -- NFLIP flips. Each frame erases the box this buffer showed two
+; frames ago, draws it at the next x, and flips. BOXX0/BOXX1 keep each
+; buffer's box.
+;
+ANIM:   GDRAWB  1               ;0 is shown: start on the hidden one
+        GSHOWB  0
+        MVI     A,NFLIP
+        STA     NLEFT
+        LXI     H,100
+        SHLD    XNEXT
+AN1:    LXI     H,BOXX0         ;HL = this buffer's box x
+        LDA     CZDRB##
+        ORA     A
+        JZ      AN2
+        LXI     H,BOXX1
+AN2:    PUSH    H
+        MOV     E,M             ;erase the old one (x < 0: none yet)
+        INX     H
+        MOV     D,M
+        MOV     A,D
+        ORA     A
+        JM      AN3
+        XRA     A
+        CALL    CZCOL##
+        CALL    BOXAT
+AN3:    LHLD    XNEXT           ;the new one
+        XCHG
+        POP     H
+        MOV     M,E
+        INX     H
+        MOV     M,D
+        MVI     A,YELLOW+BRIGHT
+        CALL    CZCOL##
+        CALL    BOXAT
+        LHLD    XNEXT           ;x += BOXDX, back to 100 past 900
+        LXI     D,BOXDX
+        DAD     D
+        SHLD    XNEXT
+        LXI     D,-901
+        DAD     D
+        JNC     AN4
+        LXI     H,100
+        SHLD    XNEXT
+AN4:    GFLIP
+        LDA     NLEFT
+        DCR     A
+        STA     NLEFT
+        JNZ     AN1
+        LXI     D,MANIM
+        JMP     DONE
+;
+; BOXAT -- the filled box at x = DE, y = BOXY, in the drawing color
+;
+BOXAT:  PUSH    D
+        XCHG                    ;HL = x
+        LXI     D,BOXY
+        CALL    CZMOVE##
+        LXI     D,BOXS-1
+        DAD     D
+        LXI     D,BOXY+BOXS-1
+        CALL    CZFRCT##
+        POP     D
+        RET
+;
+DONE:   CALL    PRINT
+        JMP     CMD
+;
+QUIT:   GINIT   CZM1K           ;buffer 0, no window, as GINIT leaves it
+        LXI     D,MBYE
+        CALL    PRINT
+        JMP     0               ;warm boot
+;
+; PLACE -- the window at WTAB, its source the panel in buffer 0. CZWIN
+; takes the source from the buffer drawn on, so draw on 0 for the call
+; and go back after.
+;
+PLACE:  LDA     CZDRB##
+        PUSH    PSW
+        GDRAWB  0
+        LXI     H,WTAB
+        CALL    CZWIN##
+        POP     PSW
+        JMP     CZDRWB##
+;
+; PRINT -- the $-string at DE, with the ACRTC idle; then abort it, which
+; puts AR back if the BIOS's console I/O disturbed it on the real board
+; (as ARCTEST does; it keeps the CP and the parameters)
+;
+PRINT:  CALL    CZWAIT##
+        MVI     C,PSTRING
+        CALL    BDOS
+        JMP     CZABT##
+;
+; GETKEY -- A = a key, letters in upper case
+;
+GETKEY: CALL    CZWAIT##
+        MVI     C,CONIN
+        CALL    BDOS
+        PUSH    PSW
+        CALL    CZABT##
+        POP     PSW
+        CPI     'a'
+        RC
+        ANI     5FH
+        RET
+;
+WTAB:   DW      256,320,512,256,0,-256  ;x, y, w, h, sx, sy
+BOXX0:  DW      -1
+BOXX1:  DW      -1
+XNEXT:  DW      0
+NLEFT:  DB      0
+;
+MHELLO: DB      'DBWIN: czgfx double buffering and the window',CR,LF,'$'
+MRBOK:  DB      'Read-back: ok',CR,LF,'$'
+MRBBAD: DB      'Read-back: WRONG',CR,LF,'$'
+MRCR:   DB      'Raster counter: $'
+MRUN:   DB      'running',CR,LF,'$'
+MNORUN: DB      'not running (blanking waits give up at once)',CR,LF,'$'
+MHELP:  DB      '0/1 show buffer, W window, R/U move it, A animate, Q quit'
+        DB      CR,LF,'$'
+MPRMPT: DB      '> $'
+MSHOW0: DB      CR,LF,'showing buffer 0',CR,LF,'$'
+MSHOW1: DB      CR,LF,'showing buffer 1',CR,LF,'$'
+MWON:   DB      CR,LF,'window on',CR,LF,'$'
+MWOFF:  DB      CR,LF,'window off',CR,LF,'$'
+MMOVED: DB      CR,LF,'window moved',CR,LF,'$'
+MANIM:  DB      CR,LF,'64 flips done',CR,LF,'$'
+MBYE:   DB      CR,LF,'Bye.',CR,LF,'$'
+;
+        DS      128
+STACK:
+;
+        END     START

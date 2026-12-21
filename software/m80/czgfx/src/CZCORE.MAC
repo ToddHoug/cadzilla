@@ -11,6 +11,7 @@
 ;
         PUBLIC  CZWREG,CZPUTW,CZWAIT,CZXY,CZSEND,CZRTAB,CZLDW,CZABT
         PUBLIC  CZDM,CZCMD,CZXYM,CZWPR,CZCCR,CZPUTC,CZSTA,CZSTM,CZSTF
+        PUBLIC  CZRREG
 ;
         CSEG
 ;
@@ -29,6 +30,25 @@ CZWREG: MOV     A,B
         OUT     ACRSR
         MOV     A,L
         OUT     ACRDAT
+        XRA     A
+        OUT     ACRSR
+        RET
+;
+; CZRREG -- HL = the 16-bit ACRTC control register B (even), read as two
+; bytes, high (AR = B) then low (AR = B+1), as CZWREG writes it (1.8:
+; CZVBL's raster counter, RCR at r80). AR is set for each byte, so the
+; step AR takes by itself above r80 doesn't matter. Leaves AR = r00.
+; Preserves BC, DE.
+;
+CZRREG: MOV     A,B
+        OUT     ACRSR
+        IN      ACRDAT
+        MOV     H,A
+        MOV     A,B
+        INR     A
+        OUT     ACRSR
+        IN      ACRDAT
+        MOV     L,A
         XRA     A
         OUT     ACRSR
         RET

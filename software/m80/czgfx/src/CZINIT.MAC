@@ -2,6 +2,7 @@
 ; Copyright (C) 2026 Todd Houg
 ;
 ; CZINIT.MAC -- czgfx: board setup and screen clear
+; (The draw buffer and the window screen's definition, 1.8.)
 ;
 ; CZINIT programs the MODE register, the ACRTC control registers, the
 ; Bt453 palette and the ACRTC drawing parameters for one display mode,
@@ -27,6 +28,14 @@
 ;   DW  mode drawing parameters: DPMLEN FIFO words (ADR limits, the
 ;       frame's ORG), then 3 more: the overlay's ORG (CZOVL)
 ;   DW  X max, Y max, words per raster - 1
+;   DW  the RCR count of the first displayed raster (1.8: CZVBL)
+;   DB  HDS, VDS: the display start, as HDR and VDR hold them (1.8: CZWIN)
+;
+; Frame memory is two halves of 1 MB (1.8, CZDBUF.MAC): buffer 0 at frame
+; word 0 and buffer 1 at 80000H, each with its own half of the overlay
+; SRAM (MODE OLSEL; the overlay's display address is the frame's >> 3, so
+; frame bit 19 is its A16). CZINIT shows buffer 0 and draws on it; CZDRB
+; says which one is drawn on, and CZCLS and CZRDOT follow it.
 ;
 ; The overlay (CZOVL.MAC) is drawn through the upper screen (DN 0), made
 ; a CHR screen one bit per frame pixel: MW = words per raster / 8, and
@@ -38,6 +47,7 @@
 ;
         PUBLIC  CZINIT,CZM640,CZM800,CZM1K,CZXMAX,CZYMAX,CZCLS,CZPDEF
         PUBLIC  CZOCLS,CZMREG,CZDPB
+        PUBLIC  CZDRB,CZSHB,CZVB0,CZHDS,CZVDS
         EXTRN   CZRTAB,CZSEND,CZPUTW,CZLDW,CZPALD,CZDM,CZCCR,CZSTF,CZWAIT
         EXTRN   CZWREG
 ;
@@ -53,6 +63,8 @@ DPMLEN  EQU     7               ;words in a mode drawing parameter block
 ;
 CZINIT: XRA     A               ;drawing mode: replace, CMSEL, no area
         STA     CZDM
+        STA     CZDRB           ;buffer 0 drawn and shown (1.8)
+        STA     CZSHB
         STA     CZSTF           ;(RPRE aborts)
         MVI     A,03H           ;CCR: 8 bpp (RPRE sets it)
         STA     CZCCR
@@ -100,6 +112,16 @@ INSGL:  ORI     0B0H
         CALL    CZLDW
         XCHG
         SHLD    WMAX
+        XCHG
+        CALL    CZLDW           ;the vertical blanking's place (1.8)
+        XCHG
+        SHLD    CZVB0
+        XCHG
+        MOV     A,M             ;the display start, for the window
+        STA     CZHDS
+        INX     H
+        MOV     A,M
+        STA     CZVDS
         MVI     A,2             ;Bt453 overlay color 2 (the one the board
         OUT     DACADR          ;shows): white
         MVI     A,0FFH
@@ -116,13 +138,20 @@ INSGL:  ORI     0B0H
                                 ;program ran first end in a command error
                                 ;and a stalled FIFO
 ;
-; CZCLS -- clear the whole base screen to palette index A
+; CZCLS -- clear the whole base screen to palette index A: the picture
+; of the buffer drawn on (CZDRB, 1.8)
 ;
 CZCLS:  PUSH    B
         PUSH    D
         PUSH    H
         MOV     B,A
-        LXI     H,CLSTAB        ;RWP: base screen, top raster; CLR op
+        LXI     H,080CH         ;RWP: base screen, the buffer's top raster
+        CALL    CZPUTW
+        LDA     CZDRB
+        MOV     L,A
+        MVI     H,40H
+        CALL    CZPUTW
+        LXI     H,CLSTAB        ;the rest of it; CLR op
         MVI     C,(CLSEND-CLSTAB)/2
 CLSLP:  CALL    CZLDW
         XCHG
@@ -145,7 +174,8 @@ CLSLP:  CALL    CZLDW
 ; CZOCLS -- clear the whole overlay to 0: CLR on the upper screen, the
 ; overlay's CHR screen, so the words go to the overlay SRAM. Works
 ; whether drawing is on the frame or the overlay (CLR goes by RWP's
-; screen, not ORG's, and doesn't care about GBM).
+; screen, not ORG's, and doesn't care about GBM). It clears the half
+; MODE OLSEL picks: the buffer drawn on's (1.8).
 ;
 CZOCLS: PUSH    B
         PUSH    D
@@ -215,8 +245,7 @@ CZPDEF: PUSH    B
         POP     B
         RET
 ;
-CLSTAB: DW      080CH,4000H     ;RWP: base screen, address 0 (top raster)
-        DW      080DH,0000H
+CLSTAB: DW      080DH,0000H     ;RWP (after 080CH, 4000H + CZDRB)
         DW      5800H           ;CLR (data, width, height follow)
 CLSEND:
 ;
@@ -240,6 +269,18 @@ CZMREG: DB      03H
 CZDPB:  DW      D640
 OMRLO:  DB      0B0H            ;OMR low byte for the current mode
 ;
+; 1.8: CZDRB -- the buffer drawn on, as frame address bits 19-12: 00H
+; (buffer 0) or 80H (buffer 1); CZSHB -- the buffer shown, the same way
+; (CZDBUF.MAC sets both). CZVB0 -- the RCR count of the mode's first
+; displayed raster: VSW + VDS + 1, if RCR counts from the start of
+; VSYNC. CZHDS, CZVDS -- HDS and VDS (CZWIN.MAC).
+;
+CZDRB:  DB      0
+CZSHB:  DB      0
+CZVB0:  DW      35
+CZHDS:  DB      3
+CZVDS:  DB      32
+;
 ; ---- mode descriptors ----
 ;
 CZM640: DB      07H             ;MODE: HSPOL=VSPOL=1 (negative),
@@ -247,16 +288,22 @@ CZM640: DB      07H             ;MODE: HSPOL=VSPOL=1 (negative),
         DW      R640
         DW      D640
         DW      639,479,319
+        DW      35              ;RCR: VSW 2 + VDS 32 + 1
+        DB      3,32            ;HDS, VDS
 ;
 CZM800: DB      00H             ;MODE: HSPOL=VSPOL=0 (positive), single
         DW      R800
         DW      D800
         DW      799,599,399
+        DW      27              ;RCR: VSW 4 + VDS 22 + 1
+        DB      4,22            ;HDS, VDS
 ;
 CZM1K:  DB      03H             ;MODE: HSPOL=VSPOL=1 (negative), single
         DW      R1K
         DW      D1K
         DW      1023,767,511
+        DW      35              ;RCR: VSW 6 + VDS 28 + 1
+        DB      8,28            ;HDS, VDS
 ;
 ; ---- control registers: DB register / DW value, 0FFH ends ----
 ;
@@ -298,6 +345,8 @@ R640:   DB      82H             ;HSR: HC=99 (100 cycles), HSW=12
         DW      01E0H
         DB      0CAH            ;MWR1: graphic, 320 words per raster
         DW      0140H
+        DB      0DAH            ;MWR3: the window, laid out like the base
+        DW      0140H           ;  screen (1.8, CZWIN.MAC)
         DB      0C2H            ;MWR0: the overlay's CHR screen, 40 words
         DW      8028H
         DB      0FFH
@@ -316,6 +365,8 @@ R800:   DB      82H             ;HSR: HC=65 (66 cycles), HSW=7
         DW      0258H
         DB      0CAH            ;MWR1: graphic, 400 words per raster
         DW      0190H
+        DB      0DAH            ;MWR3: the window, laid out like the base
+        DW      0190H           ;  screen (1.8, CZWIN.MAC)
         DB      0C2H            ;MWR0: the overlay's CHR screen, 50 words
         DW      8032H
         DB      0FFH
@@ -334,6 +385,8 @@ R1K:    DB      82H             ;HSR: HC=83 (84 cycles), HSW=6
         DW      0300H
         DB      0CAH            ;MWR1: graphic, 512 words per raster
         DW      0200H
+        DB      0DAH            ;MWR3: the window, laid out like the base
+        DW      0200H           ;  screen (1.8, CZWIN.MAC)
         DB      0C2H            ;MWR0: the overlay's CHR screen, 64 words
         DW      8040H
         DB      0FFH
@@ -344,11 +397,17 @@ RPOST:  DB      8CH             ;SP0: upper screen (disabled)
         DW      0000H
         DB      90H             ;BCR: no blink
         DW      0000H
-        DB      92H             ;HWR: window (disabled)
-        DW      0000H
+        DB      92H             ;HWR: the window (off until CZWON; 1.8
+        DW      0000H           ;  defines it: CZWIN.MAC)
         DB      94H             ;VWS
         DW      0000H
         DB      96H             ;VWW
+        DW      0001H           ;  (0 can't be used)
+        DB      0D8H            ;RAR3: the window's raster address
+        DW      0000H
+        DB      0DCH            ;SAR3: its start address
+        DW      0000H
+        DB      0DEH
         DW      0000H
         DB      98H             ;GCR: graphic cursor (not supported)
         DW      0000H

@@ -28,7 +28,8 @@ board and can be assembled/run on real S100/Altair bus hardware or altairsim emu
   the board, grouped by toolchain. The `<toolchain>` directory names are the
   `--toolchain` values of new-cadzilla-project:
   - `asm/`: hello, firstdraw, drawdemo
-  - `m80/`: czgfx, gfxdemo, czbasic, testpat
+  - `m80/`: czgfx, gfxdemo, czbasic, testpat, dbwin (czgfx 1.8's double
+    buffering and window screen, tried out; the port of czdbwin; pins dev)
   - `rmac/`: rhello, ddcz
   - `z88dk/`: cz88gfx, zhello, z88demo, autodemo (a free-running attract
     demo: seven animated screens, any key pauses), czdiag (the standalone board

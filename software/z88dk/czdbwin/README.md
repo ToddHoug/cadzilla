@@ -57,6 +57,7 @@ Not yet. What it should show is the design note's list of board tests:
 - whether the base screen is right to the right of the window.
 
 Before a run, scan the link for IN/OUTs whose next fetch is at xx70H-77H
-(memory `flicker-16px-bars`; `software/zcc/arctest/tools/chkio.py` is the
+(*Revision A board workarounds* in the cz88gfx README;
+`software/zcc/arctest/tools/chkio.py` is the
 model). The program's own console I/O aborts the ACRTC afterwards, as
 ARCTEST does.

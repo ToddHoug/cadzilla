@@ -106,6 +106,24 @@ START:  RET                     ;nothing below is ever executed
         GFRAME
         GOVCLS
 ;
+        GDBUF                   ;double buffering, the window (1.8)
+        GDRAWB  0
+        GSHOWB  1
+        GFLIP
+        GVBL
+        GWIN    256,320,512,256,0,-256
+        GWINON
+        GWINOFF
+        CALL    CZORG##
+        MVI     B,80H
+        CALL    CZRREG##
+        LDA     CZDRB##
+        LDA     CZSHB##
+        LHLD    CZVB0##
+        LDA     CZHDS##
+        LDA     CZVDS##
+        LDA     CZWINF##
+;
         GFONT   CZF8
         GFONT   CZF11
         GTPOS   10,20
