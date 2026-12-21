@@ -18,7 +18,11 @@ frame memory and leave the same ACRTC registers. The design was written from the
 `src/chips/hd63484.cpp`). The points marked **board test** need the real
 chip, because neither emulator can answer them.
 
-## Where the libraries are today
+## Where the libraries were before this design
+
+This section is the starting point, before czgfx/cz88gfx 1.8 and cz86gfx
+1.9. The memory and screen use as built now, with the other programs that
+store data in video memory, is in `docs/design/video-memory-map.md`.
 
 All three libraries set the chip up the same way (`CZINIT`):
 
