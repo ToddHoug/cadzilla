@@ -1,0 +1,72 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; ZDTEXT.Z88 -- Z88DEMO: the text the window scrolls (ZDWIN.Z88)
+;
+; NDOC lines of up to 80 characters, each ended by a 0. ZDWIN has room
+; for the addresses of 80 lines.
+;
+        PUBLIC  DOC,NDOC
+;
+        SECTION code_user
+;
+NDOC:   DB      57
+DOC:
+        DB      "CADZILLA AND THE WINDOW: 80 COLUMNS BY 25 LINES, ON A 1024 x 768 SCREEN",0
+        DB      0
+        DB      "This text is on the board's overlay: one bit a pixel, in a memory of its own,",0
+        DB      "shown over the 8-bit picture. It isn't in the picture on the screen at all.",0
+        DB      "It is drawn in a part of video memory that is never displayed, and the",0
+        DB      "HD63484's window screen shows a piece of it here.",0
+        DB      0
+        DB      "SCROLLING",0
+        DB      "  N, U    a line down, a line up          > , <   a page down, a page up",0
+        DB      "  M       smooth: a raster at a time, or a line at a time",0
+        DB      0
+        DB      "More lines are drawn than the window shows. To scroll, the program only gives",0
+        DB      "the ACRTC a new start address for the window, in the vertical blanking. No",0
+        DB      "pixel moves. A line is drawn when it is first needed, and only when the panel",0
+        DB      "runs out are the lines still wanted copied, by the ACRTC, to its other end.",0
+        DB      0
+        DB      "THE MEMORY",0
+        DB      "  The frame memory is 2 megabytes: two buffers of 1 megabyte, and a 1024 x 768",0
+        DB      "  picture takes three quarters of one. Below each picture are 256 rasters that",0
+        DB      "  nothing displays.",0
+        DB      0
+        DB      "    Buffer 0    frame words 00000-5FFFF    the picture",0
+        DB      "                frame words 60000-7FFFF    256 spare rasters",0
+        DB      "    Buffer 1    frame words 80000-DFFFF    the other picture",0
+        DB      "                frame words E0000-FFFFF    256 spare rasters",0
+        DB      0
+        DB      "  The overlay is 256 kilobytes, a bit for each pixel of all of that. So each",0
+        DB      "  buffer has its own overlay, and so does each spare raster.",0
+        DB      0
+        DB      "SCREEN A: TWO BUFFERS",0
+        DB      "  One buffer is shown while the next frame is drawn on the other. Then the two",0
+        DB      "  change places, with one register write, between two frames of the monitor.",0
+        DB      "  This text and the sketch panel are in buffer 0's spare rasters: 25 lines of",0
+        DB      "  8 rasters are 200, so there is room for 32 lines. The five poses of the",0
+        DB      "  monster are in buffer 1's. Each frame copies one of them.",0
+        DB      0
+        DB      "SCREEN B: ONE BUFFER",0
+        DB      "  With no second picture, all of buffer 1 is the window's: 1024 x 1024 pixels.",0
+        DB      "  That is enough for 80 x 25 text in five sizes, up to the full width of the",0
+        DB      "  screen, and it still has lines to spare for scrolling.",0
+        DB      0
+        DB      "      cell 8 x 8      window  672 x 200      128 lines",0
+        DB      "      cell 9 x 11     window  752 x 275       93 lines",0
+        DB      "      cell 8 x 16     window  672 x 400       64 lines",0
+        DB      "      cell 9 x 22     window  752 x 550       46 lines",0
+        DB      "      cell 12 x 30    window 1024 x 750       34 lines",0
+        DB      0
+        DB      "THE WINDOW'S RULES",0
+        DB      "  It moves sideways in steps of 16 pixels, one fetch of the video memory, and",0
+        DB      "  up and down a raster at a time. Its source follows the same rule. It covers",0
+        DB      "  the picture under it and never touches it: switch it off, and the picture is",0
+        DB      "  there as it was.",0
+        DB      0
+        DB      "A ruler of 80 columns:",0
+        DB      "         1         2         3         4         5         6         7         8",0
+        DB      "12345678901234567890123456789012345678901234567890123456789012345678901234567890",0
+        DB      "                              * the end *",0
+;

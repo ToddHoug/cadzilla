@@ -12,7 +12,8 @@ own CP/M disk with `R` and runs it, on an emulated CPU of the same type.
 `tools/z88dk/README.md` has the background and the syntax traps. The reference
 project is `software/z88dk/zhello` (Z80). A project that draws uses **cz88gfx**, the
 z80asm port of czgfx (`software/z88dk/cz88gfx/README.md`). Its reference is
-`software/z88dk/z88demo` (gfxdemo ported, Z80).
+`software/z88dk/z88demo` (gfxdemo ported, plus double buffering and
+the window screen; 8080).
 
 ## 0. Before building
 
@@ -101,8 +102,8 @@ software/z88dk/cz88gfx/tools/build.sh      # -> software/z88dk/cz88gfx/build/CZ8
   conventions.
 - Try it in a program pinned to `dev` (`software/z88dk/z88demo`;
   `software/zcc/cgfxdemo` for C). Check the pictures as well as the build
-  (step 2, then a snapshot). z88demo draws exactly gfxdemo's screens, and
-  cgfxdemo exactly z88demo's.
+  (step 2, then a snapshot). z88demo's screens 1-0 are exactly gfxdemo's,
+  and cgfxdemo's exactly those.
 - **Release:** raise `CZ88VER` in `src/CZ88GFX.INC` and `CZ88GFX_VERSION`
   in `src/cz88gfx.h` together, rebuild, then run
   `software/z88dk/cz88gfx/tools/release.sh`. It writes the read-only

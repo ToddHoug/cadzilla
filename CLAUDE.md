@@ -33,7 +33,9 @@ board and can be assembled/run on real S100/Altair bus hardware or altairsim emu
   - `m80/`: czgfx, gfxdemo, czbasic, testpat, dbwin (czgfx 1.8's double
     buffering and window screen, tried out; the port of czdbwin; pins 1.8)
   - `rmac/`: rhello, ddcz
-  - `z88dk/`: cz88gfx, zhello, z88demo, autodemo (a free-running attract
+  - `z88dk/`: cz88gfx, zhello, z88demo (a menu: gfxdemo's ten screens, and
+    two interactive ones for double buffering, the window screen and the
+    overlay; 8080, pins 1.8), autodemo (a free-running attract
     demo: seven animated screens, any key pauses), czdiag (the standalone board
     diagnostic: Bt453, ACRTC registers/FIFOs, clocks, video memory),
     czptest (cz88gfx 1.3's PAINT-seed and ELPS-limit check for a real board),
@@ -121,8 +123,9 @@ board and can be assembled/run on real S100/Altair bus hardware or altairsim emu
   - A z88dk or zcc project pins a release (or `dev`) in its tracked
     `cz88gfx.version`. `tools/z88dk/z88build.sh` or `zccbuild.sh` then adds
     the include path and links the library; C needs 1.1 or later.
-  - `software/z88dk/z88demo/` is gfxdemo ported to it. `software/zcc/cgfxdemo/` is
-    the same in C, pixel-identical.
+  - `software/z88dk/z88demo/` is gfxdemo ported to it, plus two interactive
+    screens. `software/zcc/cgfxdemo/` is the ten gfxdemo screens in C,
+    pixel-identical.
 
   See `software/z88dk/cz88gfx/README.md`.
 - `tools/altairsim/pristine/` — master CP/M machine + disk images

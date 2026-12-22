@@ -39,7 +39,7 @@ added.
   `build/*.COM` and `*.PRL`, what its `cpmbuild.conf` `put`s (dxfview's
   `dxf/`), and its `EXTRAS` in demodisk.py (czbasic's `.BAS` demos, ddcz's
   `ASSIGN.SYS`). A project whose `cpu0` the machine can't run is left off
-  (the 8080 disk drops z88demo and cgfxdemo); a cad0 `mode` other than
+  (the 8080 disk drops cgfxdemo); a cad0 `mode` other than
   1024x768 is a warning. The libraries have no `machine.toml`.
 - **GSX-80:** with ddcz, the 8080/z80 disks get `GSX.SYS`, `GENGRAF.COM`,
   `GSXTEST.COM`, `DEMOGRAF.COM` from `tools/altairsim/pristine/GSX80.DSK`

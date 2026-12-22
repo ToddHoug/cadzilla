@@ -171,7 +171,8 @@ two disagree, the Zilog meaning wins:
 `software/z88dk/cz88gfx/` is czgfx ported to z80asm: the same 8080 routines,
 names and register conventions, in a z80asm library (`CZ88GFX.LIB`) that
 links into an 8080, 8085 or Z80 program. Its README has the API, and a
-table for porting czgfx code. `software/z88dk/z88demo/` is gfxdemo ported to it.
+table for porting czgfx code. `software/z88dk/z88demo/` is gfxdemo ported to it,
+plus two interactive screens for double buffering and the window.
 
 - **Using it:** pin a release, `echo 1.1 > software/<toolchain>/<name>/cz88gfx.version`
   (`new_project.sh --toolchain z88dk` pins the newest one). Then
@@ -296,7 +297,7 @@ cz_wait();
   that jump into the library's own routine. It is not a C reimplementation,
   which would be bigger and slower (see [Port I/O](#port-io)). So a C
   program draws exactly what the assembly one does: `software/zcc/cgfxdemo`
-  draws z88demo's ten screens pixel for pixel.
+  draws z88demo's ten still screens pixel for pixel.
 - **Further reading:** `software/z88dk/cz88gfx/REFERENCE.md`, "Using it from C", has
   the API, the conventions and the sizes. `docs/cz88gfx-guide.pdf` is the
   user guide, for assembly and C alike.

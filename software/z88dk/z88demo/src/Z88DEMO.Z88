@@ -3,11 +3,14 @@
 ;
 ; Z88DEMO.Z88 -- CADzilla cz88gfx graphics library demo
 ;
-; software/m80/gfxdemo's GFXDEMO.MAC ported from M80 + czgfx to z88dk's
-; z80asm + cz88gfx (software/z88dk/cz88gfx): the same ten screens, drawn by the
-; same library code, built on the host and run on a Z80. The port shows
-; what changes between the two (software/z88dk/cz88gfx/README.md has the full
-; list):
+; A menu of screens. Ten are still pictures, software/m80/gfxdemo's
+; GFXDEMO.MAC ported from M80 + czgfx to z88dk's z80asm + cz88gfx
+; (software/z88dk/cz88gfx), drawn by the same library code pixel for pixel.
+; Two are interactive, for what cz88gfx 1.8 added: double buffering and the
+; window screen. README.md has their keys.
+;
+; The port shows what changes between the two libraries
+; (software/z88dk/cz88gfx/REFERENCE.md has the full list):
 ;   - INCLUDE "CZ88GFX.INC" and ORG 0100H; library names without ##
 ;   - every macro argument given: GCLS 0, GMODE 0, GTATTR 2,0,0 for a
 ;     czgfx default; CALL CZCOL, CZMOVE, ... (or LXI D,y / CALL CZMOVE)
@@ -17,9 +20,18 @@
 ;     DEFL for SET -- parenthesized, N DEFL (N+1): z80asm substitutes a
 ;     DEFL's text, so after N DEFL N+1 twice, N*19 is 0+1+1*19
 ; Everything board-specific -- the ACRTC registers, the Bt453 palette,
-; the FIFO protocol -- comes from the library; this file is only the
-; pictures. Ten screens, each described on the console; press any key
-; for the next one, ESC (or ^C) to quit.
+; the FIFO protocol -- comes from the library.
+;
+; The modules:
+;   Z88DEMO.Z88  the menu, the console, the ten still screens
+;   ZDMONST.Z88  screen A: the CADzilla monster, double buffered
+;   ZDWORK.Z88   screen B: the window workbench, one buffer
+;   ZDWIN.Z88    the window, its scrolling text and the sketching (A and B)
+;   ZDTEXT.Z88   the text
+;   ZILLA.INC    the monster's poses, from tools/mkzilla.py
+;
+; Every screen starts from GINIT, so nothing of one is left for the next.
+; The still screens (0 on the menu is 10):
 ;
 ;   1  Palette & fills   all 256 palette entries as filled boxes, hues
 ;                        top to bottom, black to full brightness left
@@ -62,15 +74,19 @@
 ;                        then a line of text on the frame itself
 ;
 ; Build on the host (cz88gfx release pinned in cz88gfx.version; see
-; cadzilla-build-z88dk), then R Z88DEMO.COM onto the disk and run it:
-;   tools/z88dk/z88build.sh software/z88dk/z88demo
+; cadzilla-build-z88dk) and put on the project's disk:
+;   software/z88dk/z88demo/build.sh
 ;
         INCLUDE "CZ88GFX.INC"
+;
+        PUBLIC  PRINT,GETKEY,KEYRDY,RAND,SCR2
+        EXTERN  SCRMON,SCRWRK,DRPOSE,POSE0,PSX,PSY,PSBIG
 ;
 TMARK   EQU     MAGENTA+3       ;screen 7's tile-wedge marker color
 ;
 BDOS    EQU     0005H
 CONIN   EQU     1               ;console input (waits, echoes)
+CONST   EQU     11              ;console status
 CONOUT  EQU     2
 PSTRING EQU     9
 CR      EQU     0DH
@@ -87,88 +103,206 @@ START:  LXI     H,0             ;keep CCP's stack, run on our own
 ;
         LXI     D,MSGHI
         CALL    PRINT
-        GINIT   CZM1K           ;1024x768, default palette, screen cleared
 ;
-        LXI     D,MSG1
+; ---- the menu ----
+;
+MENU:   GINIT   CZM1K           ;1024x768, default palette, one buffer, no
+        CALL    TITLE           ;window or overlay
+        LXI     D,MSGMNU
         CALL    PRINT
-        CALL    SCR1
-        CALL    DONE
+        CALL    GETKEY
+        PUSH    PSW
+        LXI     D,MSGNL
+        CALL    PRINT
+        POP     PSW
+        CPI     'Q'
         JZ      EXIT
-;
-        LXI     D,MSG2
-        CALL    PRINT
-        CALL    SCR2
-        CALL    DONE
+        CPI     ESC
         JZ      EXIT
-;
-        LXI     D,MSG3
-        CALL    PRINT
-        CALL    SCR3
-        CALL    DONE
+        CPI     CTLC
         JZ      EXIT
+        MOV     C,A
+        LXI     H,MNUTAB        ;DB key, DW routine
+MNU1:   MOV     B,M
+        INR     B
+        DCR     B
+        JZ      MENU            ;not on the menu: show it again
+        INX     H
+        CALL    CZLDW
+        MOV     A,C
+        CMP     B
+        JNZ     MNU1
+        PUSH    D
+        GINIT   CZM1K
+        LXI     H,MENU          ;the screen returns to the menu
+        XTHL
+        PCHL
 ;
-        LXI     D,MSG4
+MNUTAB: DB      '1'
+        DW      DO1
+        DB      '2'
+        DW      DO2
+        DB      '3'
+        DW      DO3
+        DB      '4'
+        DW      DO4
+        DB      '5'
+        DW      DO5
+        DB      '6'
+        DW      DO6
+        DB      '7'
+        DW      DO7
+        DB      '8'
+        DW      DO8
+        DB      '9'
+        DW      DO89
+        DB      '0'
+        DW      DO10
+        DB      'A'
+        DW      DOA
+        DB      'B'
+        DW      DOB
+        DB      'T'
+        DW      TOUR
+        DB      0
+;
+; One still screen each: its message and picture, then DONE waits for a
+; key. Each returns Z if that was ESC or ^C.
+;
+STILL   MACRO   NM,MS,SC
+NM:     LXI     D,MS
         CALL    PRINT
-        CALL    SCR4
-        CALL    DONE
-        JZ      EXIT
+        CALL    SC
+        JMP     DONE
+        ENDM
+        STILL   DO1,MSG1,SCR1
+        STILL   DO2,MSG2,SCR2
+        STILL   DO3,MSG3,SCR3
+        STILL   DO4,MSG4,SCR4
+        STILL   DO5,MSG5,SCR5
+        STILL   DO6,MSG6,SCR6
+        STILL   DO7,MSG7,SCR7
+        STILL   DO8,MSG8,SCR8
+        STILL   DO9,MSG9,SCR9
+        STILL   DO10,MSG10,SCR10
 ;
-        LXI     D,MSG5
+DO89:   CALL    DO8             ;screen 9 takes screen 8's overlay away
+        RZ
+        JMP     DO9
+;
+; T -- the ten one after another, over one another as gfxdemo does
+;
+TOUR:
+        REPTI   SC,DO1,DO2,DO3,DO4,DO5,DO6,DO7,DO8,DO9
+        CALL    SC
+        RZ
+        ENDR
+        JMP     DO10
+;
+DOA:    LXI     D,MSGA0
         CALL    PRINT
-        CALL    SCR5
-        CALL    DONE
-        JZ      EXIT
-;
-        LXI     D,MSG6
+        JMP     SCRMON
+DOB:    LXI     D,MSGB0
         CALL    PRINT
-        CALL    SCR6
-        CALL    DONE
-        JZ      EXIT
+        JMP     SCRWRK
 ;
-        LXI     D,MSG7
-        CALL    PRINT
-        CALL    SCR7
-        CALL    DONE
-        JZ      EXIT
-;
-        LXI     D,MSG8
-        CALL    PRINT
-        CALL    SCR8
-        CALL    DONE
-        JZ      EXIT
-;
-        LXI     D,MSG9
-        CALL    PRINT
-        CALL    SCR9
-        CALL    DONE
-        JZ      EXIT
-;
-        LXI     D,MSG10
-        CALL    PRINT
-        CALL    SCR10
-        CALL    DONE
-;
-EXIT:   LXI     D,MSGBYE
+EXIT:   GINIT   CZM1K
+        LXI     D,MSGBYE
         CALL    PRINT
         LHLD    OLDSP
         SPHL
         RET
 ;
+; TITLE -- the menu on the monitor: the monster, twice its size, and the
+; choices in color on the frame
+;
+TITLE:  MVI     A,1
+        STA     PSBIG
+        LXI     H,620
+        SHLD    PSX
+        LXI     H,150
+        SHLD    PSY
+        LXI     H,POSE0
+        CALL    DRPOSE
+        GCOLOR  CYAN+20         ;a drawing sheet's border
+        GBOX    4,4,1019,763
+        GBOX    8,8,1015,759
+        GSEG    620,142,1004,142
+        GFONT   CZF11
+        GCOLOR  GREEN+BRIGHT
+        GTATTR  8,0,0
+        GTPOS   40,650
+        GTEXT   "CADzilla"
+        GCOLOR  WHITE+20
+        GTATTR  2,0,0
+        GTPOS   44,618
+        GTEXT   "cz88gfx graphics library demo"
+        GTPOS   40,560
+        LXI     H,MNUTXT
+TTL1:   MOV     A,M             ;color, text, 0; a color of 0 ends it
+        INX     H
+        ORA     A
+        RZ
+        CALL    CZCOL
+        MOV     D,H             ;B = its length
+        MOV     E,L
+        MVI     B,0
+TTL2:   LDAX    D
+        INX     D
+        INR     B
+        ORA     A
+        JNZ     TTL2
+        DCR     B
+        CALL    CZTSTR
+        CALL    CZTNL
+        XCHG
+        JMP     TTL1
+;
 ;
 ; ================= console =================
 ;
-PRINT:  MVI     C,PSTRING
-        JMP     BDOS
+; The board's rule for console I/O (ARCTEST, CZDBWIN): the ACRTC idle
+; before a BDOS call, and an abort after it, which puts back an AR the
+; BIOS's own I/O may have moved. It keeps the CP and the parameters.
 ;
-; DONE -- wait for the screen to finish drawing, report a command
-; error if there was one, then wait for a key. Returns Z if the key
-; was ESC or ^C (quit).
+PRINT:  CALL    CZWAIT
+        MVI     C,PSTRING
+        CALL    BDOS
+        JMP     CZABT
+;
+; GETKEY -- wait for a key: A, letters in upper case
+; KEYRDY -- NZ if there is one waiting
 ;
 ; The key is read with BDOS function 1, not 6 (direct I/O): while
 ; function 9 prints, the BDOS polls the keyboard for ^S and keeps any
 ; other key it finds in its own buffer, which function 1 reads and
 ; function 6 bypasses -- so a key pressed during the prompt would be
 ; lost, and turn up later at the CCP prompt instead.
+;
+GETKEY: CALL    CZWAIT
+        MVI     C,CONIN
+        CALL    BDOS
+        PUSH    PSW
+        CALL    CZABT
+        POP     PSW
+        CPI     'a'
+        RC
+        CPI     'z'+1
+        RNC
+        ANI     5FH
+        RET
+KEYRDY: CALL    CZWAIT
+        MVI     C,CONST
+        CALL    BDOS
+        PUSH    PSW
+        CALL    CZABT
+        POP     PSW
+        ORA     A
+        RET
+;
+; DONE -- wait for the screen to finish drawing, report a command
+; error if there was one, then wait for a key. Returns Z if the key
+; was ESC or ^C.
 ;
 DONE:   GWAIT
         JZ      DNOK
@@ -180,8 +314,7 @@ DNOK:   LXI     D,MSGOK
         CALL    PRINT
 DNKEY:  LXI     D,MSGKEY
         CALL    PRINT
-        MVI     C,CONIN
-        CALL    BDOS
+        CALL    GETKEY
         PUSH    PSW
         LXI     D,MSGNL
         CALL    PRINT
@@ -292,6 +425,8 @@ N       DEFL    (N+1)
 ; ================= screen 3: polygons, polylines, dots =================
 ;
 SCR3:   GCLS    0
+        LXI     H,0ACE1H        ;the same dots every time
+        SHLD    SEED
 ;
         GCOLOR  YELLOW+BRIGHT   ;5-point star, the points given inline
         GPOLY   ((240,704,202,595,88,594,179,525,146,414,240,480,334,414,301,525,392,594,278,595))
@@ -911,6 +1046,7 @@ SCR8:   CALL    SCR1
         GLDPAT  RING,0
         GCMODE  CMCL0
         GBCOL   OVCLR
+        GPPTR   15,12           ;(the same phase whatever came before)
         GMOVE   97,97
         GFRECT  287,255
         GMODE   0
@@ -1151,9 +1287,13 @@ PDOUT:  MVI     B,1
 PCHR:   PUSH    B
         PUSH    D
         PUSH    H
+        PUSH    PSW
+        CALL    CZWAIT
+        POP     PSW
         MOV     E,A
         MVI     C,CONOUT
         CALL    BDOS
+        CALL    CZABT
         POP     H
         POP     D
         POP     B
@@ -1212,7 +1352,46 @@ SINE:   DW      33
         DW      870,64,899,71,928,90,957,118
         DW      986,152
 ;
-MSGHI:  DB      "Z88DEMO -- CADzilla cz88gfx library demo (z88dk z80asm)",CR,LF,'$'
+MSGHI:  DB      "Z88DEMO -- CADzilla cz88gfx 1.8 library demo (z88dk z80asm)",CR,LF,'$'
+MSGMNU: DB      CR,LF
+        DB      " 1 Palette & fills     6 Color modes & patterns   A CADzilla attacks",CR,LF
+        DB      " 2 Lines               7 Area, PAINT & copy         (double buffered)",CR,LF
+        DB      " 3 Polygons & dots     8 Overlay                  B Window workbench",CR,LF
+        DB      " 4 Curves              9 Overlay off                (one buffer)",CR,LF
+        DB      " 5 Operation modes     0 Text overlay             T Tour: 1 to 0",CR,LF
+        DB      "Which (Q quits)? $"
+MSGA0:  DB      "CADzilla attacks -- double buffering (GDBUF, GFLIP), a window (GWIN)",CR,LF
+        DB      "  Space run/stop  . step  F breathe  R turn  + - speed  B tracking box",CR,LF
+        DB      "  V window  W A S D move  T text/sketch  N U line  < > page  M smooth",CR,LF
+        DB      "  I J K L pen  0-7 color  P polygon  X clear  O overlays  G grid  H help",CR,LF
+        DB      "  Q or ESC: the menu",CR,LF,'$'
+MSGB0:  DB      "Window workbench -- one buffer; the window's panel is all of the other",CR,LF
+        DB      "  V window  W A S D move  Z size  T its text  N U line  < > page  M smooth",CR,LF
+        DB      "  C drawing target  I J K L pen  0-7 color  P polygon  X clear",CR,LF
+        DB      "  O overlays  G grid  H help   Q or ESC: the menu",CR,LF,'$'
+;
+; The menu on the monitor: DB color, text, 0
+;
+MNUTXT: DB      YELLOW+28,"1  Palette & fills",0
+        DB      YELLOW+28,"2  Lines",0
+        DB      YELLOW+28,"3  Polygons & dots",0
+        DB      YELLOW+28,"4  Curves",0
+        DB      YELLOW+28,"5  Operation modes",0
+        DB      YELLOW+28,"6  Color modes & patterns",0
+        DB      YELLOW+28,"7  Area, PAINT & copy",0
+        DB      YELLOW+28,"8  Overlay",0
+        DB      YELLOW+28,"9  Overlay off",0
+        DB      YELLOW+28,"0  Text overlay",0
+        DB      WHITE+1," ",0
+        DB      RED+BRIGHT,"A  CADzilla attacks",0
+        DB      CYAN+24,"   double buffered",0
+        DB      RED+BRIGHT,"B  Window workbench",0
+        DB      CYAN+24,"   one buffer, any window",0
+        DB      WHITE+1," ",0
+        DB      GREEN+BRIGHT,"T  Tour, 1 to 0",0
+        DB      GREEN+BRIGHT,"Q  Quit",0
+        DB      0
+;
 MSG1:   DB      "Screen 1: palette & fills -- 256 GFBOX cells, GBOX frame",CR,LF,'$'
 MSG2:   DB      "Screen 2: lines -- GLINE starburst, REPT-unrolled GBOX nest",CR,LF,'$'
 MSG3:   DB      "Screen 3: GPOLY star + hexagon, GPLG triangle, GPLT sine, GDOT",CR,LF,'$'
@@ -1302,7 +1481,7 @@ MSGSET: DB      "set$"
 MSGCLR: DB      "clear$"
 MSGOK:  DB      "  drawn OK",CR,LF,'$'
 MSGER:  DB      "  ACRTC COMMAND ERROR (CER) -- aborted",CR,LF,'$'
-MSGKEY: DB      "  press a key (ESC quits)...$"
+MSGKEY: DB      "  press a key...$"
 MSGNL:  DB      CR,LF,'$'
 MSGBYE: DB      "Z88DEMO done.",CR,LF,'$'
 ;
@@ -1320,6 +1499,13 @@ NSTPI:  DS      1               ;lines AMSTPI stopped
 FSTX:   DS      2               ;where the first AMSTOP line stopped
 FSTY:   DS      2
 OLDSP:  DS      2
-        DS      64
+;
+; REVA-HAZARD: the link pad. ZD*.Z88 and cz88gfx's modules follow this one,
+; and on the revision A board no board IN or OUT may have its next fetch at
+; xx70H-77H. After any code change run tools/chkio.py; if it fails, change
+; the size here as its --pads says.
+        DEFS    24
+;
+        DS      256             ;(screen A nests deeply, and the BIOS adds to it)
 STACK:
 ;

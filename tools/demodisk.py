@@ -111,7 +111,7 @@ DESCRIBE = {
     "DDCZ800.PRL": "GSX driver, 800x600 (workstation 02)",
     "DDCZ640.PRL": "GSX driver, 640x480 (workstation 03)",
     "ASSIGN.SYS": "GSX workstation numbers to drivers",
-    "Z88DEMO.COM": "GFXDEMO ported to z80asm and cz88gfx",
+    "Z88DEMO.COM": "cz88gfx demo, a menu: ten screens, CADzilla attacks, windows",
     "AUTODEMO.COM": "free-running demo, seven screens (any key pauses): AUTODEMO [640|800|1024]",
     "ROCKFALL.COM": "space rock shooter: W thrust, A/D turn, space fire, Q",
     "CGFXDEMO.COM": "GFXDEMO in C, pixel-identical",

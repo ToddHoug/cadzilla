@@ -179,7 +179,8 @@ not been tried.
 | czflick (`software/z88dk/czflick`) | Test 1 clears `60000-FFFFF` with CLR; test 2 does SCLR over the same words | A test program. It wipes buffer 1 and anything stored there |
 | czdiag / czdiag86 | `TMEM` writes and reads back every frame word in every bank, and both overlay halves (switching OLSEL) | Destructive. Run it on its own, and `CZINIT` again afterwards |
 | firstdraw, drawdemo (`software/asm`) | Their own register tables: one base screen at word 0, ORG at the bottom-left (5FE00H at 1024x768) | The same layout as the libraries, without the library |
-| Every other program (gfxdemo, z88demo, cgfxdemo, autodemo, rockfall, czbasic, the GSX drivers…) | The library's default: buffer 0's picture and overlay | Nothing outside the picture |
+| z88demo (`software/z88dk/z88demo`, 1024x768) | Screen A: both buffers; text and sketch panels in half 0's free rasters, the monster's five poses in half 1's. Screen B: all of half 1 is the window's source | Its ten still screens use the library's default |
+| Every other program (gfxdemo, cgfxdemo, autodemo, rockfall, czbasic, the GSX drivers…) | The library's default: buffer 0's picture and overlay | Nothing outside the picture |
 
 ## Rules for new code
 

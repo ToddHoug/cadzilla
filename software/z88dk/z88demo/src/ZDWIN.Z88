@@ -1,0 +1,1400 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; ZDWIN.Z88 -- Z88DEMO: the window, its 80 x 25 text and the sketching,
+; shared by screen A (ZDMONST.Z88) and screen B (ZDWORK.Z88)
+;
+; The window shows a panel, a piece of frame memory outside the picture on
+; the screen: buffer 0's free rasters (Y -1 to -256) on screen A, all of
+; buffer 1 on screen B. Text is on the panel's overlay, white over the
+; panel's color.
+;
+; Scrolling. The panel holds more text lines than the window shows (NSLOT
+; slots; the window shows 25), so a scroll only moves the window's source
+; (CZWIN: a few register writes in the blanking). A line is drawn when it is
+; first needed. When the view runs off the end of the panel's slots, the
+; lines still wanted are moved with GCOPY, in bands that don't overlap.
+;
+;   slot s = document line LBASE+s, for s < NDRAWN
+;   its rasters: PTOP-(s+1)*ROWH up to PTOP-s*ROWH-1
+;   the window's top line is LTOP, scrolled a further LFR rasters
+;
+; Sketching goes to a target: a buffer, a plane (picture or overlay) and an
+; origin. The pen's crosshair is on the target buffer's overlay in OMEOR; it
+; is taken off before a key is acted on and put back after (WKEY), so
+; nothing is ever drawn over it.
+;
+        INCLUDE "CZ88GFX.INC"
+;
+        PUBLIC  WSETUP,WKEY,SETSZ,PLACE,RESHOW,DOOV,DISP,SHAPE,STRZ
+        PUBLIC  CUROFF,CURON,TITLES,FLDPAN,WFIT,CLRTXT,PENMID
+        PUBLIC  TSIZE,WKIND,WINX,WINY,TWOBUF,HUDP,TGTN,OVRST,WW,WH
+        PUBLIC  GRDF,HUDF,TXTON
+        EXTERN  RAND,PRINT,DOC,NDOC
+;
+        SECTION code_user
+;
+PANCOL  EQU     BLUE+9          ;the text panel's color
+SKCOL   EQU     WHITE+3         ;the sketch panel's
+SKX     EQU     672             ;screen A's sketch panel: 352 x 256
+SKW     EQU     352
+SKH     EQU     256
+NVIEW   EQU     25              ;the lines the window shows
+STEPX   EQU     32              ;a window move
+STEPY   EQU     16
+PENS    EQU     8               ;a pen move
+;
+; WSETUP -- start: TWOBUF, HUDP, WINX, WINY and TSIZE are set. Finds the
+; document's lines, sets the size and draws the panel (not the text).
+;
+WSETUP: XRA     A
+        STA     WKIND
+        STA     TGTN
+        STA     SMOOTH
+        STA     CURS
+        STA     LTOP
+        STA     LFR
+        STA     GRDF
+        INR     A
+        STA     TXTON
+        STA     HUDF
+        MVI     A,7
+        STA     INKH
+        LXI     H,LPTR          ;the address of every line of DOC
+        LXI     D,DOC
+        LDA     NDOC
+        MOV     B,A
+WSU1:   MOV     M,E
+        INX     H
+        MOV     M,D
+        INX     H
+WSU2:   LDAX    D
+        INX     D
+        ORA     A
+        JNZ     WSU2
+        DCR     B
+        JNZ     WSU1
+;
+; SETSZ -- the window for text size TSIZE: a fresh panel, no text yet
+;
+SETSZ:  LDA     TSIZE           ;the SZTAB row to SZROW
+        LXI     H,SZTAB
+        LXI     D,SZLEN
+SSZ1:   ORA     A
+        JZ      SSZ2
+        DAD     D
+        DCR     A
+        JMP     SSZ1
+SSZ2:   LXI     D,SZROW
+        MVI     B,SZLEN
+SSZ3:   MOV     A,M
+        STAX    D
+        INX     H
+        INX     D
+        DCR     B
+        JNZ     SSZ3
+        LXI     H,768           ;screen B: slots down from buffer 1's top
+        LDA     TWOBUF
+        ORA     A
+        JZ      SSZ4
+        MVI     A,256/8         ;screen A: 256 free rasters
+        STA     NSLOT
+        LXI     H,0
+SSZ4:   SHLD    PTOP
+        CALL    PENMID
+;
+; FLDPAN -- the panel afresh: its color, an empty overlay (the real SRAM
+; powers up random), no lines drawn
+;
+FLDPAN: CALL    PBEG
+        GMOVE   0,-256
+        LDA     TWOBUF
+        ORA     A
+        JZ      FLP1
+        GCOLOR  PANCOL          ;screen A: text and sketch side by side
+        GFRECT  SKX-1,-1
+        CALL    FLDSK
+        GOVL
+        GCOLOR  OVCLR
+        GMOVE   0,-256
+        GFRECT  1023,-1
+        GCOLOR  OVSET
+        GFONT   CZF8
+        GTATTR  1,0,0
+        GTPOS   SKX+8,-16
+        GTEXT   "SKETCH  I J K L pen  P polygon  X clear"
+        JMP     FLP2
+FLP1:   GCOLOR  PANCOL
+        GFRECT  1023,767
+        GOVL
+        GCOLOR  OVCLR
+        GMOVE   0,-256
+        GFRECT  1023,767
+FLP2:   CALL    PEND
+LRESET: LDA     LTOP
+        STA     LBASE
+        XRA     A
+        STA     NDRAWN
+        RET
+;
+; FLDSK -- screen A's sketch panel, empty (drawing on buffer 0's frame)
+;
+FLDSK:  GCOLOR  SKCOL
+        GMOVE   SKX,-SKH
+        GFRECT  SKX+SKW-1,-1
+        RET
+;
+; PBEG / PEND -- draw on the panel's buffer / on the one before, on the
+; frame
+;
+PBEG:   LDA     CZDRB
+        STA     SAVB
+        LDA     TWOBUF          ;screen A: 0; screen B: 1
+        XRI     1
+        JMP     CZDRWB
+PEND:   GFRAME
+        LDA     SAVB
+        JMP     CZDRWB
+;
+; ================= the window =================
+;
+; PLACE -- put the window where WINX, WINY and the view say
+;
+PLACE:  LHLD    WINX
+        SHLD    WTAB
+        LHLD    WINY
+        SHLD    WTAB+2
+        CALL    WSIZE
+        SHLD    WTAB+4
+        XCHG
+        SHLD    WTAB+6
+        LDA     WKIND
+        ORA     A
+        JZ      PLC1
+        LXI     H,SKX           ;screen A's sketch panel
+        SHLD    WTAB+8
+        LXI     H,-SKH
+        JMP     PLC2
+PLC1:   LXI     H,0
+        SHLD    WTAB+8
+        CALL    VIEWY
+PLC2:   SHLD    WTAB+10
+        CALL    PBEG
+        LXI     H,WTAB
+        CALL    CZWIN
+        JMP     PEND
+;
+; WSIZE -- HL, DE = the window's width and height
+;
+WSIZE:  LDA     WKIND
+        ORA     A
+        JZ      WSZ1
+        LXI     H,SKW
+        LXI     D,SKH
+        RET
+WSZ1:   LHLD    WH
+        XCHG
+        LHLD    WW
+        RET
+;
+; VIEWY -- HL = the source Y of the text window's bottom raster
+;
+VIEWY:  LXI     H,LBASE
+        LDA     LTOP
+        SUB     M
+        ADI     NVIEW-1
+        CALL    ROWY
+        LDA     LFR
+        CMA
+        MOV     E,A
+        MVI     D,0FFH
+        INX     D
+        DAD     D
+        RET
+;
+; ROWY -- HL = the bottom raster of slot A: PTOP - (A+1)*ROWH
+;
+ROWY:   PUSH    B
+        PUSH    D
+        MOV     B,A
+        INR     B
+        LDA     ROWH
+        CMA
+        INR     A
+        MOV     E,A
+        MVI     D,0FFH
+        LHLD    PTOP
+RWY1:   DAD     D
+        DCR     B
+        JNZ     RWY1
+        POP     D
+        POP     B
+        RET
+;
+; RESHOW -- draw the lines the view needs, then place the window
+;
+RESHOW: CALL    ENSURE
+        JMP     PLACE
+;
+; ================= the text =================
+;
+; ENSURE -- have lines LTOP to LTOP+24 (and one more if LFR > 0) in the
+; panel, moving and drawing what it takes
+;
+ENSURE: LDA     TXTON
+        ORA     A
+        RZ
+        LDA     LFR             ;LLAST = the last line wanted
+        ORA     A
+        LDA     LTOP
+        JZ      ENS1
+        INR     A
+ENS1:   ADI     NVIEW-1
+        STA     LLAST
+        CALL    PBEG
+        GOVL
+        LDA     LTOP            ;above the panel's lines?
+        LXI     H,LBASE
+        CMP     M
+        JC      ENSUP
+        LDA     LLAST           ;or below what it can hold?
+        SUB     M
+        LXI     H,NSLOT
+        CMP     M
+        JC      ENSDR
+;
+; Down: LTOP becomes slot 0. MVD = LTOP - LBASE slots, a band at a time
+; from the top.
+;
+        LXI     H,LBASE
+        LDA     LTOP
+        SUB     M
+        STA     MVD
+        LXI     H,NDRAWN
+        CMP     M
+        JNC     ENSRS           ;none of them is still wanted
+        MOV     B,A             ;B = the band's height in slots
+        MOV     A,M
+        SUB     B
+        MOV     M,A             ;NDRAWN = the lines kept
+        MOV     C,A
+        XRA     A
+        STA     MVT             ;to slot 0, 1 band, ...
+EDN1:   MOV     A,C             ;min(kept - done, MVD) slots
+        CMP     B
+        JNC     EDN2
+        MOV     B,A
+EDN2:   LDA     MVT
+        MOV     E,A
+        LDA     MVD
+        ADD     E               ;from MVT + MVD
+        CALL    MVBAND
+        LDA     MVT
+        ADD     B
+        STA     MVT
+        MOV     A,C
+        SUB     B
+        MOV     C,A
+        JNZ     EDN1
+        LDA     LTOP
+        STA     LBASE
+        JMP     ENSDR
+;
+; Up: the new LBASE leaves room above LTOP for more of the same. The kept
+; lines go down MVD slots, a band at a time from the bottom; the lines
+; before them are then drawn.
+;
+ENSUP:  LDA     NSLOT           ;LBASE = max(0, LTOP - (NSLOT - 26))
+        SUI     NVIEW+1
+        MOV     B,A
+        LDA     LTOP
+        SUB     B
+        JNC     EUP1
+        XRA     A
+EUP1:   MOV     C,A             ;C = the new LBASE
+        LDA     LBASE
+        SUB     C
+        STA     MVD
+        MOV     B,A
+        MOV     A,C
+        STA     LBASE
+        LDA     NSLOT           ;the slots left for the kept lines
+        SUB     B
+        JC      ENSRS1
+        JZ      ENSRS1
+        LXI     H,NDRAWN
+        CMP     M
+        JC      EUP2
+        MOV     A,M
+EUP2:   ORA     A
+        JZ      ENSRS1
+        STA     MVT             ;MVT = the lines still to move
+        ADD     B
+        STA     NDRAWN
+EUP3:   LDA     MVT
+        CMP     B
+        JNC     EUP4
+        MOV     B,A
+EUP4:   SUB     B
+        STA     MVT
+        MOV     C,A             ;from slot MVT
+        LDA     MVD
+        ADD     C
+        MOV     E,A             ;to MVT + MVD
+        MOV     A,C
+        CALL    MVBAND
+        LDA     MVT
+        ORA     A
+        JNZ     EUP3
+        LDA     MVD             ;the lines above: slots MVD-1 to 0
+EUP5:   DCR     A
+        STA     MVT
+        CALL    TLINE
+        LDA     MVT
+        ORA     A
+        JNZ     EUP5
+        JMP     ENSDR
+;
+ENSRS:  LDA     LTOP            ;nothing to keep: start again
+        STA     LBASE
+ENSRS1: XRA     A
+        STA     NDRAWN
+;
+; Draw on from the last line drawn to LLAST
+;
+ENSDR:  LXI     H,NDRAWN
+        LDA     LBASE
+        ADD     M               ;the next line
+        MOV     B,A
+        LDA     LLAST
+        CMP     B
+        JC      ENSX
+        MOV     A,M
+        INR     M
+        CALL    TLINE
+        JMP     ENSDR
+ENSX:   JMP     PEND
+;
+; MVBAND -- copy B slots from slot A on to slot E on, on the overlay; on
+; screen B the picture too, so that sketches stay with the text.
+; Preserves BC.
+;
+MVBAND: PUSH    B
+        ADD     B               ;the bands' bottom slots
+        DCR     A
+        CALL    ROWY
+        SHLD    CTAB+2
+        MOV     A,E
+        ADD     B
+        DCR     A
+        CALL    ROWY
+        SHLD    CDY
+        LXI     H,0
+        SHLD    CTAB
+        LDA     ROWH            ;DY = B * ROWH - 1
+        MOV     E,A
+        MVI     D,0
+        DCX     H
+MVB1:   DAD     D
+        DCR     B
+        JNZ     MVB1
+        SHLD    CTAB+6
+        LHLD    WW
+        DCX     H
+        SHLD    CTAB+4
+        CALL    MVB2
+        LDA     TWOBUF
+        ORA     A
+        JNZ     MVB3
+        GFRAME
+        CALL    MVB2
+        GOVL
+MVB3:   POP     B
+        RET
+MVB2:   LHLD    CDY
+        XCHG
+        LXI     H,0
+        CALL    CZMOVE
+        LXI     H,CTAB
+        MVI     A,CPNORM
+        JMP     CZGCPY
+;
+; TLINE -- draw slot A's document line in it (on the overlay): the slot
+; cleared, then the text
+;
+TLINE:  PUSH    B
+        MOV     B,A
+        CALL    ROWY
+        SHLD    TLY
+        GCOLOR  OVCLR
+        LHLD    TLY
+        XCHG
+        LXI     H,0
+        CALL    CZMOVE
+        LDA     ROWH            ;DE = its top raster
+        DCR     A
+        MOV     L,A
+        MVI     H,0
+        DAD     D
+        XCHG
+        LHLD    WW
+        DCX     H
+        CALL    CZFRCT
+        GCOLOR  OVSET
+        LDA     LBASE           ;the line's text
+        ADD     B
+        LXI     H,NDOC
+        CMP     M
+        JNC     TLN9
+        MOV     L,A
+        MVI     H,0
+        DAD     H
+        LXI     D,LPTR
+        DAD     D
+        CALL    CZLDW           ;DE = the text
+        PUSH    D
+        LHLD    SZFONT
+        CALL    CZTFNT
+        LDA     PADY
+        MOV     E,A
+        MVI     D,0
+        LHLD    TLY
+        DAD     D
+        SHLD    TLY
+        LDA     LMARG
+        MOV     L,A
+        MVI     H,0
+        SHLD    TLX
+        POP     H
+        CALL    TCELLS
+TLN9:   POP     B
+        RET
+;
+; TCELLS -- draw the 0-ended text at HL from TLX, TLY on, a cell every
+; COLW, each glyph row ZOOMY+1 rasters high. CZTSTR scales text alike both
+; ways, which 80 columns leave no room for, so this sends the glyphs
+; itself: the font's cells unpacked into the pattern RAM (CZTXT.Z88 has
+; the format) and drawn with PTN. A blank only moves on.
+;
+TCELLS: PUSH    H
+        GCMODE  CMCL1
+        LDA     CZTST+11        ;the scan window: the font's cell
+        DCR     A
+        STA     TSC+2
+        MOV     L,A
+        LDA     CZTST+12
+        DCR     A
+        STA     TSC+3
+        INR     A
+        MOV     H,A
+        LDA     ZOOMY
+        STA     TSC+5
+        ORA     A
+        MOV     A,H
+        JZ      TCL1
+        ADD     A               ;(ZOOMY is 0 or 1)
+TCL1:   DCR     A
+        MOV     H,A
+        SHLD    TPSZ            ;PTN's size
+        LXI     H,TSC
+        CALL    CZPSCN
+        POP     H
+TCL2:   MOV     A,M
+        INX     H
+        ORA     A
+        JZ      TCL9
+        SUI     ' '
+        JZ      TCL5
+        PUSH    H
+        MOV     B,A             ;DE = its glyph
+        LDA     CZTST+15
+        MOV     E,A
+        MVI     D,0
+        LHLD    CZTST+16
+TCL3:   DAD     D
+        DCR     B
+        JNZ     TCL3
+        XCHG
+        CALL    GLYPH
+        LXI     H,0             ;the pattern pointer to 0,0
+        MVI     A,5
+        CALL    CZWPR
+        LHLD    TLY
+        XCHG
+        LHLD    TLX
+        CALL    CZMOVE
+        LHLD    TPSZ
+        XRA     A
+        CALL    CZPTN
+        POP     H
+TCL5:   PUSH    H
+        LDA     COLW
+        MOV     E,A
+        MVI     D,0
+        LHLD    TLX
+        DAD     D
+        SHLD    TLX
+        POP     H
+        JMP     TCL2
+TCL9:   GMODE   0
+        JMP     CZPDEF
+;
+; GLYPH -- the glyph at DE to the pattern RAM, blank rows above it
+;
+GLYPH:  CALL    CZSYNC
+        LXI     H,1800H         ;WPTN, from row 0, the cell's rows
+        CALL    CZPUTW
+        LDA     CZTST+12
+        MOV     L,A
+        MVI     H,0
+        CALL    CZPUTW
+        MVI     C,1             ;no bits read yet
+        LDA     CZTST+14
+        MOV     B,A
+GLY1:   LXI     H,0             ;L = the row, H = the column's bit
+        LDA     CZTST+13
+        STA     GLW
+        INR     H
+GLY2:   MOV     A,C             ;CY = the next bit
+        CPI     1
+        JNZ     GLY3
+        LDAX    D
+        INX     D
+        STC
+GLY3:   RAR                     ;(CY = 0 here unless a byte was read)
+        MOV     C,A
+        JNC     GLY4
+        MOV     A,L
+        ORA     H
+        MOV     L,A
+GLY4:   MOV     A,H
+        ADD     A
+        MOV     H,A
+        LDA     GLW
+        DCR     A
+        STA     GLW
+        JNZ     GLY2
+        MVI     H,0
+        CALL    CZPUTW
+        DCR     B
+        JNZ     GLY1
+        LDA     CZTST+14
+        MOV     B,A
+        LDA     CZTST+12
+        SUB     B
+        RZ
+        MOV     B,A
+        LXI     H,0
+GLY5:   CALL    CZPUTW
+        DCR     B
+        JNZ     GLY5
+        RET
+;
+; ================= keys both screens share =================
+;
+; WKEY -- act on key A. CY if it isn't one of these.
+;
+WKEY:   CPI     '0'
+        JC      WKY1
+        CPI     '8'
+        JNC     WKY1
+        SUI     '0'             ;0-7: the pen's hue
+        STA     INKH
+        ORA     A               ;(NC)
+        RET
+WKY1:   LXI     H,WKEYS
+;
+; DISP -- key A in the table at HL (DB key, DW routine; DB 0 ends it): call
+; the routine with the crosshair off, NC; or CY, not there
+;
+DISP:   MOV     B,A
+DSP1:   MOV     A,M
+        INX     H
+        ORA     A
+        STC
+        RZ
+        CMP     B
+        JZ      DSP2
+        INX     H
+        INX     H
+        JMP     DSP1
+DSP2:   CALL    CZLDW           ;DE = the routine
+        PUSH    D
+        CALL    CUROFF
+        POP     H
+        CALL    GOHL
+        CALL    CURON
+        ORA     A
+        RET
+GOHL:   PCHL
+;
+WKEYS:  DB      'V'
+        DW      KWIN
+        DB      'W'
+        DW      KUP
+        DB      'S'
+        DW      KDOWN
+        DB      'A'
+        DW      KLEFT
+        DB      'D'
+        DW      KRIGHT
+        DB      'T'
+        DW      KTEXT
+        DB      'N'
+        DW      KNEXT
+        DB      'U'
+        DW      KPREV
+        DB      '>'
+        DW      KPGDN
+        DB      '<'
+        DW      KPGUP
+        DB      'M'
+        DW      KSMTH
+        DB      'I'
+        DW      KPENU
+        DB      'K'
+        DW      KPEND
+        DB      'J'
+        DW      KPENL
+        DB      'L'
+        DW      KPENR
+        DB      'P'
+        DW      KPOLY
+        DB      'X'
+        DW      KCLRSK
+        DB      'O'
+        DW      KOVL
+        DB      'G'
+        DW      KGRID
+        DB      'H'
+        DW      KHELP
+        DB      0
+;
+; V -- the window on / off
+;
+KWIN:   LDA     CZWINF
+        ORA     A
+        JZ      CZWON
+        JMP     CZWOFF
+;
+; W S A D -- move it, inside the screen
+;
+KUP:    CALL    WSIZE           ;DE = h
+        LXI     H,768
+        CALL    HLMDE           ;the highest Y
+        XCHG
+        LHLD    WINY
+        LXI     B,STEPY
+        DAD     B
+        CALL    HLMIN
+        SHLD    WINY
+        JMP     PLACE
+KDOWN:  LHLD    WINY
+        LXI     D,-STEPY
+        CALL    DOWN0
+        SHLD    WINY
+        JMP     PLACE
+KRIGHT: CALL    WSIZE           ;HL = w
+        XCHG
+        LXI     H,1024
+        CALL    HLMDE
+        XCHG
+        LHLD    WINX
+        LXI     B,STEPX
+        DAD     B
+        CALL    HLMIN
+        SHLD    WINX
+        JMP     PLACE
+KLEFT:  LHLD    WINX
+        LXI     D,-STEPX
+        CALL    DOWN0
+        SHLD    WINX
+        JMP     PLACE
+;
+; HLMDE -- HL = HL - DE.  HLMIN -- HL = the smaller of HL, DE.
+; DOWN0 -- HL = HL + DE (DE < 0), but not below 0
+;
+HLMDE:  MOV     A,L
+        SUB     E
+        MOV     L,A
+        MOV     A,H
+        SBB     D
+        MOV     H,A
+        RET
+HLMIN:  MOV     A,E             ;DE - HL
+        SUB     L
+        MOV     A,D
+        SBB     H
+        RNC
+        XCHG
+        RET
+DOWN0:  DAD     D
+        RC
+        LXI     H,0
+        RET
+;
+; WFIT -- WINX, WINY back inside the screen after a change of size
+;
+WFIT:   CALL    WSIZE
+        PUSH    D
+        XCHG
+        LXI     H,1024
+        CALL    HLMDE
+        XCHG
+        LHLD    WINX
+        CALL    HLMIN
+        SHLD    WINX
+        POP     D
+        LXI     H,768
+        CALL    HLMDE
+        XCHG
+        LHLD    WINY
+        CALL    HLMIN
+        SHLD    WINY
+        RET
+;
+; T -- screen A: the text panel or the sketch panel in the window;
+; screen B: the text on the window's overlay, or none
+;
+KTEXT:  LDA     TWOBUF
+        ORA     A
+        JZ      KTX1
+        LDA     WKIND
+        XRI     1
+        STA     WKIND
+        CALL    PENMID
+        CALL    WFIT
+        JMP     PLACE
+KTX1:   LDA     TXTON
+        XRI     1
+        STA     TXTON
+        CALL    CLRTXT
+        JMP     RESHOW
+;
+; CLRTXT -- the text off the panel's overlay (screen B)
+;
+CLRTXT: CALL    PBEG
+        GOVL
+        GCOLOR  OVCLR
+        GMOVE   0,-256
+        GFRECT  1023,767
+        CALL    PEND
+        JMP     LRESET
+;
+; N U -- a line down, a line up; > < -- a page (24 lines); M -- smooth
+;
+KNEXT:  CALL    LMAX
+        LXI     H,LTOP
+        CMP     M
+        RZ
+        LDA     SMOOTH
+        ORA     A
+        JZ      KNX2
+        MVI     A,1             ;a raster at a time
+KNX1:   STA     LFR
+        CALL    RESHOW
+        LDA     LFR
+        INR     A
+        LXI     H,ROWH
+        CMP     M
+        JC      KNX1
+        XRA     A
+        STA     LFR
+KNX2:   LXI     H,LTOP
+        INR     M
+        JMP     RESHOW
+KPREV:  LXI     H,LTOP
+        MOV     A,M
+        ORA     A
+        RZ
+        DCR     M
+        LDA     SMOOTH
+        ORA     A
+        JZ      RESHOW
+        LDA     ROWH
+KPV1:   DCR     A
+        STA     LFR
+        CALL    RESHOW
+        LDA     LFR
+        ORA     A
+        JNZ     KPV1
+        RET
+KPGDN:  CALL    LMAX
+        MOV     B,A
+        LDA     LTOP
+        ADI     NVIEW-1
+        CMP     B
+        JC      KPD1
+        MOV     A,B
+KPD1:   STA     LTOP
+        JMP     RESHOW
+KPGUP:  LDA     LTOP
+        SUI     NVIEW-1
+        JNC     KPD1
+        XRA     A
+        JMP     KPD1
+KSMTH:  LDA     SMOOTH
+        XRI     1
+        STA     SMOOTH
+        RET
+LMAX:   LDA     NDOC            ;A = the last LTOP
+        SUI     NVIEW
+        RET
+;
+; X -- screen A's sketch panel empty (screen B has its own X)
+;
+KCLRSK: CALL    PBEG
+        CALL    FLDSK
+        JMP     PEND
+;
+; O -- every overlay on / off, the window's too (MODE OLEN)
+;
+KOVL:   LDA     CZMREG
+        ANI     MDOLEN
+        JZ      CZOVON
+        JMP     CZOVOF
+;
+; G H -- the grid, the help, on the base screen's overlay
+;
+KGRID:  LXI     H,GRDF
+        JMP     KHLP1
+KHELP:  LXI     H,HUDF
+KHLP1:  MOV     A,M
+        XRI     1
+        MOV     M,A
+;
+; DOOV -- the base screen's overlay afresh, in both buffers when there are
+; two. OVRST = 1 tells screen A its tracking box is gone.
+;
+DOOV:   LDA     CZDRB
+        STA     SAVB2
+        XRA     A
+        CALL    CZDRWB
+        CALL    BASEOV
+        LDA     TWOBUF
+        ORA     A
+        JZ      DOV1
+        MVI     A,1
+        CALL    CZDRWB
+        CALL    BASEOV
+DOV1:   MVI     A,1
+        STA     OVRST
+        LDA     SAVB2
+        JMP     CZDRWB
+;
+BASEOV: CALL    CZOCLS
+        GOVL
+        GCOLOR  OVSET
+        LDA     GRDF
+        ORA     A
+        JZ      BOV3
+        LXI     H,64            ;a line every 64 pixels
+BOV1:   LXI     D,0
+        CALL    CZMOVE
+        LXI     D,768
+        CALL    CZLINE
+        LXI     D,64
+        DAD     D
+        MOV     A,H
+        CPI     4
+        JC      BOV1
+        LXI     D,64
+BOV2:   LXI     H,0
+        CALL    CZMOVE
+        LXI     H,1024
+        CALL    CZLINE
+        LXI     H,64
+        DAD     D
+        XCHG
+        MOV     A,D
+        CPI     3
+        JC      BOV2
+BOV3:   LDA     HUDF
+        ORA     A
+        JZ      BOV4
+        LHLD    HUDP
+        CALL    TITLES
+BOV4:   GFRAME
+        RET
+;
+; TITLES -- the 0-ended lines at HL (an empty one ends them) from 16,744
+; down, the first at scale 2
+;
+TITLES: PUSH    H
+        GFONT   CZF11
+        GTATTR  2,0,0
+        GTPOS   16,742
+        POP     H
+        CALL    STRZ
+        PUSH    H
+        GTPOS   16,722
+        GTATTR  1,0,0
+        POP     H
+TTL1:   MOV     A,M
+        ORA     A
+        RZ
+        CALL    STRZ
+        CALL    CZTNL
+        JMP     TTL1
+;
+; STRZ -- draw the 0-ended string at HL at the pen; HL past it
+;
+STRZ:   PUSH    H
+        MVI     B,0
+STZ1:   MOV     A,M
+        INX     H
+        INR     B
+        ORA     A
+        JNZ     STZ1
+        DCR     B
+        XTHL
+        CALL    CZTSTR
+        POP     H
+        RET
+;
+; ================= sketching =================
+;
+; TARGET -- where the pen draws: TBF the buffer, TOV 1 for the overlay,
+; TOX,TOY the origin, TWD,THT the size
+;
+TARGET: XRA     A
+        STA     TBF
+        STA     TOV
+        LXI     H,SKX
+        SHLD    TOX
+        LXI     H,-SKH
+        SHLD    TOY
+        LXI     H,SKW-16
+        SHLD    TWD
+        LXI     H,SKH-24        ;(its title line is out of reach)
+        SHLD    THT
+        LDA     TWOBUF
+        ORA     A
+        RNZ                     ;screen A: always its sketch panel
+        LXI     H,0
+        SHLD    TOX
+        SHLD    TOY
+        LDA     TGTN
+        ANI     1
+        STA     TOV
+        LDA     TGTN
+        ANI     2
+        LXI     H,1024
+        SHLD    TWD
+        LXI     H,768
+        SHLD    THT
+        RNZ                     ;the base screen
+        INR     A
+        STA     TBF
+        CALL    VIEWY           ;the window: what it shows now
+        SHLD    TOY
+        LHLD    WW
+        LXI     D,-16
+        DAD     D
+        SHLD    TWD
+        LHLD    WH
+        SHLD    THT
+        RET
+;
+; PENMID -- the pen to the middle of its target
+;
+PENMID: CALL    TARGET
+        LHLD    TWD
+        CALL    HALF
+        SHLD    PENX
+        LHLD    THT
+        CALL    HALF
+        SHLD    PENY
+        RET
+HALF:   ORA     A
+        MOV     A,H
+        RAR
+        MOV     H,A
+        MOV     A,L
+        RAR
+        ANI     0F8H
+        MOV     L,A
+        RET
+;
+; TBEG -- draw on the target, in the pen's color. PEND ends it.
+;
+TBEG:   LDA     CZDRB
+        STA     SAVB
+        LDA     TBF
+        CALL    CZDRWB
+        LDA     TOV
+        ORA     A
+        JZ      TBG1
+        GOVL
+        GCOLOR  OVSET
+        RET
+TBG1:   LDA     INKH
+        RRC
+        RRC
+        RRC
+        ORI     BRIGHT
+        JMP     CZCOL
+;
+; PENAT -- HL, DE = the pen in its buffer's coordinates
+;
+PENAT:  LHLD    TOY
+        XCHG
+        LHLD    PENY
+        DAD     D
+        PUSH    H
+        LHLD    TOX
+        XCHG
+        LHLD    PENX
+        DAD     D
+        POP     D
+        RET
+;
+; CURON / CUROFF -- the crosshair at the pen, on the target buffer's overlay
+;
+CURON:  LDA     TWOBUF          ;screen A: only with the sketch panel shown
+        ORA     A
+        JZ      CRN1
+        LDA     WKIND
+        ORA     A
+        RZ
+CRN1:   LDA     CURS
+        ORA     A
+        RNZ
+        CALL    TARGET
+        CALL    PENAT
+        SHLD    CURX
+        XCHG
+        SHLD    CURY
+        LDA     TBF
+        STA     CURB
+        MVI     A,1
+        JMP     CROSS
+CUROFF: LDA     CURS
+        ORA     A
+        RZ
+        XRA     A
+CROSS:  STA     CURS
+        LDA     CZDRB
+        STA     SAVB
+        LDA     CURB
+        CALL    CZDRWB
+        GOVL
+        GCOLOR  OVSET
+        GMODE   OMEOR
+        CALL    CURAT
+        LXI     B,-7
+        DAD     B
+        CALL    CZMOVE
+        LXI     B,15
+        DAD     B
+        CALL    CZLINE
+        CALL    CURAT
+        XCHG
+        LXI     B,-7
+        DAD     B
+        XCHG
+        CALL    CZMOVE
+        XCHG
+        LXI     B,15
+        DAD     B
+        XCHG
+        CALL    CZLINE
+        GMODE   0
+        JMP     PEND
+CURAT:  LHLD    CURY
+        XCHG
+        LHLD    CURX
+        RET
+;
+; I K J L -- the pen up, down, left, right, drawing a line
+;
+KPENU:  LXI     D,PENS
+        JMP     KPNV
+KPEND:  LXI     D,-PENS
+KPNV:   CALL    TARGET
+        LHLD    THT
+        MOV     B,H
+        MOV     C,L
+        LXI     H,PENY
+        JMP     KPNM
+KPENR:  LXI     D,PENS
+        JMP     KPNH
+KPENL:  LXI     D,-PENS
+KPNH:   CALL    TARGET
+        LHLD    TWD
+        MOV     B,H
+        MOV     C,L
+        LXI     H,PENX
+KPNM:   PUSH    H               ;(HL) + DE, if 0 <= it < BC
+        MOV     A,M
+        INX     H
+        MOV     H,M
+        MOV     L,A
+        DAD     D
+        XCHG
+        POP     H
+        MOV     A,D
+        ORA     A
+        RM
+        MOV     A,E
+        SUB     C
+        MOV     A,D
+        SBB     B
+        RNC
+        PUSH    D
+        PUSH    H
+        CALL    TBEG
+        CALL    PENAT
+        CALL    CZMOVE
+        POP     H
+        POP     D
+        MOV     M,E
+        INX     H
+        MOV     M,D
+        CALL    PENAT
+        CALL    CZLINE
+        CALL    CZDOT           ;(ALINE leaves its end point out)
+        JMP     PEND
+;
+; P -- a random shape in the target, the pen's hue moving on
+;
+KPOLY:  CALL    TARGET
+        CALL    TBEG
+        CALL    RAND
+        MOV     A,H
+        ANI     3
+        ADI     4
+        MOV     C,A             ;size 4-7: radius 32-56
+        MOV     A,L
+        ANI     7
+        CPI     NSHAPE
+        JC      KPL1
+        SUI     NSHAPE
+KPL1:   MOV     B,A
+        PUSH    B
+        LHLD    THT             ;its centre, 64 clear of the edges
+        CALL    RANDIN
+        XCHG
+        LHLD    TOY
+        DAD     D
+        PUSH    H
+        LHLD    TWD
+        CALL    RANDIN
+        XCHG
+        LHLD    TOX
+        DAD     D
+        POP     D
+        POP     B
+        MOV     A,B
+        PUSH    B
+        PUSH    D
+        PUSH    H
+        CALL    SHAPE
+        POP     H
+        POP     D
+        POP     B
+        DCR     C               ;and one inside it
+        DCR     C
+        MOV     A,B
+        CALL    SHAPE
+        LDA     INKH
+        INR     A
+        ANI     7
+        STA     INKH
+        JMP     PEND
+;
+; RANDIN -- HL = 64 + random below HL-128
+;
+RANDIN: LXI     D,-128
+        DAD     D
+        XCHG
+        CALL    RAND
+        MOV     A,H
+        ANI     3
+        MOV     H,A
+RDN1:   MOV     A,L
+        SUB     E
+        MOV     A,H
+        SBB     D
+        JC      RDN2
+        CALL    HLMDE
+        JMP     RDN1
+RDN2:   LXI     D,64
+        DAD     D
+        RET
+;
+; SHAPE -- outline A (0 to NSHAPE-1) centred on HL,DE, its radius 8 * C, in
+; the drawing color. Clobbers everything.
+;
+SHAPE:  SHLD    SHX
+        XCHG
+        SHLD    SHY
+        CPI     NSHAPE-1
+        JNZ     SHP1
+        XCHG                    ;the last one: a circle
+        CALL    CZMOVE
+        MOV     L,C
+        MVI     H,0
+        DAD     H
+        DAD     H
+        DAD     H
+        JMP     CZCRCL
+SHP1:   ADD     A               ;HL = its unit points
+        MOV     E,A
+        MVI     D,0
+        LXI     H,SHTAB
+        DAD     D
+        CALL    CZLDW
+        XCHG
+        MOV     A,M
+        INX     H
+        STA     SHPTS
+        MOV     B,A
+        XCHG                    ;DE = the unit points
+        LXI     H,SHPTS+2
+SHP2:   PUSH    B
+        PUSH    H
+        LHLD    SHX
+        CALL    SHSC
+        MOV     B,H
+        MOV     C,L
+        POP     H
+        MOV     M,C
+        INX     H
+        MOV     M,B
+        INX     H
+        POP     B
+        PUSH    B
+        PUSH    H
+        LHLD    SHY
+        CALL    SHSC
+        MOV     B,H
+        MOV     C,L
+        POP     H
+        MOV     M,C
+        INX     H
+        MOV     M,B
+        INX     H
+        POP     B
+        DCR     B
+        JNZ     SHP2
+        LXI     H,SHPTS
+        MOV     A,M
+        CPI     2
+        JZ      CZPLL           ;two points: a line
+        JMP     CZPLG
+;
+; SHSC -- HL += C times the signed byte at DE; DE += 1
+;
+SHSC:   LDAX    D
+        INX     D
+        PUSH    D
+        MOV     E,A
+        MVI     D,0
+        ORA     A
+        JP      P,SHS1          ;(jump if plus)
+        MVI     D,0FFH
+SHS1:   DAD     D
+        DCR     C
+        JNZ     SHS1
+        POP     D
+        RET
+;
+NSHAPE  EQU     7
+SHTAB:  DW      SHTRI,SHSQR,SHHEX,SHDIA,SHLIN,SHPEN
+SHTRI:  DB      3, 0,8, -7,-4, 7,-4
+SHSQR:  DB      4, -6,-6, 6,-6, 6,6, -6,6
+SHHEX:  DB      6, 8,0, 4,7, -4,7, -8,0, -4,-7, 4,-7
+SHDIA:  DB      4, 8,0, 0,5, -8,0, 0,-5
+SHLIN:  DB      2, -8,-3, 8,3
+SHPEN:  DB      5, 0,8, -8,2, -5,-6, 5,-6, 8,2
+;
+; ================= the text sizes =================
+;
+; Font; column and row pitch; vertical zoom - 1; left margin; rasters
+; under the cell; window width, height (25 rows); slots in 1024 rasters.
+; A window is wider than its 80 columns by 16 a side or more: altairsim
+; shows it a 16-pixel fetch narrower than it asks for.
+;
+SZTAB:  DW      CZF8
+        DB      8,8,0,16,0
+        DW      672,200
+        DB      128
+        DW      CZF11
+        DB      9,11,0,16,0
+        DW      752,275
+        DB      93
+        DW      CZF8
+        DB      8,16,1,16,0
+        DW      672,400
+        DB      64
+        DW      CZF11
+        DB      9,22,1,16,0
+        DW      752,550
+        DB      46
+        DW      CZF11
+        DB      12,30,1,32,4
+        DW      1024,750
+        DB      34
+SZLEN   EQU     12
+;
+SZROW:
+SZFONT: DW      0
+COLW:   DB      0
+ROWH:   DB      0
+ZOOMY:  DB      0
+LMARG:  DB      0
+PADY:   DB      0
+WW:     DW      0
+WH:     DW      0
+NSLOT:  DB      0
+;
+TSIZE:  DB      0               ;the SZTAB row
+WKIND:  DB      0               ;1: screen A's sketch panel in the window
+WINX:   DW      0
+WINY:   DW      0
+TWOBUF: DB      0               ;1: screen A, two buffers
+HUDP:   DW      0               ;the help's lines
+GRDF:   DB      0
+HUDF:   DB      0
+OVRST:  DB      0
+TXTON:  DB      0
+SMOOTH: DB      0
+PTOP:   DW      0
+LTOP:   DB      0
+LFR:    DB      0
+LBASE:  DB      0
+NDRAWN: DB      0
+LLAST:  DB      0
+MVD:    DB      0
+MVT:    DB      0
+SAVB:   DB      0
+SAVB2:  DB      0
+WTAB:   DS      12
+CTAB:   DS      8               ;CZGCPY's Xs, Ys, DX, DY
+CDY:    DW      0
+TLX:    DW      0
+TLY:    DW      0
+TSC:    DB      0,0,0,0,0,0
+TPSZ:   DW      0
+GLW:    DB      0
+TGTN:   DB      0               ;screen B's target: +1 overlay, +2 base
+TBF:    DB      0
+TOV:    DB      0
+TOX:    DW      0
+TOY:    DW      0
+TWD:    DW      0
+THT:    DW      0
+PENX:   DW      0
+PENY:   DW      0
+INKH:   DB      0
+CURS:   DB      0
+CURX:   DW      0
+CURY:   DW      0
+CURB:   DB      0
+SHX:    DW      0
+SHY:    DW      0
+SHPTS:  DW      0               ;DW n, then n points
+        DS      24
+LPTR:   DS      2*80            ;the document's lines
+;

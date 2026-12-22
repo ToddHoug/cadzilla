@@ -90,9 +90,9 @@ adapter is replaced, tell the owner and update it.
   disk reaches the Altair only by this copy-and-restart.
 - **Never run it while altairsim has the same image mounted**; both would
   write it.
-- **The Altair is an 8080.** Z80 builds (z88demo, cgfxdemo) fail on
+- **The Altair is an 8080.** Z80 builds (cgfxdemo) fail on
   it, so serve the 8080 demo machine's disk (`demodisk/8080/CZ8080.DSK`, which
-  leaves them off), not the Z80 one (memory `real-altair-is-8080`).
+  leaves it off), not the Z80 one (memory `real-altair-is-8080`).
 - Copy the image back (`cp demodisk/ALTAIR.DSK ...`) only if files written on
   the Altair are wanted.
 - A hang shows as the server's track/command freezing with no console output

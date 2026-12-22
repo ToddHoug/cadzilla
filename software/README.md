@@ -104,7 +104,7 @@ tools/z88dk/z88build.sh software/z88dk/<name>      # -> build/<NAME>.COM
 |---|---|
 | [`cz88gfx`](z88dk/cz88gfx/README.md) | The cz88gfx graphics library: czgfx's routines and macros for z80asm, plus C bindings for zcc |
 | `zhello` | A hello program: the starting point for z88dk projects |
-| `z88demo` | gfxdemo ported to z80asm and cz88gfx, running on a Z80 |
+| [`z88demo`](z88dk/z88demo/README.md) | cz88gfx's demo, from a menu: gfxdemo's ten screens, a double-buffered CADzilla attacking a city, and a workbench for the window screen and the overlay. Runs on an 8080 |
 
 ### `zcc/` — z88dk zcc (C)
 
@@ -121,7 +121,7 @@ tools/z88dk/zccbuild.sh software/zcc/<name>        # -> build/<NAME>.COM
 | Project | What it is |
 |---|---|
 | `chello` | A hello program in C. An assembly module helps it report the CPU it was built for and the one it is running on |
-| `cgfxdemo` | z88demo ported to C. It produces exactly the same pixels |
+| `cgfxdemo` | z88demo's ten still screens ported to C. It produces exactly the same pixels |
 | `cgsxdemo` | A GSX-80 client in C that draws through the `ddcz` driver |
 | [`dxfview`](zcc/dxfview/README.md) | An AutoCAD Release 10 DXF viewer, with 2D and 3D views. Zooming and panning redraw in seconds from a display list kept in the board's spare video memory. Comes with two vintage Space Shuttle drawings |
 

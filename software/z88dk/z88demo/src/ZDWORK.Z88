@@ -1,0 +1,151 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; ZDWORK.Z88 -- Z88DEMO screen B: the window workbench (one buffer)
+;
+; Screen 2's picture is in buffer 0, and all of buffer 1 is the window's
+; panel, so the window can be as big as the screen: 80 x 25 text in five
+; sizes (Z), scrolled in the window. The pen and the polygons draw on any
+; of four planes (C): the window's picture or overlay, the base screen's
+; picture or overlay. Drawing on one never touches the others.
+;
+        INCLUDE "CZ88GFX.INC"
+;
+        PUBLIC  SCRWRK
+        EXTERN  PRINT,GETKEY,SCR2
+        EXTERN  WSETUP,WKEY,SETSZ,PLACE,RESHOW,DOOV,DISP,CURON,WFIT
+        EXTERN  PENMID,CLRTXT,FLDPAN
+        EXTERN  TSIZE,WINX,WINY,TWOBUF,HUDP,TGTN
+;
+        SECTION code_user
+;
+SCRWRK: CALL    SCR2            ;the picture
+        LXI     H,HUDWRK
+        SHLD    HUDP
+        XRA     A
+        STA     TWOBUF
+        MVI     A,2             ;8 x 16
+        STA     TSIZE
+        LXI     H,176
+        SHLD    WINX
+        LXI     H,184
+        SHLD    WINY
+        CALL    WSETUP
+        CALL    DOOV
+        GOVON
+        CALL    PLACE
+        GWINON
+        CALL    RESHOW
+        CALL    CURON
+        CALL    SAY
+;
+WRKLP:  CALL    GETKEY
+        CPI     'Q'
+        RZ
+        CPI     1BH
+        RZ
+        CPI     03H
+        RZ
+        CPI     ','             ;< and > unshifted
+        JNZ     WRK1
+        MVI     A,'<'
+WRK1:   CPI     '.'
+        JNZ     WRK2
+        MVI     A,'>'
+WRK2:   STA     KEYSV
+        LXI     H,BKEYS
+        CALL    DISP
+        JNC     WRKLP
+        LDA     KEYSV
+        CALL    WKEY
+        JMP     WRKLP
+;
+BKEYS:  DB      'Z'
+        DW      KSIZE
+        DB      'C'
+        DW      KTGT
+        DB      'X'
+        DW      KCLR
+        DB      0
+;
+; Z -- the next text size
+;
+KSIZE:  LDA     TSIZE
+        INR     A
+        CPI     5
+        JC      KSZ1
+        XRA     A
+KSZ1:   STA     TSIZE
+        CALL    SETSZ
+        CALL    WFIT
+        LDA     TSIZE           ;the biggest: flush with the top
+        CPI     4
+        JNZ     KSZ2
+        LXI     H,18
+        SHLD    WINY
+KSZ2:   CALL    PLACE
+        CALL    RESHOW
+        JMP     SAY
+;
+; C -- the next target
+;
+KTGT:   LDA     TGTN
+        INR     A
+        ANI     3
+        STA     TGTN
+        CALL    PENMID
+;
+; SAY -- the size and the target, on the console
+;
+SAY:    LXI     D,MSAY
+        CALL    PRINT
+        LDA     TSIZE
+        LXI     H,SZMSG
+        CALL    PICK
+        LXI     D,MSAY2
+        CALL    PRINT
+        LDA     TGTN
+        LXI     H,TGMSG
+PICK:   MOV     E,A             ;print the A'th string in the table at HL
+        MVI     D,0
+        DAD     D
+        DAD     D
+        CALL    CZLDW
+        JMP     PRINT
+;
+; X -- clear the target
+;
+KCLR:   LDA     TGTN
+        ORA     A
+        JZ      KCL0
+        DCR     A
+        JZ      KCL1
+        DCR     A
+        JZ      SCR2            ;the base picture
+        JMP     DOOV            ;the base overlay
+KCL0:   CALL    FLDPAN          ;the window's picture (and its text again)
+        JMP     RESHOW
+KCL1:   CALL    CLRTXT          ;its overlay (likewise)
+        JMP     RESHOW
+;
+SZMSG:  DW      MSZ0,MSZ1,MSZ2,MSZ3,MSZ4
+MSZ0:   DB      "8x8 text, window 672 x 200$"
+MSZ1:   DB      "9x11 text, window 752 x 275$"
+MSZ2:   DB      "8x16 text, window 672 x 400$"
+MSZ3:   DB      "9x22 text, window 752 x 550$"
+MSZ4:   DB      "12x30 text, window 1024 x 750$"
+TGMSG:  DW      MTG0,MTG1,MTG2,MTG3
+MTG0:   DB      "the window's picture",0DH,0AH,"$"
+MTG1:   DB      "the window's overlay",0DH,0AH,"$"
+MTG2:   DB      "the base picture",0DH,0AH,"$"
+MTG3:   DB      "the base overlay",0DH,0AH,"$"
+MSAY:   DB      0DH,0AH,"  $"
+MSAY2:  DB      "; drawing on $"
+;
+HUDWRK: DB      "Window workbench: one buffer, any size of window",0
+        DB      "V window on/off   W A S D move it   Z size   T its text   N U line   < > page   M smooth",0
+        DB      "C draw on: window picture, window overlay, base picture, base overlay   X clear it",0
+        DB      "I J K L pen   0-7 its color   P polygon   O overlays   G grid   H help   Q menu",0
+        DB      0
+KEYSV:  DB      0
+;

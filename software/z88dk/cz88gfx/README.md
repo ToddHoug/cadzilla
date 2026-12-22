@@ -36,7 +36,9 @@ differ from czgfx 1.0 in WPTN's count (words, not bytes; see the release
 table below), as czgfx 1.1 does.
 
 `software/z88dk/z88demo/` is the worked example: gfxdemo's ten screens ported line
-for line, built for the Z80. Each screen's frame, palette and overlay are
+for line, built for the 8080, plus two interactive screens that use double
+buffering, the window screen and the overlay. Each still
+screen's frame, palette and overlay are
 identical, pixel for pixel, to gfxdemo's (czgfx on the 8080).
 `software/zcc/cgfxdemo/` is the same ten screens in C, again identical pixel for
 pixel, on the Z80 and the 8080. The user guide, `docs/cz88gfx-guide.pdf`,

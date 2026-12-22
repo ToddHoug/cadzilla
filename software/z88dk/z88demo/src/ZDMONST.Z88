@@ -1,0 +1,1204 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; ZDMONST.Z88 -- Z88DEMO screen A: CADzilla attacks (double buffering)
+;
+; The monster walks behind a row of buildings, one buffer shown while the
+; next frame is drawn on the other (GFLIP). It breathes vectors and
+; polygons, and a building they hit turns to wireframe.
+;
+; The poses (ZILLA.INC, from tools/mkzilla.py) are drawn once, 4 x 4 pixels
+; a cell, side by side in buffer 1's free rasters: pose n at X n*192, Y -192
+; to -1 there, which is Y - 1024 seen from buffer 0. A frame copies one with
+; GCOPY, mirrored to face left. The text and sketch panels the window shows
+; are in buffer 0's free rasters (ZDWIN.Z88).
+;
+; A frame (FRAME) repairs what the hidden buffer showed two frames ago and
+; draws the new positions, back to front:
+;   - the old breath, and what the pose uncovers, filled with sky
+;   - the pose (its box is opaque: sky round the monster)
+;   - the buildings anything above touched (DLO..DHI)
+;   - the new breath, and the tracking box on the buffer's own overlay
+; So each buffer has its own record of what it holds (BST0, BST1).
+;
+        INCLUDE "CZ88GFX.INC"
+;
+        PUBLIC  SCRMON,DRPOSE,POSE0,PSX,PSY,PSBIG
+        EXTERN  RAND,PRINT,GETKEY,KEYRDY
+        EXTERN  WSETUP,WKEY,PLACE,RESHOW,DOOV,DISP,SHAPE
+        EXTERN  TSIZE,WINX,WINY,TWOBUF,HUDP,OVRST
+;
+        SECTION code_user
+;
+SKY     EQU     BLUE+4
+GROUND  EQU     64              ;the monster's and the buildings' feet
+PSZ     EQU     192             ;a pose's side, in pixels
+MSTEP   EQU     8               ;pixels a frame
+MOUTHY  EQU     GROUND+146
+NBLD    EQU     10
+NPART   EQU     6               ;breath shapes in the air
+PLEN    EQU     8               ;bytes a shape: type, X, Y, dX, dY, age
+OLEN    EQU     6               ;bytes a shape drawn: type, X, Y, size
+NOSHP   EQU     0FFH
+BRLEN   EQU     28              ;frames of one breath
+;
+SCRMON: LXI     H,HUDTXT
+        SHLD    HUDP
+        MVI     A,1
+        STA     TWOBUF
+        XRA     A
+        STA     TSIZE           ;(8 x 8: 25 lines fit 256 rasters)
+        LXI     H,176
+        SHLD    WINX
+        LXI     H,416
+        SHLD    WINY
+        CALL    PACE
+        CALL    BACKGR          ;buffer 0's picture
+        GDBUF                   ;buffer 1, drawn on from here
+        CALL    BACKGR
+        CALL    POSES
+        CALL    WSETUP
+        CALL    DOOV
+        GOVON
+        CALL    STATE0
+        CALL    PLACE
+        GWINON
+        CALL    RESHOW          ;the text appears as it is drawn
+;
+MONLP:  LDA     RUNF
+        ORA     A
+        JZ      MON2            ;paused: wait for a key
+        CALL    FRAME
+        CALL    PAUSE
+        CALL    KEYRDY
+        JZ      MONLP
+MON2:   CALL    GETKEY
+        CPI     'Q'
+        RZ
+        CPI     1BH
+        RZ
+        CPI     03H
+        RZ
+        CPI     ','             ;< and > unshifted (. is a single step)
+        JNZ     MON3
+        MVI     A,'<'
+MON3:   STA     KEYSV
+        LXI     H,MKEYS
+        CALL    DISP
+        JNC     MONLP
+        LDA     KEYSV
+        CALL    WKEY
+        JMP     MONLP
+;
+MKEYS:  DB      ' '
+        DW      MRUN
+        DB      '.'
+        DW      MSTP
+        DB      'F'
+        DW      MFIRE
+        DB      'R'
+        DW      MTURN
+        DB      '+'
+        DW      MFAST
+        DB      '='
+        DW      MFAST
+        DB      '-'
+        DW      MSLOW
+        DB      'B'
+        DW      MBOX
+        DB      0
+;
+MRUN:   LDA     RUNF
+        XRI     1
+        STA     RUNF
+        RET
+MSTP:   XRA     A
+        STA     RUNF
+        JMP     FRAME
+MFIRE:  MVI     A,BRLEN
+        STA     BRCNT
+        RET
+MTURN:  LDA     MDIR
+        XRI     1
+        STA     MDIR
+        RET
+MFAST:  LDA     DLV
+        ORA     A
+        RZ
+        DCR     A
+        STA     DLV
+        RET
+MSLOW:  LDA     DLV
+        CPI     DLMAX
+        RNC
+        INR     A
+        STA     DLV
+        RET
+MBOX:   LDA     BOXF
+        XRI     1
+        STA     BOXF
+        RET
+;
+; ---- the pace ----
+;
+; PACE -- the starting delay. On a real board CZFLIP waits for the display,
+; so none is needed. An emulator has no raster counter; one that also draws
+; in no time is running flat out, so slow it down a lot.
+;
+PACE:   XRA     A
+        STA     DLV
+        GVBL
+        RNC
+        GCLS    0
+        CALL    CZRSR           ;done already?
+        ANI     SRCED+SRWFE
+        CPI     SRCED+SRWFE
+        RNZ
+        MVI     A,DLFLAT
+        STA     DLV
+        RET
+DLMAX   EQU     10
+DLFLAT  EQU     8
+;
+; PAUSE -- wait 51 * 128 * 2**DLV T-states; none at DLV = 0
+;
+PAUSE:  LDA     DLV
+        ORA     A
+        RZ
+        MOV     B,A
+        LXI     H,1             ;HL = 2**DLV rounds of 128
+PSE1:   DAD     H
+        DCR     B
+        JNZ     PSE1
+PSE2:   MVI     B,128
+PSE3:   XTHL                    ;(time only)
+        XTHL
+        DCR     B
+        JNZ     PSE3
+        DCX     H
+        MOV     A,H
+        ORA     L
+        JNZ     PSE2
+        RET
+;
+; ---- setting up ----
+;
+STATE0: LXI     H,ST0           ;the variables' starting values
+        LXI     D,VARS
+        MVI     B,ST0END-ST0
+STT1:   MOV     A,M
+        STAX    D
+        INX     H
+        INX     D
+        DCR     B
+        JNZ     STT1
+        LXI     H,PARTS         ;no breath
+        LXI     D,PLEN
+        MVI     B,NPART
+        CALL    NOSH
+        LXI     H,BST0          ;nothing in either buffer
+        CALL    BST00
+        LXI     H,BST1
+        CALL    BST00
+        LXI     H,BLDG          ;every building solid
+        LXI     D,BLEN
+        MVI     B,NBLD
+STT2:   PUSH    H
+        INX     H
+        INX     H
+        INX     H
+        INX     H
+        INX     H
+        MVI     M,0
+        INX     H
+        MVI     M,0
+        POP     H
+        DAD     D
+        DCR     B
+        JNZ     STT2
+        RET
+BST00:  MVI     B,4             ;no pose, no box
+BST01:  MVI     M,0FFH
+        INX     H
+        DCR     B
+        JNZ     BST01
+        LXI     D,OLEN
+        MVI     B,NPART
+NOSH:   MVI     M,NOSHP
+        DAD     D
+        DCR     B
+        JNZ     NOSH
+        RET
+;
+; BACKGR -- the picture behind it all, on the buffer drawn on: sky, stars,
+; a wireframe moon and the street. The buildings are the frames' work.
+;
+BACKGR: GCLS    SKY
+        LXI     H,1234H
+        SHLD    STSEED
+        MVI     B,90            ;the stars: the same in both buffers
+BKG1:   PUSH    B
+        LHLD    STSEED          ;* 5 + 5BB5H
+        MOV     D,H
+        MOV     E,L
+        DAD     H
+        DAD     H
+        DAD     D
+        LXI     D,5BB5H
+        DAD     D
+        SHLD    STSEED
+        MOV     A,H
+        ORI     WHITE+8
+        CALL    CZCOL
+        MOV     A,L             ;Y = 360 to 615
+        RRC
+        RRC
+        RRC
+        MOV     E,A
+        MVI     D,0
+        PUSH    H
+        LXI     H,360
+        DAD     D
+        XCHG
+        POP     H
+        MOV     A,H
+        ANI     3
+        MOV     H,A
+        CALL    CZDOT
+        POP     B
+        DCR     B
+        JNZ     BKG1
+        GCOLOR  WHITE+14        ;the moon, drafted
+        GCIRC   912,600,64
+        GELLIP  912,600,40,64
+        GELLIP  912,600,14,64
+        GELLIP  912,600,64,40
+        GELLIP  912,600,64,14
+        GFONT   CZF11
+        GTATTR  5,0,0
+        GCOLOR  BLUE+12
+        GTPOS   40,540
+        GTEXT   "CADzilla attacks!"
+        GFBOX   0,0,1023,GROUND-1,WHITE+5
+        GFBOX   0,GROUND-4,1023,GROUND-1,WHITE+12
+        GCOLOR  YELLOW+20
+        LXI     H,16
+BKG2:   LXI     D,26
+        CALL    CZMOVE
+        PUSH    H
+        LXI     D,47
+        DAD     D
+        LXI     D,31
+        CALL    CZFRCT
+        POP     H
+        LXI     D,96
+        DAD     D
+        MOV     A,H
+        CPI     4
+        JC      BKG2
+        RET
+;
+; POSES -- the five poses into buffer 1's free rasters (drawn on now)
+;
+POSES:  GFBOX   0,-256,1023,-1,SKY
+        XRA     A
+        STA     PSBIG
+        LXI     H,0
+        SHLD    PSX
+        LXI     H,-PSZ
+        SHLD    PSY
+        LXI     H,POSE0
+        MVI     B,5
+PSS1:   PUSH    B
+        CALL    DRPOSE          ;HL on to the next
+        PUSH    H
+        LHLD    PSX
+        LXI     D,PSZ
+        DAD     D
+        SHLD    PSX
+        POP     H
+        POP     B
+        DCR     B
+        JNZ     PSS1
+        RET
+;
+; DRPOSE -- draw the pose at HL with its bottom-left corner at PSX, PSY, a
+; cell 4 pixels (PSBIG = 0) or 8 (1). Returns HL past it.
+;
+DRPOSE: MOV     A,M             ;color, n
+        INX     H
+        MOV     B,M
+        INX     H
+        ORA     A
+        RZ
+        CALL    CZCOL
+DRP1:   MOV     A,M             ;x, y
+        INX     H
+        PUSH    H
+        LHLD    PSX
+        CALL    CELLS
+        SHLD    PRX
+        POP     H
+        MOV     A,M
+        INX     H
+        PUSH    H
+        LHLD    PSY
+        CALL    CELLS
+        SHLD    PRY
+        XCHG
+        LHLD    PRX
+        CALL    CZMOVE
+        POP     H
+        MOV     A,M             ;the size less 1: to the far cell's end
+        INX     H
+        PUSH    H
+        INR     A
+        LHLD    PRX
+        CALL    CELLS
+        DCX     H
+        SHLD    PRX
+        POP     H
+        MOV     A,M
+        INX     H
+        PUSH    H
+        INR     A
+        LHLD    PRY
+        CALL    CELLS
+        DCX     H
+        XCHG
+        LHLD    PRX
+        CALL    CZFRCT
+        POP     H
+        DCR     B
+        JNZ     DRP1
+        JMP     DRPOSE
+CELLS:  XCHG                    ;HL += A cells
+        MOV     L,A
+        MVI     H,0
+        DAD     H
+        DAD     H
+        LDA     PSBIG
+        ORA     A
+        JZ      CLL1
+        DAD     H
+CLL1:   DAD     D
+        RET
+;
+; ================= a frame =================
+;
+FRAME:  CALL    MOVEM
+        LDA     OVRST           ;the overlays were redrawn: no boxes left
+        ORA     A
+        JZ      FRM0
+        XRA     A
+        STA     OVRST
+        LXI     H,0FFFFH
+        SHLD    BST0+2
+        SHLD    BST1+2
+FRM0:   LXI     H,BST0          ;this buffer's record
+        LDA     CZDRB
+        ORA     A
+        JZ      FRM1
+        LXI     H,BST1
+FRM1:   SHLD    BSTP
+        LXI     H,1023          ;nothing touched yet
+        SHLD    DLO
+        LXI     H,0
+        SHLD    DHI
+        LDA     FULL            ;the first two frames, and after the city is
+        ORA     A               ;rebuilt: all of it
+        JZ      FRM2
+        DCR     A
+        STA     FULL
+        LXI     H,0
+        LXI     D,1023
+        CALL    TOUCH
+;
+; the old breath away
+;
+FRM2:   GCOLOR  SKY
+        LHLD    BSTP
+        LXI     D,4
+        DAD     D
+        CALL    SHAPES
+;
+; buildings that just turned to wireframe lose their walls
+;
+        LXI     H,BLDG
+        MVI     B,NBLD
+FRM3:   PUSH    B
+        CALL    GETBLD
+        LDA     BDC
+        ORA     A
+        JZ      FRM4
+        DCR     A
+        PUSH    H               ;(HL = the next one: BDC is 1 back)
+        DCX     H
+        MOV     M,A
+        GCOLOR  SKY
+        CALL    BLDBOX
+        CALL    CZFRCT
+        CALL    BLDTCH
+        POP     H
+FRM4:   POP     B
+        DCR     B
+        JNZ     FRM3
+;
+; what the pose uncovers: old X to X, or X+192 to old X+191
+;
+        LHLD    BSTP
+        CALL    CZLDW           ;DE = old X
+        MOV     A,D
+        ORA     A
+        JM      FRM7            ;none
+        PUSH    D
+        LXI     H,PSZ-1
+        DAD     D
+        XCHG
+        POP     H               ;HL, DE = its span
+        CALL    TOUCH
+        XCHG
+        SHLD    TMP             ;the old right edge
+        LHLD    MX              ;(DE = old X)
+        MOV     A,E             ;old X - X
+        SUB     L
+        MOV     C,A
+        MOV     A,D
+        SBB     H
+        ORA     C
+        JZ      FRM7            ;it hasn't moved
+        MOV     A,D
+        SUB     H
+        JC      FRM5
+        JNZ     FRM6
+        MOV     A,E
+        SUB     L
+        JNC     FRM6
+FRM5:   DCX     H               ;moved right: old X to X-1
+        PUSH    H
+        XCHG
+        JMP     FRM6A
+FRM6:   LXI     D,PSZ           ;moved left: X+192 to the old right edge
+        DAD     D
+        PUSH    H
+        LHLD    TMP
+        XTHL
+FRM6A:  PUSH    H
+        GCOLOR  SKY
+        POP     H
+        LXI     D,GROUND
+        CALL    CZMOVE
+        POP     H
+        LXI     D,GROUND+PSZ-1
+        CALL    CZFRCT
+;
+; the pose
+;
+FRM7:   LHLD    MX
+        PUSH    H
+        LXI     D,PSZ-1
+        DAD     D
+        XCHG
+        POP     H
+        CALL    TOUCH
+        CALL    DRAWM
+;
+; the buildings touched, wireframes or walls with lit windows
+;
+        LXI     H,BLDG
+        MVI     B,NBLD
+FRM8:   PUSH    B
+        CALL    GETBLD
+        PUSH    H
+        CALL    TOUCHD
+        CNC     DRBLD
+        POP     H
+        POP     B
+        DCR     B
+        JNZ     FRM8
+;
+; the new breath: recorded in this buffer, then drawn
+;
+        CALL    BREATH
+        LHLD    BSTP            ;the pose's X too
+        XCHG
+        LHLD    MX
+        XCHG
+        MOV     M,E
+        INX     H
+        MOV     M,D
+        CALL    TRACK
+        GFLIP
+        RET
+;
+; SHAPES -- draw the recorded breath at HL in the drawing color, and touch
+; where it is
+;
+SHAPES: MVI     B,NPART
+SHS2:   PUSH    B
+        MOV     A,M
+        CPI     NOSHP
+        JZ      SHS3
+        STA     TMP
+        PUSH    H
+        INX     H
+        CALL    CZLDW           ;X
+        PUSH    D
+        CALL    CZLDW           ;Y
+        MOV     C,M             ;the size
+        POP     H
+        PUSH    H
+        PUSH    D
+        PUSH    B
+        MOV     A,C             ;touch X -+ 8 * size
+        ADD     A
+        ADD     A
+        ADD     A
+        MOV     E,A
+        MVI     D,0
+        PUSH    H
+        DAD     D
+        XTHL
+        MOV     A,L
+        SUB     E
+        MOV     L,A
+        MOV     A,H
+        SBB     D
+        MOV     H,A
+        POP     D
+        CALL    TOUCH
+        POP     B
+        POP     D
+        POP     H
+        LDA     TMP
+        CALL    SHAPE
+        POP     H
+SHS3:   LXI     D,OLEN
+        DAD     D
+        POP     B
+        DCR     B
+        JNZ     SHS2
+        RET
+;
+; TOUCH -- DLO..DHI takes in HL..DE. Preserves HL, DE.
+; TOUCHD -- CY if building BX..BX+BW lies wholly outside DLO..DHI
+; BLDTCH -- touch the building
+;
+TOUCH:  PUSH    H
+        PUSH    D
+        XCHG
+        LHLD    DLO             ;DE = lo
+        CALL    CMPHD
+        JC      TCH1
+        XCHG
+        SHLD    DLO
+TCH1:   POP     D
+        PUSH    D
+        LHLD    DHI
+        CALL    CMPHD
+        JNC     TCH2
+        XCHG
+        SHLD    DHI
+TCH2:   POP     D
+        POP     H
+        RET
+CMPHD:  MOV     A,L             ;CY if HL < DE
+        SUB     E
+        MOV     A,H
+        SBB     D
+        RET
+TOUCHD: LHLD    DHI
+        XCHG
+        LHLD    BX
+        XCHG
+        CALL    CMPHD           ;DHI < BX
+        RC
+        LHLD    DLO
+        XCHG
+        CALL    BLDR
+        JMP     CMPHD           ;BX+BW < DLO
+BLDTCH: CALL    BLDR
+        XCHG
+        LHLD    BX
+        JMP     TOUCH
+BLDR:   LHLD    BX              ;HL = its right edge; preserves DE
+        LDA     BW
+        ADD     L
+        MOV     L,A
+        MVI     A,0
+        ADC     H
+        MOV     H,A
+        RET
+;
+; GETBLD -- the building at HL to BX..BDC; HL on to the next
+;
+GETBLD: LXI     D,BX
+        MVI     B,BLEN
+GTB1:   MOV     A,M
+        STAX    D
+        INX     H
+        INX     D
+        DCR     B
+        JNZ     GTB1
+        RET
+;
+; BLDBOX -- CP at its bottom-left corner; HL, DE = its top-right
+;
+BLDBOX: LHLD    BX
+        LXI     D,GROUND
+        CALL    CZMOVE
+        LDA     BH
+        ADI     GROUND
+        MOV     E,A
+        CALL    BLDR
+        RET
+;
+DRBLD:  LDA     BWIRE
+        ORA     A
+        JNZ     DRB2
+        LDA     BCOL            ;walls: the window pattern, lit windows
+        CALL    CZCOL0          ;(CL1) on the wall's color (CL0)
+        GCOLOR  YELLOW+24
+        GLDPAT  WINPAT,0
+        GPPTR   0,0
+        CALL    BLDBOX
+        CALL    CZFRCT
+        CALL    CZPDEF
+        GCOLOR  WHITE+6         ;an edge
+        CALL    BLDBOX
+        JMP     CZRECT
+DRB2:   GCOLOR  CYAN+26         ;wireframe: the outline, its floors and
+        CALL    BLDBOX          ;a brace
+        CALL    CZRECT
+        CALL    CZLINE
+        LXI     D,GROUND+16
+DRB3:   LHLD    BX
+        CALL    CZMOVE
+        CALL    BLDR
+        CALL    CZLINE
+        LXI     H,16
+        DAD     D
+        XCHG
+        LDA     BH
+        ADI     GROUND
+        CMP     E
+        JNC     DRB3
+        RET
+;
+; DRAWM -- the pose at MX, facing MDIR
+;
+DRAWM:  LDA     MPOSE           ;its X in the free rasters: n * 192
+        LXI     H,0
+        LXI     D,PSZ
+DRM1:   ORA     A
+        JZ      DRM2
+        DAD     D
+        DCR     A
+        JMP     DRM1
+DRM2:   SHLD    CTB
+        LXI     H,-PSZ          ;its Y, from the buffer drawn on
+        LDA     CZDRB
+        ORA     A
+        JNZ     DRM3
+        LXI     H,-PSZ-1024
+DRM3:   SHLD    CTB+2
+        LHLD    MX
+        LXI     D,GROUND
+        LDA     MDIR
+        ORA     A
+        JZ      DRM4
+        LXI     D,PSZ-1         ;mirrored: its left edge goes on the right
+        DAD     D
+        LXI     D,GROUND
+        CALL    CZMOVE
+        MVI     A,CPMIRX
+        JMP     DRM5
+DRM4:   CALL    CZMOVE
+        MVI     A,CPNORM
+DRM5:   LXI     H,CTB
+        JMP     CZGCPY
+;
+; TRACK -- the tracking box on this buffer's overlay: the old one off, the
+; new one on, both in OMEOR (so it leaves the grid alone)
+;
+TRACK:  LHLD    BSTP
+        INX     H
+        INX     H
+        CALL    CZLDW           ;DE = the old box's X, or -1
+        LDA     BOXF
+        ORA     A
+        JNZ     TRK1
+        MOV     A,D
+        ORA     A
+        RM                      ;off, and none there
+TRK1:   PUSH    D
+        GOVL
+        GCOLOR  OVSET
+        GMODE   OMEOR
+        POP     H
+        MOV     A,H
+        ORA     A
+        CALL    P,TBOX
+        LXI     D,0FFFFH
+        LDA     BOXF
+        ORA     A
+        JZ      TRK2
+        LHLD    MX
+        CALL    TBOX
+        XCHG
+TRK2:   LHLD    BSTP
+        INX     H
+        INX     H
+        MOV     M,E
+        INX     H
+        MOV     M,D
+        GMODE   0
+        GFRAME
+        RET
+TBOX:   PUSH    H               ;the box round a pose at X = HL
+        LXI     D,GROUND-3
+        CALL    CZMOVE
+        LXI     D,PSZ-1
+        DAD     D
+        LXI     D,GROUND+PSZ+3
+        CALL    CZRECT
+        POP     H               ;a cross at its middle
+        PUSH    H
+        LXI     D,PSZ/2-12
+        DAD     D
+        LXI     D,GROUND+PSZ/2
+        CALL    CZMOVE
+        LXI     D,25
+        DAD     D
+        LXI     D,GROUND+PSZ/2
+        CALL    CZLINE
+        POP     H
+        RET
+;
+; ================= moving =================
+;
+; MOVEM -- the monster's next X and pose, and the breath's next places
+;
+MOVEM:  LXI     H,STEPN
+        INR     M
+        LDA     BRCNT
+        ORA     A
+        JZ      MVM1
+        DCR     A               ;breathing: stand and roar
+        STA     BRCNT
+        MOV     A,M
+        ANI     2
+        RRC
+        ADI     3
+        STA     MPOSE
+        MOV     A,M
+        ANI     1
+        CZ      EMIT
+        JMP     PMOVE
+MVM1:   MOV     A,M             ;walking: poses 0 1 2 1
+        ANI     3
+        CPI     3
+        JNZ     MVM2
+        MVI     A,1
+MVM2:   STA     MPOSE
+        LHLD    MX
+        LDA     MDIR
+        ORA     A
+        JNZ     MVM3
+        LXI     D,MSTEP
+        DAD     D
+        SHLD    MX
+        LXI     D,1024-PSZ
+        CALL    CMPHD
+        JC      MVM5
+        MVI     A,1             ;at the right edge: turn
+        STA     MDIR
+        LXI     H,1024-PSZ
+        SHLD    MX
+        JMP     MVM4
+MVM3:   LXI     D,-MSTEP
+        DAD     D
+        SHLD    MX
+        JNC     MVM6            ;(past the left edge)
+        MOV     A,H
+        ORA     L
+        JNZ     MVM5
+MVM6:   LXI     H,0
+        SHLD    MX
+        XRA     A
+        STA     MDIR
+MVM4:   CALL    REBLD
+MVM5:   CALL    RAND            ;now and then it breathes by itself
+        MOV     A,H
+        ANI     3FH
+        JNZ     PMOVE
+        MVI     A,BRLEN
+        STA     BRCNT
+        JMP     PMOVE
+;
+; REBLD -- at a turn: once half the city is wireframe, rebuild it
+;
+REBLD:  LDA     NWIRE
+        CPI     NBLD/2
+        RC
+        XRA     A
+        STA     NWIRE
+        LXI     H,BLDG+5
+        LXI     D,BLEN
+        MVI     B,NBLD
+RBL1:   MVI     M,0
+        DAD     D
+        DCR     B
+        JNZ     RBL1
+        MVI     A,2
+        STA     FULL
+        RET
+;
+; EMIT -- a new shape at the mouth, if there is room
+;
+EMIT:   LXI     H,PARTS
+        LXI     D,PLEN
+        MVI     B,NPART
+EMT1:   MOV     A,M
+        CPI     NOSHP
+        JZ      EMT2
+        DAD     D
+        DCR     B
+        JNZ     EMT1
+        RET
+EMT2:   XCHG
+        CALL    RAND            ;its type, 0-6
+        MOV     A,H
+        ANI     7
+        CPI     7
+        JC      EMT3
+        MVI     A,4
+EMT3:   STAX    D
+        INX     D
+        PUSH    H               ;(the random number)
+        LHLD    MX
+        LXI     B,PSZ
+        LDA     MDIR
+        ORA     A
+        JZ      EMT4
+        LXI     B,0
+EMT4:   DAD     B
+        XCHG
+        MOV     M,E
+        INX     H
+        MOV     M,D
+        INX     H
+        MVI     M,MOUTHY%256
+        INX     H
+        MVI     M,MOUTHY/256
+        INX     H
+        POP     D
+        MOV     A,D             ;dX = 14 to 21, the way it faces
+        RRC
+        RRC
+        RRC
+        ANI     7
+        ADI     14
+        MOV     C,A
+        LDA     MDIR
+        ORA     A
+        MOV     A,C
+        JZ      EMT5
+        CMA
+        INR     A
+EMT5:   MOV     M,A
+        INX     H
+        MOV     A,E             ;dY = -8 to -1
+        ANI     7
+        ORI     0F8H
+        MOV     M,A
+        INX     H
+        MVI     M,0
+        RET
+;
+; PMOVE -- every shape one step on: gone when it reaches an edge, the
+; street or 20 frames
+;
+PMOVE:  LXI     H,PARTS
+        MVI     B,NPART
+PMV1:   PUSH    B
+        PUSH    H
+        MOV     A,M
+        CPI     NOSHP
+        CNZ     PMOV1
+        POP     H
+        LXI     D,PLEN
+        DAD     D
+        POP     B
+        DCR     B
+        JNZ     PMV1
+        RET
+PMOV1:  PUSH    H
+        LXI     D,PTY           ;to PTY..PAGE
+        MVI     B,PLEN
+PMV2:   MOV     A,M
+        STAX    D
+        INX     H
+        INX     D
+        DCR     B
+        JNZ     PMV2
+        LDA     PDX
+        LHLD    BRX
+        CALL    ADDS
+        SHLD    BRX
+        LDA     PDY
+        LHLD    BRY
+        CALL    ADDS
+        SHLD    BRY
+        LXI     H,PAGE
+        INR     M
+        MOV     A,M
+        CPI     20
+        JNC     PMV9
+        CALL    PSIZE           ;8 * size + 1 clear of the edges
+        ADD     A
+        ADD     A
+        ADD     A
+        INR     A
+        MOV     E,A
+        MVI     D,0
+        LHLD    BRX
+        CALL    CMPHD
+        JC      PMV9
+        MOV     A,H
+        ORA     A
+        JM      PMV9
+        DAD     D
+        PUSH    D
+        LXI     D,1024
+        CALL    CMPHD
+        POP     D
+        JNC     PMV9
+        LXI     H,GROUND
+        DAD     D
+        XCHG                    ;DE = the lowest its centre can be
+        LHLD    BRY
+        CALL    CMPHD
+        JC      PMV9
+        CALL    HITS
+        POP     D
+        LXI     H,PTY
+        MVI     B,PLEN
+PMV3:   MOV     A,M
+        STAX    D
+        INX     H
+        INX     D
+        DCR     B
+        JNZ     PMV3
+        RET
+PMV9:   POP     H
+        MVI     M,NOSHP
+        RET
+;
+ADDS:   MOV     E,A             ;HL += signed A
+        MVI     D,0
+        ORA     A
+        JP      P,ADS1          ;(jump if plus)
+        MVI     D,0FFH
+ADS1:   DAD     D
+        RET
+PSIZE:  LDA     PAGE            ;A = the size: 1 + age / 4
+        RRC
+        RRC
+        ANI     3FH
+        INR     A
+        RET
+;
+; HITS -- the buildings the shape at BRX,BRY has reached turn to wireframe
+;
+HITS:   LXI     H,BLDG
+        MVI     B,NBLD
+HTS1:   PUSH    B
+        CALL    GETBLD
+        PUSH    H
+        LDA     BWIRE
+        ORA     A
+        JNZ     HTS2
+        LHLD    BX              ;BX <= BRX <= BX+BW?
+        XCHG
+        LHLD    BRX
+        CALL    CMPHD
+        JC      HTS2
+        XCHG
+        CALL    BLDR
+        CALL    CMPHD
+        JC      HTS2
+        CALL    PSIZE           ;BRY - 8 * size below its top?
+        ADD     A
+        ADD     A
+        ADD     A
+        LXI     H,BH
+        ADD     M
+        ADI     GROUND
+        MOV     E,A
+        MVI     A,0
+        ADC     A
+        MOV     D,A
+        LHLD    BRY
+        CALL    CMPHD
+        JNC     HTS2
+        POP     H
+        PUSH    H
+        DCX     H
+        MVI     M,2             ;BDC: its walls go, in both buffers
+        DCX     H
+        MVI     M,1             ;BWIRE
+        LXI     H,NWIRE
+        INR     M
+HTS2:   POP     H
+        POP     B
+        DCR     B
+        JNZ     HTS1
+        RET
+;
+; BREATH -- record PARTS in this buffer (type, X, Y, size) and draw them,
+; each type in its own hue
+;
+BREATH: LHLD    BSTP
+        LXI     D,4
+        DAD     D
+        XCHG
+        LXI     H,PARTS
+        MVI     B,NPART
+BRT1:   PUSH    B
+        PUSH    H
+        PUSH    D
+        MVI     B,5             ;type, X, Y
+BRT2:   MOV     A,M
+        STAX    D
+        INX     H
+        INX     D
+        DCR     B
+        JNZ     BRT2
+        INX     H
+        INX     H
+        MOV     A,M             ;the age
+        STA     PAGE
+        CALL    PSIZE
+        STAX    D
+        MOV     C,A
+        POP     H
+        PUSH    H
+        MOV     A,M
+        CPI     NOSHP
+        JZ      BRT3
+        PUSH    PSW
+        INR     A               ;hue 1-7: never the sky's own shade
+        RRC
+        RRC
+        RRC
+        ORI     BRIGHT
+        CALL    CZCOL
+        INX     H
+        CALL    CZLDW
+        PUSH    D
+        CALL    CZLDW
+        POP     H
+        POP     PSW
+        CALL    SHAPE
+BRT3:   POP     D
+        POP     H
+        PUSH    H
+        LXI     H,OLEN
+        DAD     D
+        XCHG
+        POP     H
+        LXI     B,PLEN
+        DAD     B
+        POP     B
+        DCR     B
+        JNZ     BRT1
+        RET
+;
+; ================= data =================
+;
+; The buildings: X; width, height, wall color, 1 = wireframe, buffers
+; whose walls have still to go
+;
+BLEN    EQU     7
+BLDG:   DW      16
+        DB      64,80,RED+12,0,0
+        DW      112
+        DB      80,56,BLUE+16,0,0
+        DW      224
+        DB      64,112,MAGENTA+12,0,0
+        DW      320
+        DB      96,48,CYAN+10,0,0
+        DW      448
+        DB      64,96,RED+16,0,0
+        DW      544
+        DB      80,64,BLUE+18,0,0
+        DW      656
+        DB      48,128,WHITE+10,0,0
+        DW      736
+        DB      96,56,MAGENTA+14,0,0
+        DW      864
+        DB      64,104,CYAN+12,0,0
+        DW      944
+        DB      64,72,RED+14,0,0
+;
+; Windows, two to a 16-pixel floor; the bottom row first
+;
+        GPAT    WINPAT,(0,0,0,0,0,3C3CH,3C3CH,3C3CH,3C3CH,3C3CH,3C3CH,0,0,0,0,0)
+;
+HUDTXT: DB      "CADzilla attacks: double buffered",0
+        DB      "Space run/stop   . step   F breathe   R turn   + - speed   B tracking box   Q menu",0
+        DB      "V window on/off   W A S D move it   T text or sketch   N U line   < > page   M smooth",0
+        DB      "I J K L pen   0-7 its color   P polygon   X clear   O overlays   G grid   H help",0
+        DB      0
+;
+        INCLUDE "ZILLA.INC"
+;
+; The starting values of MX to NWIRE, in order
+;
+ST0:    DW      16
+        DB      0,0,0,0,1,1,2,0
+ST0END:
+VARS:
+MX:     DW      0               ;the monster's left edge
+MDIR:   DB      0               ;0 right, 1 left
+MPOSE:  DB      0
+STEPN:  DB      0               ;frames
+BRCNT:  DB      0               ;frames of breath left
+RUNF:   DB      0
+BOXF:   DB      0
+FULL:   DB      0               ;frames that redraw every building
+NWIRE:  DB      0               ;buildings in wireframe
+;
+KEYSV:  DB      0
+DLV:    DB      0
+STSEED: DW      0
+PSX:    DW      0               ;DRPOSE's
+PSY:    DW      0
+PSBIG:  DB      0
+PRX:    DW      0
+PRY:    DW      0
+BSTP:   DW      0
+DLO:    DW      0
+DHI:    DW      0
+TMP:    DW      0
+CTB:    DW      0,0,PSZ-1,PSZ-1 ;CZGCPY's Xs, Ys, DX, DY
+BX:     DW      0               ;the building being worked on
+BW:     DB      0
+BH:     DB      0
+BCOL:   DB      0
+BWIRE:  DB      0
+BDC:    DB      0
+PTY:    DB      0               ;the shape being moved
+BRX:     DW      0
+BRY:     DW      0
+PDX:    DB      0
+PDY:    DB      0
+PAGE:   DB      0
+PARTS:  DS      NPART*PLEN
+;
+; What each buffer holds: the pose's X, the box's X (-1: none), the breath
+;
+BST0:   DS      4+NPART*OLEN
+BST1:   DS      4+NPART*OLEN
+;
