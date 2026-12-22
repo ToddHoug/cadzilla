@@ -4,7 +4,7 @@ DBWIN tries out what czgfx 1.8 adds (`docs/design/double-buffer-window.md`;
 *Double buffering* and *The window screen* in
 `software/m80/czgfx/REFERENCE.md`). It is an M80 program at 1024x768, the
 port of `software/z88dk/czdbwin` (the same screens and commands). It pins
-czgfx `dev` until 1.8 is released.
+czgfx 1.8.
 
 ```bash
 software/m80/dbwin/build.sh

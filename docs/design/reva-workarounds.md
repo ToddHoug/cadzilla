@@ -39,7 +39,7 @@ the tag; they are listed here by file.
 | cz88gfx `CZAR0` (1.7) | AR = r00 after every Bt453 write: `CZPALD`, `CZPALS`, `CZOPAL`, `CZINIT` | H3 | yes |
 | cz88gfx `CZDRWB`, `CZOVON`/`CZOVOF` (1.8) | `CZAR0` after every MODE write | H4 | yes |
 | czgfx `CZPAL`, `CZOVL`, `CZINIT` (1.6) | `XRA A` / `OUT ACRSR` (AR = r00) after every Bt453 address write | H3 | yes |
-| czgfx `CZDRWB`, `CZOVON`/`CZOVOF` (1.8 dev) | the same after every MODE write | H4 | yes |
+| czgfx `CZDRWB`, `CZOVON`/`CZOVOF` (1.8) | the same after every MODE write | H4 | yes |
 | cz86gfx | none, by design: it has no revision A workarounds (its README) | – | – |
 
 The re-test recipe for each library item is in cz88gfx's README,

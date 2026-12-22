@@ -302,7 +302,7 @@ questions:
 
 ## Board results (board B, 2026-12-21)
 
-`czdbwin` (cz88gfx 1.8, then dev) and `dbwin` (czgfx 1.8 dev) on board B, a
+`czdbwin` (cz88gfx 1.8) and `dbwin` (czgfx 1.8), both then dev, on board B, a
 revision A board, on the real Altair (an 8080), at 1024x768:
 - **Passed:** read-back; "Raster counter: running"; both buffers, their
   overlays and the window placement; the flips by `0`/`1`; the window moves
@@ -329,7 +329,7 @@ revision A board, on the real Altair (an 8080), at 1024x768:
   between about RCR 805 and RCR 10. A flip written just after that point
   shows a frame late. Meanwhile the program draws on the buffer it thinks is
   hidden but is still on the screen, and the beam catches it half drawn.
-- **The fix** (cz88gfx 1.8, released; czgfx 1.8 and cz86gfx 1.9, dev): `CZSHWB`
+- **The fix** (cz88gfx 1.8 and czgfx 1.8, released; cz86gfx 1.9, dev): `CZSHWB`
   writes SAR1 in the picture's last 24 rasters (`VLATE`), then waits for
   RCR to read past the picture and back inside the next one (`VNEWF`)
   before it returns, so the other buffer is free to draw on at once.
@@ -368,7 +368,8 @@ so in turn:
    *Board results*), and released as 1.8 (2026-12-21).
 3. **czgfx 1.8** and **cz86gfx 1.9**: the same calls, ported. czgfx's
    rev-A board workarounds stay. czgfx 1.8 is built and run on altairsim
-   (`dbwin`: frame, overlay and registers byte-identical to `czdbwin`'s).
+   (`dbwin`: frame, overlay and registers byte-identical to `czdbwin`'s),
+   passed on board B and released (2026-12-21).
    cz86gfx took it as 1.9 (1.8 was already released), with `CZRREG`'s word
    and byte bodies in `CZPORT`; `czdbwin86` matches byte for byte on both
    buses; cz86gfx needs the byte and word paths for
