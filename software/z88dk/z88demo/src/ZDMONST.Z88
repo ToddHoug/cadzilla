@@ -5,7 +5,7 @@
 ;
 ; The monster walks behind a row of buildings, one buffer shown while the
 ; next frame is drawn on the other (GFLIP). It breathes vectors and
-; polygons, and a building they hit turns to wireframe.
+; polygons, and a building they hit is gone.
 ;
 ; The poses (ZILLA.INC, from tools/mkzilla.py) are drawn once, 4 x 4 pixels
 ; a cell, side by side in buffer 1's free rasters: pose n at X n*192, Y -192
@@ -422,7 +422,7 @@ FRM2:   GCOLOR  SKY
         DAD     D
         CALL    SHAPES
 ;
-; buildings that just turned to wireframe lose their walls
+; buildings just hit go: sky where they were
 ;
         LXI     H,BLDG
         MVI     B,NBLD
@@ -503,7 +503,7 @@ FRM7:   LHLD    MX
         CALL    TOUCH
         CALL    DRAWM
 ;
-; the buildings touched, wireframes or walls with lit windows
+; the buildings touched that still stand: walls with lit windows
 ;
         LXI     H,BLDG
         MVI     B,NBLD
@@ -653,9 +653,9 @@ BLDBOX: LHLD    BX
         CALL    BLDR
         RET
 ;
-DRBLD:  LDA     BWIRE
+DRBLD:  LDA     BGONE
         ORA     A
-        JNZ     DRB2
+        RNZ                     ;(FRM3 took its walls away)
         LDA     BCOL            ;walls: the window pattern, lit windows
         CALL    CZCOL0          ;(CL1) on the wall's color (CL0)
         GCOLOR  YELLOW+24
@@ -667,23 +667,6 @@ DRBLD:  LDA     BWIRE
         GCOLOR  WHITE+6         ;an edge
         CALL    BLDBOX
         JMP     CZRECT
-DRB2:   GCOLOR  CYAN+26         ;wireframe: the outline, its floors and
-        CALL    BLDBOX          ;a brace
-        CALL    CZRECT
-        CALL    CZLINE
-        LXI     D,GROUND+16
-DRB3:   LHLD    BX
-        CALL    CZMOVE
-        CALL    BLDR
-        CALL    CZLINE
-        LXI     H,16
-        DAD     D
-        XCHG
-        LDA     BH
-        ADI     GROUND
-        CMP     E
-        JNC     DRB3
-        RET
 ;
 ; DRAWM -- the pose at MX, facing MDIR
 ;
@@ -773,6 +756,14 @@ TBOX:   PUSH    H               ;the box round a pose at X = HL
         LXI     D,GROUND+PSZ/2
         CALL    CZLINE
         POP     H
+        PUSH    H
+        LXI     D,PSZ/2
+        DAD     D
+        LXI     D,GROUND+PSZ/2-12
+        CALL    CZMOVE
+        LXI     D,GROUND+PSZ/2+13
+        CALL    CZLINE
+        POP     H
         RET
 ;
 ; ================= moving =================
@@ -836,13 +827,13 @@ MVM5:   CALL    RAND            ;now and then it breathes by itself
         STA     BRCNT
         JMP     PMOVE
 ;
-; REBLD -- at a turn: once half the city is wireframe, rebuild it
+; REBLD -- at a turn: once half the city is gone, rebuild it
 ;
-REBLD:  LDA     NWIRE
+REBLD:  LDA     NGONE
         CPI     NBLD/2
         RC
         XRA     A
-        STA     NWIRE
+        STA     NGONE
         LXI     H,BLDG+5
         LXI     D,BLEN
         MVI     B,NBLD
@@ -1009,14 +1000,14 @@ PSIZE:  LDA     PAGE            ;A = the size: 1 + age / 4
         INR     A
         RET
 ;
-; HITS -- the buildings the shape at BRX,BRY has reached turn to wireframe
+; HITS -- the buildings the shape at BRX,BRY has reached go
 ;
 HITS:   LXI     H,BLDG
         MVI     B,NBLD
 HTS1:   PUSH    B
         CALL    GETBLD
         PUSH    H
-        LDA     BWIRE
+        LDA     BGONE
         ORA     A
         JNZ     HTS2
         LHLD    BX              ;BX <= BRX <= BX+BW?
@@ -1047,8 +1038,8 @@ HTS1:   PUSH    B
         DCX     H
         MVI     M,2             ;BDC: its walls go, in both buffers
         DCX     H
-        MVI     M,1             ;BWIRE
-        LXI     H,NWIRE
+        MVI     M,1             ;BGONE
+        LXI     H,NGONE
         INR     M
 HTS2:   POP     H
         POP     B
@@ -1117,8 +1108,8 @@ BRT3:   POP     D
 ;
 ; ================= data =================
 ;
-; The buildings: X; width, height, wall color, 1 = wireframe, buffers
-; whose walls have still to go
+; The buildings: X; width, height, wall color, 1 = gone, buffers
+; it has still to go from
 ;
 BLEN    EQU     7
 BLDG:   DW      16
@@ -1154,7 +1145,7 @@ HUDTXT: DB      "CADzilla attacks: double buffered",0
 ;
         INCLUDE "ZILLA.INC"
 ;
-; The starting values of MX to NWIRE, in order
+; The starting values of MX to NGONE, in order
 ;
 ST0:    DW      16
         DB      0,0,0,0,1,1,2,0
@@ -1168,7 +1159,7 @@ BRCNT:  DB      0               ;frames of breath left
 RUNF:   DB      0
 BOXF:   DB      0
 FULL:   DB      0               ;frames that redraw every building
-NWIRE:  DB      0               ;buildings in wireframe
+NGONE:  DB      0               ;buildings gone
 ;
 KEYSV:  DB      0
 DLV:    DB      0
@@ -1187,7 +1178,7 @@ BX:     DW      0               ;the building being worked on
 BW:     DB      0
 BH:     DB      0
 BCOL:   DB      0
-BWIRE:  DB      0
+BGONE:  DB      0
 BDC:    DB      0
 PTY:    DB      0               ;the shape being moved
 BRX:     DW      0

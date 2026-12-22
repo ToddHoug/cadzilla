@@ -1504,7 +1504,7 @@ OLDSP:  DS      2
 ; and on the revision A board no board IN or OUT may have its next fetch at
 ; xx70H-77H. After any code change run tools/chkio.py; if it fails, change
 ; the size here as its --pads says.
-        DEFS    24
+        DEFS    4
 ;
         DS      256             ;(screen A nests deeply, and the BIOS adds to it)
 STACK:

@@ -52,7 +52,7 @@ revisit after revision B*.
 |---|---|---|---|
 | czdbwin (`CZDBWIN.Z88`) | a 56-byte link pad before the stack, keeping cz88gfx's `CZOPAL` and `CZRREG` next fetches off xx70H-77H | H2 | yes |
 | dbwin (`DBWIN.MAC`) | a 60-byte link pad before the stack, for czgfx's `CZRREG` and `CZDRWB` | H2 | yes |
-| z88demo (`Z88DEMO.Z88`, `tools/chkio.py`) | a 24-byte link pad before the stack, for cz88gfx's `CZAR0`; `CZWAIT` before and `CZABT` after console I/O; `chkio.py` run by `build.sh` on every link | H2 | yes |
+| z88demo (`Z88DEMO.Z88`, `tools/chkio.py`) | a 4-byte link pad before the stack, for cz88gfx's `CZRREG`; `CZWAIT` before and `CZABT` after console I/O; `chkio.py` run by `build.sh` on every link | H2 | yes |
 | dxfview (`src/dlist.c`, `src/DLRUN.Z88`, `tools/chkio.py`) | `cz_abort()` before each DWT and after BIOS I/O (the 62K BIOS's disk and console loops have INs with next fetches at xx70H-77H); four copies of each port routine, the first call picking one whose next fetch keeps H1 and H2; `chkio.py` run by `build.sh` on every link | H1, H2 | no |
 | arctest (`src/ARCIO.Z88`, `src/arctest.c`, `tools/chkio.py`) | as dxfview: four-copy port routines, `cz_abort()` after console I/O, an 8-byte library pad and a 64-byte link pad, `chkio.py` on every link | H1, H2 | no |
 | rockfall (`ROCKFALL.Z88`, "the ACRTC ports (FSEND's own)") | its own FIFO sender, aligned as cz88gfx's `CZPORT` | H1 | no |

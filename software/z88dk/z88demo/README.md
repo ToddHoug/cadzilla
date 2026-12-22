@@ -27,8 +27,8 @@ is off and buffer 0 is shown.
 ## The interactive screens
 
 **A, CADzilla attacks.** The monster walks to and fro behind a city, and
-breathes lines, circles and polygons. A building they hit turns to wireframe;
-once half the city is, it is rebuilt at the next turn. Each frame is drawn in
+breathes lines, circles and polygons. A building they hit disappears;
+once half the city is gone, it is rebuilt at the next turn. Each frame is drawn in
 the hidden buffer and shown with `GFLIP`. A small window floats over it, with
 a scrolling 80x25 text or a sketch panel.
 
@@ -105,6 +105,26 @@ against revision A's rules. If it fails after a change, set the
   seconds to draw, then runs at about 5 frames a second. `+` can't make that
   faster; it shortens a wait that is already zero there.
 
-**Not run on a real board yet.** altairsim has no raster counter, so it can't
-show tearing, and it shows a window 16 pixels narrower than asked. Both need
-the board.
+altairsim has no raster counter, so it can't show tearing, and it shows a
+window 16 pixels narrower than asked.
+
+## Checked on the board
+
+Board B, on the 8080 Altair at 1024x768, 2026-12-22, watched on the monitor:
+
+- the title page and the ten screens in the tour;
+- screen A: the walk in both directions, stepping, breathing, turning, the
+  tracking box, the grid, and the window's moves, scrolling and sketch panel;
+- screen B: all five window sizes, scrolling at full screen, and all four
+  drawing targets;
+- `Q` back to the menu and to CP/M.
+
+All of it looked right but the tracking box's cross, which had no vertical
+line. That was a bug in `TBOX`; the fixed build was checked on the board too.
+
+In that build the buildings hit by the breath turned to wireframe. They
+now disappear, which was checked on the board the same day.
+
+The keys are read once a frame, and the console port holds one unread
+character: two keys sent within a frame can lose one. A script that types at
+the program must leave a pause between keys.
