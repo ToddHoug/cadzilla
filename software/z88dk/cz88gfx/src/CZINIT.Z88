@@ -29,7 +29,8 @@
 ;   DW  mode drawing parameters: DPMLEN FIFO words (ADR limits, the
 ;       frame's ORG), then 3 more: the overlay's ORG (CZOVL)
 ;   DW  X max, Y max, words per raster - 1
-;   DW  the RCR count of the first displayed raster (1.8: CZVBL)
+;   DW  the RCR count of the first displayed raster, VDS + 1: RCR 0 is
+;       the raster after VSYNC (1.8: CZVBL, CZSHWB)
 ;   DB  HDS, VDS: the display start, as HDR and VDR hold them (1.8: CZWIN)
 ;
 ; Frame memory is two halves of 1 MB (1.8, CZDBUF.Z88): buffer 0 at frame
@@ -275,12 +276,12 @@ OMRLO:  DB      0B0H            ;OMR low byte for the current mode
 ; 1.8: CZDRB -- the buffer drawn on, as frame address bits 19-12: 00H
 ; (buffer 0) or 80H (buffer 1); CZSHB -- the buffer shown, the same way
 ; (CZDBUF.Z88 sets both). CZVB0 -- the RCR count of the mode's first
-; displayed raster: VSW + VDS + 1, if RCR counts from the start of
-; VSYNC. CZHDS, CZVDS -- HDS and VDS (CZWIN.Z88).
+; displayed raster: VDS + 1, RCR 0 being the raster after VSYNC (the
+; manual's Figure 3.14). CZHDS, CZVDS -- HDS and VDS (CZWIN.Z88).
 ;
 CZDRB:  DB      0
 CZSHB:  DB      0
-CZVB0:  DW      35
+CZVB0:  DW      33
 CZHDS:  DB      3
 CZVDS:  DB      32
 ;
@@ -291,21 +292,21 @@ CZM640: DB      07H             ;MODE: HSPOL=VSPOL=1 (negative),
         DW      R640
         DW      D640
         DW      639,479,319
-        DW      35              ;RCR: VSW 2 + VDS 32 + 1
+        DW      33              ;RCR: VDS 32 + 1
         DB      3,32            ;HDS, VDS
 ;
 CZM800: DB      00H             ;MODE: HSPOL=VSPOL=0 (positive), single
         DW      R800
         DW      D800
         DW      799,599,399
-        DW      27              ;RCR: VSW 4 + VDS 22 + 1
+        DW      23              ;RCR: VDS 22 + 1
         DB      4,22            ;HDS, VDS
 ;
 CZM1K:  DB      03H             ;MODE: HSPOL=VSPOL=1 (negative), single
         DW      R1K
         DW      D1K
         DW      1023,767,511
-        DW      35              ;RCR: VSW 6 + VDS 28 + 1
+        DW      29              ;RCR: VDS 28 + 1
         DB      8,28            ;HDS, VDS
 ;
 ; ---- control registers: DB register / DW value, 0FFH ends ----

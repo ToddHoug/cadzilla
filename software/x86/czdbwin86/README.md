@@ -56,8 +56,12 @@ The monitor's `I 72` reads only a register's low byte with the board in
 
 ## On the board
 
-Not yet. What it should show is the design note's list of board tests:
-- whether the flips are clean (the RCR blanking range);
+Not yet on a 16-bit board. The 8-bit `czdbwin` on board B (2026-12-21)
+found the flip landing after the chip's once-a-frame SAR1 load, which
+tore the animation; cz86gfx 1.9's `CZSHWB` has the same fix as cz88gfx's.
+The panel's overlay is cleared now, since the real SRAM powers up random.
+What a board run should show:
+- whether the flips are clean;
 - where the window lands and how wide it is (HWS/HWW);
 - whether the base screen is right to the right of the window.
 

@@ -131,7 +131,7 @@ DOS's 127-character command line, and LIB86 then gets a name cut short
 |---|---|
 | 1.6 | the first release: czgfx 1.6's routines for the 8086, without its revision A board workarounds |
 | 1.8 | **either host bus**: `CZINIT` calls the new `CZBUS`, which picks word or byte I/O for the data port and returns CY (`CZEBUS`) when neither works; new `CZPUTN` (block send, from rockfall86) and `CZMBUS` (message). See *Host bus* |
-| 1.9 (**dev, not released**) | cz88gfx 1.8's **double buffering** and **window screen**, ported (`docs/design/double-buffer-window.md`; *Double buffering and the window* below). New modules `CZDBUF` (`CZDBUF`, `CZDRWB`, `CZSHWB`, `CZFLIP`, `CZVBL`) and `CZWIN` (`CZWIN`, `CZWON`, `CZWOFF`, data `CZWINF`); `CZRREG` in `CZPORT` reads a control register, with a word body and a byte body like `CZWREG`. `CZFRM`/`CZOVL` send their ORG through the new `CZORG`; `CZCLS`, `CZOCLS` and `CZRDOT` follow the buffer drawn on. `CZINIT` defines the window screen and leaves it off; a mode descriptor has 4 more bytes (the RCR count of the first displayed raster, HDS, VDS). Tested on pascal100 with `software/x86/czdbwin86`, in word I/O (cadzilla86) and byte I/O (cadzilla88, the 8088): frame, palette, overlay and the saved ACRTC registers match the 8-bit `czdbwin`'s byte for byte |
+| 1.9 (**dev, not released**) | cz88gfx 1.8's **double buffering** and **window screen**, ported (`docs/design/double-buffer-window.md`; *Double buffering and the window* below). New modules `CZDBUF` (`CZDBUF`, `CZDRWB`, `CZSHWB`, `CZFLIP`, `CZVBL`) and `CZWIN` (`CZWIN`, `CZWON`, `CZWOFF`, data `CZWINF`); `CZRREG` in `CZPORT` reads a control register, with a word body and a byte body like `CZWREG`. `CZFRM`/`CZOVL` send their ORG through the new `CZORG`; `CZCLS`, `CZOCLS` and `CZRDOT` follow the buffer drawn on. `CZINIT` defines the window screen and leaves it off; a mode descriptor has 4 more bytes (the RCR count of the first displayed raster, HDS, VDS). Tested on pascal100 with `software/x86/czdbwin86`, in word I/O (cadzilla86) and byte I/O (cadzilla88, the 8088): frame, palette, overlay and the saved ACRTC registers match the 8-bit `czdbwin`'s byte for byte. Board B (2026-12-21) showed the chip takes a new SAR1 once a frame, near its start, and the first flip (at the blanking's start) came a frame late and tore; `CZSHWB` now writes SAR1 in the picture's last 24 rasters and returns once the next frame shows it, and `CZVB0` is VDS + 1 (the 8-bit libraries' version passed on board B; no 16-bit board run yet) |
 | 1.7 | **circular arcs** (a chip rule, not a board workaround): on the real HD63484 an AARC/RARC whose end point E lies outside the circle through CP can never end; one with E on or inside always ended (`docs/design/aarc-hang-test.md`). `CZARC` now moves such an E onto or inside the circle along its ray before sending the command, as cz88gfx 1.7 and czgfx 1.7 do (*Circular arcs* below), and refuses (CF, nothing drawn, CP unchanged) an arc whose E is the centre or would move onto it. E already on or inside is sent as given, so pictures that only used such end points are unchanged. An absolute arc (`OPAARC`) now reads CP back with `CZGCP`, so it waits for the drawing queued before it. Elliptical arcs are unchanged |
 
 ### Circular arcs
@@ -159,7 +159,7 @@ window screen*); the routines take this library's registers:
 |---|---|
 | `CZDBUF` | start: draw on buffer 1 (frame word 80000H), clear it and its overlay; buffer 0 stays on the screen |
 | `CZDRWB` | AL = the buffer to draw on (0, else 1), frame and overlay; waits for the ACRTC; CP = 0,0 |
-| `CZSHWB` | AL = the buffer to show; waits for the ACRTC, then for vertical blanking, then writes SAR1's high word |
+| `CZSHWB` | AL = the buffer to show; waits for the ACRTC, writes SAR1's high word in the picture's last 24 rasters, and returns once the next frame shows it |
 | `CZFLIP` | show the buffer drawn on, draw on the other; CP = 0,0 |
 | `CZVBL` | wait for the start of the next vertical blanking (RCR polled with `CZRREG`); CF if the raster counter isn't running, as in pascal100: then at once |
 | `CZWIN` | DS:SI = six words x, y, w, h, sx, sy: the screen rectangle x,y w x h shows the one at sx,sy of the buffer drawn on (sy < 0: the free rasters below the picture). x, w, sx rounded down to 16; cut to the screen; CF if under 32 x 1 is left, or x, y, w, h or sx < 0 |
@@ -167,9 +167,22 @@ window screen*); the routines take this library's registers:
 
 All clobber AX and DX only. Data: `CZDRB`, `CZSHB` (the buffers drawn on and
 shown, 00H or 80H), `CZVB0`, `CZHDS`, `CZVDS` (from the mode descriptor).
-`CZRDOT` reads only Y 0 to `CZYMAX`. The window's horizontal rule (HWS/HWW),
-the RCR blanking range and when the chip takes a new SAR1 are still to be
-measured on a board.
+`CZRDOT` reads only Y 0 to `CZYMAX`.
+
+Board B (the 8-bit libraries, 2026-12-21) settled two of the open points:
+- RCR reads cleanly, 0 to VC−1, RCR 0 being the raster after VSYNC, so
+  `CZVB0` is VDS + 1.
+- The chip takes a new SAR1 only once a frame, near the frame's start. A
+  flip written just after the blanking began showed a frame late, and
+  drawing on the "hidden" buffer was seen. So `CZSHWB` writes it in the
+  picture's last rasters, then waits for the next frame.
+
+Board B also showed a MODE write (OLSEL, on each flip) moving the ACRTC's
+AR, as a Bt453 write does; the 8-bit libraries reset AR after it. That is a
+revision A board workaround, so, like the others, cz86gfx doesn't have it.
+
+The window's horizontal rule (HWS/HWW) is still to be measured, and nothing
+has run on a 16-bit board.
 
 ## Status
 

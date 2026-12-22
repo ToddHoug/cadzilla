@@ -476,9 +476,17 @@ overlay, a grid say, has to be drawn into both.
   `GRDOT` at buffer n. On the frame, that is the ORG on the buffer (`CZORG`
   adds `CZDRB`, 00H or 80H, to its address bits 19-12). On the overlay, it
   is OLSEL. `GDRAWB` waits for the ACRTC first, and leaves CP at 0,0.
-- **Showing.** `GSHOWB n` waits for the ACRTC, then for vertical blanking,
-  then writes SAR1's high word (rCC) with SAH = 0 or 8. SAR1's low word
-  stays 0, so the switch is one byte the chip can't catch half written.
+- **Showing.** `GSHOWB n` waits for the ACRTC, then writes SAR1's high
+  word (rCC) with SAH = 0 or 8 in the picture's last 24 rasters, and
+  returns once the next frame shows buffer n. SAR1's low word stays 0, so
+  the switch is one byte the chip can't catch half written.
+  - The real chip takes a new SAR1 only once a frame, near the frame's
+    start. A write in the picture's last rasters shows from the next frame
+    on and doesn't tear. A write just after that point (where 1.8 first
+    wrote it, after the blanking began) shows a frame late, and drawing on
+    the "hidden" buffer is then seen (board B, 2026-12-21).
+  - Waiting for the next frame's display before returning means drawing
+    can start on the other buffer at once.
 - **The usual loop.** Call `GDBUF` once. Then, each frame, draw on the
   hidden buffer and `GFLIP`. `GFLIP` shows the buffer just drawn and
   points the drawing at the other one, which still holds the frame before
@@ -490,15 +498,17 @@ overlay, a grid say, has to be drawn into both.
   the display, then past it, each twice in a row. It therefore returns at
   the start of a blanking.
   - The mode descriptor gives the RCR count of the first displayed raster
-    (`CZVB0`: VSW + VDS + 1, if RCR counts from the start of VSYNC). The
-    "past the display" edge falls in the blanking for any origin from
-    there back to the first displayed raster. **Measure it on the board.**
+    (`CZVB0` = VDS + 1: RCR 0 is the raster after VSYNC, the manual's
+    Figure 3.14).
+  - On board B, RCR reads cleanly, counting 0 to VC−1 (805 at 1024x768).
   - altairsim and pascal100 don't model RCR, which always reads 0. 32
     reads alike in a row mean it isn't running, and `GVBL` returns CY at
     once. So `GSHOWB`/`GFLIP` don't hang there; they just don't wait.
 - **The free memory.** Each buffer has rasters below its picture that
   nothing displays (Y −1 to −256 at 1024x768, −710 at 800x600, −1158 at
-  640x480), with overlay below them too. Every drawing call reaches them at
+  640x480), with overlay below them too. Nothing clears that memory, and
+  on the real board the overlay SRAM powers up random, so a panel drawn
+  there must clear its own overlay first. Every drawing call reaches them at
   Y < 0 in the default drawing mode (no area check; an area mode clips
   there). `GRDOT` doesn't: it reads only Y 0 to `CZYMAX` and returns C
   below. The window shows them.

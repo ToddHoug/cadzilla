@@ -13,7 +13,8 @@
 ;   - buffer 0: a white frame, "BUFFER 0", a red box at the lower left, and
 ;     "OVERLAY 0" on its overlay;
 ;   - a panel in buffer 0's free rasters below the picture (Y -1 to -256):
-;     green, with a frame, "WINDOW PANEL" and "PANEL OVERLAY" on the overlay;
+;     green, with a frame, "WINDOW PANEL", and its overlay cleared with
+;     "PANEL OVERLAY" on it;
 ;   - buffer 1: a white frame, "BUFFER 1", a blue box at the lower right, and
 ;     "OVERLAY 1" on its overlay.
 ; It shows buffer 0 with the overlay on, places the window (512 x 256 at
@@ -81,6 +82,9 @@ INITOK: MOV     SI,OFFSET CZF11
         MOV     SI,OFFSET TPANEL
         CALL    TEXT
         CALL    CZOVL
+        MOV     SI,OFFSET PANOVL        ;the panel's overlay: nothing clears
+        CALL    SHAPES                  ;it (CZOCLS does only the picture's),
+                                        ;and the board's powers up random
         MOV     AL,OVSET
         CALL    CZCOL
         MOV     AL,3
@@ -358,6 +362,9 @@ PANEL   DB      2
         DB      GREEN+20,1
         DW      0,-256,511,-1
         DB      WHITE+BRIGHT,0
+        DW      0,-256,511,-1
+PANOVL  DB      1
+        DB      OVCLR,1
         DW      0,-256,511,-1
 FRAME1  DB      2
         DB      WHITE+BRIGHT,0

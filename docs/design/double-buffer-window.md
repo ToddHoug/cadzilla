@@ -130,7 +130,8 @@ only be read when HSYNC is high".
 **Board test:** whether the chip takes a new SAR1 at the next frame, or at
 the next raster (which would tear a flip made mid-frame), isn't stated.
 Writing it in blanking is safe either way. A test that flips mid-frame on
-purpose would show which.
+purpose would show which. (Answered on board B: *Board results* below.
+Writing it at the start of the blanking was **not** safe.)
 
 ### What follows the draw buffer
 
@@ -281,12 +282,10 @@ drawing mode, which has no area check. Two things to document:
 Where the build differs from the plan above, or settles one of its
 questions:
 - **Blanking edge.** `CZVBL` waits for RCR to read inside the display,
-  then past it, each twice in a row. Waiting for the edge past the display
-  finds a real blanking for any RCR origin from `CZVB0` back to the first
-  displayed raster. That covers both "RCR 0 = the start of VSYNC" (the
-  guess, as altairsim models it) and "RCR 0 = the first displayed raster".
-  Polling stops after 32 equal reads (no counter: the emulators) or 8192
-  reads.
+  then past it, each twice in a row. Polling stops after 32 equal reads (no
+  counter: the emulators) or 8192 reads. `CZVB0` was first VSW + VDS + 1;
+  board B showed it is VDS + 1, and that the flip must come before the
+  blanking (*Board results* below).
 - **The descriptor** has 4 more bytes: `CZVB0` (a word), HDS and VDS.
 - **The window's source** is the buffer drawn on when `GWIN` is called,
   and stays there. `czdbwin` places it with `GDRAWB 0` round the call.
@@ -301,13 +300,68 @@ questions:
   - one box per buffer after 64 flips;
   - `GINIT` restoring everything.
 
+## Board results (board B, 2026-12-21)
+
+`czdbwin` (cz88gfx 1.8 dev) and `dbwin` (czgfx 1.8 dev) on board B, a
+revision A board, on the real Altair (an 8080), at 1024x768:
+- **Passed:** read-back; "Raster counter: running"; both buffers, their
+  overlays and the window placement; the flips by `0`/`1`; the window moves
+  (`R`, `U`); `Q` restoring the board.
+- **RCR** reads cleanly, by `CZRREG` (AR set per byte) and czdiag's way (AR
+  once, then high and low). It counts 0 to 805 (VC = 806) and wraps to 0.
+  The only odd values are carries between the bytes, which the high-low-high
+  check rejects. Fig 3.14 puts VSYNC at the end of the count, so RCR 0 is the
+  raster after VSYNC, and the first displayed raster is **VDS + 1**, not
+  VSW + VDS + 1. The descriptors now say 29 at 1024x768, 23 at 800x600 and
+  33 at 640x480.
+- **The animation tore.** The box split at the same raster every frame:
+  the upper half moved smoothly, the lower half flickered; half-erased boxes
+  and un-erased strips were left behind. Tests, each a DDT patch:
+  - `CZVBL` as a `RET`: whole boxes, random tearing (no wait, as expected);
+  - an `ABT` after `CZVBL`: no change, so it isn't a leftover FIFO word;
+  - RCR sampled in a loop: clean and monotonic; `CZVBL` returned at about
+    RCR 10-25, in the back porch;
+  - drawing delayed half a frame after each flip: **clean**;
+  - the flip moved to RCR ~780-805 (the descriptor's word 35 → 10), no
+    delay: **clean, no tearing anywhere**.
+
+  So the chip takes a new SAR1 **once a frame, near the frame's start**,
+  between about RCR 805 and RCR 10. A flip written just after that point
+  shows a frame late. Meanwhile the program draws on the buffer it thinks is
+  hidden but is still on the screen, and the beam catches it half drawn.
+- **The fix** (cz88gfx 1.8, czgfx 1.8, cz86gfx 1.9, all dev): `CZSHWB`
+  writes SAR1 in the picture's last 24 rasters (`VLATE`), then waits for
+  RCR to read past the picture and back inside the next one (`VNEWF`)
+  before it returns, so the other buffer is free to draw on at once.
+  `CZVBL` itself still returns at the blanking's start.
+- **The panel's overlay was speckled** white over its green. Nothing clears
+  the overlay under the free rasters (`CZOCLS` clears the picture's part),
+  and the real SRAM powers up random. The test programs now clear it with a
+  filled box in `OVCLR` before drawing on it.
+- **Unerased strips** (16 px wide, random places, a few per 64 flips) stayed
+  after the flip fix, wherever drawing started. Cause: the flip's MODE write
+  (OLSEL) moves the ACRTC's AR on the revision A board, as a Bt453 write
+  does, so the ORG that follows sometimes went to a control register and the
+  frame's erase and draw landed in the buffer on the screen. An AR reset
+  after every MODE write (`CZAR0` in cz88gfx, `XRA A`/`OUT ACRSR` in czgfx;
+  `CZDRWB`, `CZOVON`, `CZOVOF`) cured it. A revision A workaround
+  (`docs/design/reva-workarounds.md`, H4); cz86gfx has none.
+- **Rerun, both fixes in, no patches:** `czdbwin` and `dbwin` each passed:
+  the panel solid green, and 128 flips (two `A`s) with no tearing and no
+  strips in either buffer.
+- **The link pads.** Both programs had board accesses whose next fetch fell
+  at xx70-77H (cz88gfx's `CZOPAL` and `CZRREG`, czgfx's `CZRREG`, later
+  czgfx's `OUT MODEREG` in `CZDRWB`). Each has a `REVA-HAZARD` pad before its
+  stack, chosen by rescanning the `.COM`.
+
 ## Order of work
 
 The libraries are separate (CLAUDE.md: a session works in one library only),
 so in turn:
 1. **Board tests first:** RCR's blanking range per mode, the SAR1 latch
    point, and the window's horizontal rules (above). They decide the
-   formulas.
+   formulas. RCR and the SAR1 load point are measured at 1024x768 (*Board
+   results*); the other modes and the window's horizontal rules aren't.
 2. **cz88gfx 1.8:** double buffering, then the window, with C bindings, a
    check in `CZ88CHK`/`czcchk.c`, and a demo run on altairsim and then on
    board A or B. Built and run on altairsim (`czdbwin`; above). The board

@@ -52,10 +52,26 @@ All of it works, and matches the z88dk program:
 
 ## On the board
 
-Not yet. What it should show is the design note's list of board tests:
-- whether the flips are clean (the RCR blanking range);
-- where the window lands and how wide it is (HWS/HWW);
-- whether the base screen is right to the right of the window.
+Board B, 2026-12-21, 1024x768 (*Board results* in
+`docs/design/double-buffer-window.md`):
+- read-back, "Raster counter: running", both buffers and overlays, the
+  window and its moves, and `Q`: passed;
+- `A` tore: the box split at the same raster every frame, because the
+  flip landed just after the chip's once-a-frame SAR1 load. Fixed in
+  czgfx's `CZSHWB` (it now writes SAR1 in the picture's last rasters and
+  waits for the next frame);
+- random 16-px strips were then left unerased: the flip's MODE write moved
+  the ACRTC's AR, losing the next ORG. Fixed by an AR reset after every
+  MODE write in czgfx (a revision A workaround);
+- the panel's overlay was speckled (power-up SRAM); the program now clears
+  it.
+- rerun with both fixes, no patches: panel solid green, 128 flips clean,
+  no tearing and no strips: **passed**.
+- The link pad before the stack (`REVA-HAZARD` in `DBWIN.MAC`) keeps
+  czgfx's `CZRREG` and `CZDRWB` accesses off xx70H-77H.
+
+Still to check: how wide the window is against HWS/HWW, and the base screen
+to the right of the window.
 
 Before a run, scan the link for IN/OUTs whose next fetch is at xx70H-77H
 (*Board workarounds to revisit after revision B* in the czgfx README). czgfx keeps its rev A workarounds, but has no

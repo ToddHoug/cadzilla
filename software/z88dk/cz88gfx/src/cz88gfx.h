@@ -235,7 +235,7 @@ extern void cz_ovpal(unsigned char r, unsigned char g,
  * cz_cls, cz_ovcls and cz_rdot work on the buffer drawn on. */
 extern void cz_dbuf(void);      /* draw on 1, clear it and its overlay */
 extern void cz_drawbuf(unsigned char n) __z88dk_fastcall; /* CP = 0,0 */
-extern void cz_showbuf(unsigned char n) __z88dk_fastcall; /* in blanking */
+extern void cz_showbuf(unsigned char n) __z88dk_fastcall; /* at the frame end */
 extern void cz_flip(void);      /* show the one drawn on, draw the other */
 extern unsigned char cz_vbl(void);  /* wait for blanking; 1: no raster counter */
 

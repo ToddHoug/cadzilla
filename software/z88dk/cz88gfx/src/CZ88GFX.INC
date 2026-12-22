@@ -503,8 +503,8 @@ GOVCLS  MACRO
 ;   the screen
 ; GDRAWB n -- draw on buffer n (0 or 1), the frame or the overlay,
 ;   whichever is drawn on. Waits for the ACRTC first; CP = 0,0
-; GSHOWB n -- show buffer n: waits for the ACRTC, then for vertical
-;   blanking
+; GSHOWB n -- show buffer n: waits for the ACRTC, switches in the
+;   picture's last rasters, returns once the next frame shows it
 ; GFLIP -- show the buffer drawn on and draw on the other (CP = 0,0)
 ; GVBL -- wait for the start of the next vertical blanking. CY if the
 ;   raster counter isn't running (the emulators don't model it): then

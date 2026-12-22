@@ -13,7 +13,8 @@
 ;   - buffer 0: a white frame, "BUFFER 0", a red box at the lower left, and
 ;     "OVERLAY 0" on its overlay;
 ;   - a panel in buffer 0's free rasters below the picture (Y -1 to -256):
-;     green, with a frame, "WINDOW PANEL" and "PANEL OVERLAY" on the overlay;
+;     green, with a frame, "WINDOW PANEL", and its overlay cleared with
+;     "PANEL OVERLAY" on it;
 ;   - buffer 1: a white frame, "BUFFER 1", a blue box at the lower right, and
 ;     "OVERLAY 1" on its overlay.
 ; It shows buffer 0 with the overlay on, places the window (512 x 256 at
@@ -66,6 +67,9 @@ START:  LXI     SP,STACK
         GTPOS   24,-80
         GTEXT   "WINDOW PANEL"
         GOVL
+        GFBOX   0,-256,511,-1,OVCLR     ;the panel's overlay: nothing clears
+                                        ;it (GOCLS does only the picture's),
+                                        ;and the board's powers up random
         GCOLOR  OVSET
         GTATTR  3,0,0
         GTPOS   32,600
@@ -315,6 +319,14 @@ MWOFF:  DB      CR,LF,"window off",CR,LF,"$"
 MMOVED: DB      CR,LF,"window moved",CR,LF,"$"
 MANIM:  DB      CR,LF,"64 flips done",CR,LF,"$"
 MBYE:   DB      CR,LF,"Bye.",CR,LF,"$"
+;
+; REVA-HAZARD: the link pad. cz88gfx's code_user and code_home modules
+; follow this one. Without the pad, CZOPAL's Bt453 OUTs had their next
+; fetches at 0F70H/0F73H/0F76H, and CZRREG's OUT 70H/IN 72H at 1570H/
+; 1572H: the board's stale-status range, xx70H-77H. With 56 bytes every
+; board access in the program is clear (any pad from 44 to 62 is).
+; After a code change, rescan the .COM and change this if needed.
+        DEFS    56
 ;
         DEFS    128
 STACK:

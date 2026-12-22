@@ -14,7 +14,8 @@
 ;   - buffer 0: a white frame, "BUFFER 0", a red box at the lower left, and
 ;     "OVERLAY 0" on its overlay;
 ;   - a panel in buffer 0's free rasters below the picture (Y -1 to -256):
-;     green, with a frame, "WINDOW PANEL" and "PANEL OVERLAY" on the overlay;
+;     green, with a frame, "WINDOW PANEL", and its overlay cleared with
+;     "PANEL OVERLAY" on it;
 ;   - buffer 1: a white frame, "BUFFER 1", a blue box at the lower right, and
 ;     "OVERLAY 1" on its overlay.
 ; It shows buffer 0 with the overlay on, places the window (512 x 256 at
@@ -67,6 +68,9 @@ START:  LXI     SP,STACK
         GTPOS   24,-80
         GTEXT   <'WINDOW PANEL'>
         GOVL
+        GFBOX   0,-256,511,-1,OVCLR     ;the panel's overlay: nothing clears
+                                        ;it (GOVCLS does only the picture's),
+                                        ;and the board's powers up random
         GCOLOR  OVSET
         GTATTR  3,0,0
         GTPOS   32,600
@@ -316,6 +320,15 @@ MWOFF:  DB      CR,LF,'window off',CR,LF,'$'
 MMOVED: DB      CR,LF,'window moved',CR,LF,'$'
 MANIM:  DB      CR,LF,'64 flips done',CR,LF,'$'
 MBYE:   DB      CR,LF,'Bye.',CR,LF,'$'
+;
+; REVA-HAZARD: the link pad. czgfx's modules follow this one. Without
+; the pad, CZRREG's IN 72H/OUT 70H/IN 72H had their next fetches at
+; 1470H/1475H/1477H: the board's stale-status range, xx70H-77H (and,
+; after the panel's overlay clear, CZDRWB's OUT MODEREG one at 0875H).
+; With 60 bytes every board access in the program is clear (any pad
+; from 52 to 60 is). After a code change, rescan the .COM and change
+; this if needed.
+        DS      60
 ;
         DS      128
 STACK:

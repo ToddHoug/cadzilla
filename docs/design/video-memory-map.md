@@ -128,6 +128,10 @@ frame words.
 - The free overlay words are the free frame rasters' overlay. A panel drawn
   at Y < 0, on the frame and on the overlay, keeps both together. That is
   how the window shows a panel complete with its overlay.
+- Nothing clears the free overlay words, and on the real board the overlay
+  SRAM powers up random: a panel there shows white speckle until its user
+  clears it (a filled box in `OVCLR` over the panel, as `czdbwin`, `dbwin`
+  and `czdbwin86` do). The emulators power up 0, so they hide this.
 
 ## The window screen (dev)
 

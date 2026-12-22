@@ -37,6 +37,8 @@ CZOVOF: LDA     CZMREG
         ANI     0FFH-MDOLEN
 SETMR:  STA     CZMREG
         OUT     MODEREG
+        XRA     A               ;REVA-HAZARD: AR = r00; a MODE write
+        OUT     ACRSR           ;moves AR too (CZDBUF.MAC)
         RET
 ;
 ; CZOPAL -- set the overlay's color (Bt453 overlay color 2, the one

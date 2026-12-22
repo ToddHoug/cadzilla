@@ -22,12 +22,19 @@
 ; and the board has no readable sync, so CZVBL polls the raster counter
 ; RCR (r80, CZRREG). It waits for the display to start and then for the
 ; next blanking, so it returns at the start of a blanking. The mode
-; descriptor says where the display starts in RCR's count (CZVB0: VSW +
-; VDS + 1, if RCR counts from the start of VSYNC; to be measured on the
-; board); waiting for the first raster past the display finds a blanking
-; even if RCR counts from anywhere between there and the first displayed
-; raster. altairsim and pascal100 don't model RCR (it reads 0), so a
-; counter that stops changing makes CZVBL give up at once (CF).
+; descriptor says where the display starts in RCR's count (CZVB0 = VDS +
+; 1: RCR 0 is the raster after VSYNC, the manual's Figure 3.14).
+; altairsim and pascal100 don't model RCR (it reads 0), so a counter
+; that stops changing makes CZVBL give up at once (CF).
+;
+; The flip. The real chip takes a new SAR1 once a frame, near the
+; frame's start (board B, 2026-12-21: RCR reads are clean, but a flip
+; written at RCR 10-25 showed only a frame later, so the program drew
+; on the buffer still on the screen, and a box tore at the same raster
+; every frame). Written in the picture's last rasters, it doesn't show
+; until then and doesn't tear. So CZSHWB writes SAR1 in the picture's
+; last VLEAD rasters (VLATE), then waits for the next frame's display
+; (VNEWF) before it returns.
 ;
         INCLUDE CZ86GFX.INC
 ;
@@ -42,6 +49,9 @@
 ;
 VSTUCK  EQU     32              ;RCR reads alike in a row: it isn't running
 VMAXRD  EQU     8192            ;RCR reads before giving up anyway
+VLEAD   EQU     24              ;CZSHWB writes SAR1 this many rasters
+                                ;before the picture's end (board B: at
+                                ;RCR 780-808 of 806, 1024x768, clean)
 ;
 ; CZDBUF -- start double buffering: draw on buffer 1, clear its picture
 ; to color 0 and its overlay, and wait for the clears. Buffer 0 stays on
@@ -79,14 +89,15 @@ DRW0:   MOV     CZDRB,AH
         RET
 ;
 ; CZSHWB -- show buffer AL (0, or anything else for 1): wait for the
-; ACRTC to finish drawing, then for vertical blanking (CZVBL), then
-; switch the display to it. Clobbers AX, DX.
+; ACRTC to finish drawing, switch the display to it in the picture's
+; last rasters (VLATE), and return once the next frame shows it (VNEWF),
+; so the other buffer can be drawn on at once. Clobbers AX, DX.
 ;
 CZSHWB: PUSH    BX
         MOV     BH,AL
         CALL    CZSTA
         CALL    CZWAIT          ;what is queued for it drawn first
-        CALL    CZVBL
+        CALL    VLATE
         XOR     AX,AX           ;SAR1 high: SDA 0, SAH 0 ...
         XOR     DL,DL
         OR      BH,BH
@@ -96,6 +107,7 @@ CZSHWB: PUSH    BX
 SHW0:   MOV     CZSHB,DL
         MOV     BL,0CCH         ;SAR1 (rCC); leaves AR = r00
         CALL    CZWREG
+        CALL    VNEWF           ;until the next frame shows it
         POP     BX
         RET
 ;
@@ -115,12 +127,8 @@ CZFLIP: MOV     AL,CZDRB
 ;
 CZVBL:  PUSH    BX
         PUSH    CX
-        MOV     AX,CZVB0        ;VBEND = the last displayed raster
-        ADD     AX,CZYMAX
-        MOV     VBEND,AX
-        MOV     VLAST,0FFFFH    ;no read yet
-        MOV     VSAME,0
-        MOV     VTRIES,VMAXRD
+        XOR     AX,AX           ;the blanking itself
+VBL1:   CALL    VSETUP
         MOV     CH,0            ;in the display ...
         CALL    VWANT
         JC      VBLX
@@ -128,6 +136,42 @@ CZVBL:  PUSH    BX
         CALL    VWANT
 VBLX:   POP     CX
         POP     BX
+        RET
+;
+; VLATE -- CZVBL, but VLEAD rasters before the picture's end: for SAR1,
+; which the chip takes only at the next frame's start. Clobbers AX, DX.
+;
+VLATE:  PUSH    BX
+        PUSH    CX
+        MOV     AX,VLEAD
+        JMP     VBL1
+;
+; VNEWF -- wait for the next frame's display: for RCR to read past the
+; picture (or before it), then inside it, each twice in a row. A SAR1
+; written before is in force then. NC, or CF as CZVBL. Clobbers AX, DX.
+;
+VNEWF:  PUSH    BX
+        PUSH    CX
+        XOR     AX,AX
+        CALL    VSETUP
+        MOV     CH,1            ;past the picture ...
+        CALL    VWANT
+        JC      VBLX
+        MOV     CH,0            ;... then in the next one
+        CALL    VWANT
+        JMP     VBLX
+;
+; VSETUP -- VBEND = CZVB0 + CZYMAX - AX, the last raster VCLASS counts as
+; displayed (AX rasters before the last one shown), and a fresh count of
+; reads. Clobbers AX, DX.
+;
+VSETUP: MOV     DX,CZVB0
+        ADD     DX,CZYMAX
+        SUB     DX,AX
+        MOV     VBEND,DX
+        MOV     VLAST,0FFFFH    ;no read yet
+        MOV     VSAME,0
+        MOV     VTRIES,VMAXRD
         RET
 ;
 ; VWANT -- read RCR until VCLASS gives CH twice in a row: NC; or CF (give
