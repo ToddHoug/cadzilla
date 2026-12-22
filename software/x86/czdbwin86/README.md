@@ -5,7 +5,7 @@ CZDBWN86 tries out what cz86gfx 1.9 adds (`docs/design/double-buffer-window.md`;
 `software/z88dk/cz88gfx/REFERENCE.md`, and *Double buffering and the window* in
 `software/x86/cz86gfx/README.md`). It is a CP/M-86 program at 1024x768, the
 port of `software/z88dk/czdbwin` (the same screens and commands). It pins
-cz86gfx `dev` until 1.9 is released.
+cz86gfx 1.9.
 
 ```bash
 software/x86/czdbwin86/build.sh
