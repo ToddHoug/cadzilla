@@ -34,8 +34,18 @@ reads wrong (`tools/altairsim/REFERENCE.md`, "GSX graphics").
    a project's `work/` disk, a release `.DSK`). Copy it first:
 
    ```bash
-   cp demodisk/8080/CZ8080.DSK demodisk/ALTAIR.DSK
+   cp demodisk/8080/CZ8080.DSK demodisk/8080/ALTAIR.DSK
    ```
+
+   The copy is a temporary file, always named `ALTAIR.DSK`, in the directory
+   of the image it was copied from (`demodisk/8080/`, `demodisk/gsx80/`, a
+   project's `work/`), never in `demodisk/` itself. **If one is already
+   there**, an earlier session left it. Don't pick another name:
+   - check that no `fdcsds` is serving it;
+   - look for files on it that the image it was copied from doesn't have, or
+     that were changed on the Altair. A difference that only comes from a
+     rebuild of the image is not one;
+   - if there are none, overwrite it. If there are, ask the owner first.
 
    `demodisk/` is gitignored. Make the image first with
    `tools/demodisk.py` (skill `cadzilla-demo-disk`) if it is missing or old.
@@ -46,7 +56,7 @@ reads wrong (`tools/altairsim/REFERENCE.md`, "GSX graphics").
 3. **Start it** in a Terminal tab (title `fdcsds`, cwd the repo root):
 
    ```bash
-   fdcsds -v -b 460800 -p /dev/ttyUSB1 -0 demodisk/ALTAIR.DSK
+   fdcsds -v -b 460800 -p /dev/ttyUSB1 -0 demodisk/8080/ALTAIR.DSK
    ```
 
 4. **Check** with `read_terminal` on that tab: the header shows
@@ -93,11 +103,14 @@ adapter is replaced, tell the owner and update it.
 - **The Altair is an 8080.** Z80 builds (cgfxdemo) fail on
   it, so serve the 8080 demo machine's disk (`demodisk/8080/CZ8080.DSK`, which
   leaves it off), not the Z80 one (memory `real-altair-is-8080`).
-- Copy the image back (`cp demodisk/ALTAIR.DSK ...`) only if files written on
-  the Altair are wanted.
+- Copy the image back (`cp demodisk/8080/ALTAIR.DSK ...`) only if files written
+  on the Altair are wanted.
 - A hang shows as the server's track/command freezing with no console output
   (~45 s); tell the owner at once. After a hang, stop and reboot without a bus
   reset.
 - `-h` prints usage but still opens the curses screen; use it only in a
   Terminal tab.
-- When finished, stop the server with `stop_terminal_tab` (close the tab).
+- **When finished**, stop the server with `stop_terminal_tab` (close the tab),
+  then delete the `ALTAIR.DSK` it served. If files were saved on it from the
+  Altair, ask the owner what to keep first. Do this in the same session: a
+  copy left behind is what makes the next session invent another name.

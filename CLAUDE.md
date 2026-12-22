@@ -186,7 +186,8 @@ board and can be assembled/run on real S100/Altair bus hardware or altairsim emu
     with its disks, the machine files that boot them and a `README.md`;
     a directory can be copied anywhere and run there (skill
     `cadzilla-demo-disk`; `demodisk/README.md` lists them;
-    `tools/demodisks.sh` makes all five):
+    `tools/demodisks.sh` makes all five). No disk image goes in `demodisk/`
+    itself, only in a machine's directory, mounted by its `.toml`:
     - `8080/` and `z80/` (`tools/demodisk.py`): every program but the hello
       examples that the CPU runs, on one 8MB disk (`CZ8080.DSK`,
       `CZZ80.DSK`);

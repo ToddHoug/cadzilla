@@ -27,8 +27,13 @@ altairsim's built-in `cadzilla`. The x86 machines are the pristine
 `tools/pascal100/pristine/` machines with the directory's disks mounted
 (`cadzilla88` with `host_bus = "8"`), plus their `-real` twins; they carry
 the SS-1 serial mouse with `capture=on`, so they need pascal100 52092de or
-later. Other files in `demodisk/` (`ALTAIR.DSK`, hand-made disks) are left
-alone and listed at the end of the index.
+later.
+
+**No disk image goes in `demodisk/` itself.** Each belongs in its machine's
+directory, mounted by that directory's `.toml` files. A copy to serve to the
+real Altair goes there too (`demodisk/8080/ALTAIR.DSK`), and is deleted
+afterwards. The scripts leave other directories (`games/`) alone and list them
+at the end of the index.
 
 ## What goes on the disks
 

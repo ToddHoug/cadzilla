@@ -438,6 +438,8 @@ def readme_8bit(d, *, title, script, remake, disk, cpu, intro, sections, describ
         "",
         "`-p` is the host's serial port wired to the FDC+'s serial data line. Then boot",
         "the Altair. With an 8MB A:, B: (`-1`) may only be 8MB too.",
+        "`ALTAIR.DSK` is temporary: delete it when the server is stopped, after saving",
+        "anything wanted that was written on the Altair.",
     ]
     if cpu != "8080":
         lines += ["", f"The {cpu.upper()} builds on it need {an} {cpu.upper()} CPU card; on an 8080 Altair",
@@ -480,6 +482,7 @@ def write_index():
         "boot them, and a `README.md` saying what is on them and how to run them.",
         "Copy a directory anywhere and run it there. This directory is gitignored and",
         "made by the scripts below; `tools/demodisks.sh` makes every machine.",
+        "No disk image belongs at this level, only in a machine's directory.",
         "",
         "| Directory | Machine | Disks | Run it | Made |",
         "|---|---|---|---|---|",
