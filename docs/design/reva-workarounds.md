@@ -37,7 +37,7 @@ the tag; they are listed here by file.
 |---|---|---|---|
 | cz88gfx `CZPORT.Z88` (1.5) | `ALIGN 4`, NOPs and dead `DEFS` before every port routine, so the fetch after 70H has A1 = 0 and after 72H A1 = 1; `tools/chkalign.py` and the `PAD0`-`PAD3` links in `tools/build.sh` check it | H1 | yes |
 | cz88gfx `CZAR0` (1.7) | AR = r00 after every Bt453 write: `CZPALD`, `CZPALS`, `CZOPAL`, `CZINIT` | H3 | yes |
-| cz88gfx `CZDRWB`, `CZOVON`/`CZOVOF` (1.8 dev) | `CZAR0` after every MODE write | H4 | yes |
+| cz88gfx `CZDRWB`, `CZOVON`/`CZOVOF` (1.8) | `CZAR0` after every MODE write | H4 | yes |
 | czgfx `CZPAL`, `CZOVL`, `CZINIT` (1.6) | `XRA A` / `OUT ACRSR` (AR = r00) after every Bt453 address write | H3 | yes |
 | czgfx `CZDRWB`, `CZOVON`/`CZOVOF` (1.8 dev) | the same after every MODE write | H4 | yes |
 | cz86gfx | none, by design: it has no revision A workarounds (its README) | – | – |

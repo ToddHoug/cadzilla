@@ -302,7 +302,7 @@ questions:
 
 ## Board results (board B, 2026-12-21)
 
-`czdbwin` (cz88gfx 1.8 dev) and `dbwin` (czgfx 1.8 dev) on board B, a
+`czdbwin` (cz88gfx 1.8, then dev) and `dbwin` (czgfx 1.8 dev) on board B, a
 revision A board, on the real Altair (an 8080), at 1024x768:
 - **Passed:** read-back; "Raster counter: running"; both buffers, their
   overlays and the window placement; the flips by `0`/`1`; the window moves
@@ -329,7 +329,7 @@ revision A board, on the real Altair (an 8080), at 1024x768:
   between about RCR 805 and RCR 10. A flip written just after that point
   shows a frame late. Meanwhile the program draws on the buffer it thinks is
   hidden but is still on the screen, and the beam catches it half drawn.
-- **The fix** (cz88gfx 1.8, czgfx 1.8, cz86gfx 1.9, all dev): `CZSHWB`
+- **The fix** (cz88gfx 1.8, released; czgfx 1.8 and cz86gfx 1.9, dev): `CZSHWB`
   writes SAR1 in the picture's last 24 rasters (`VLATE`), then waits for
   RCR to read past the picture and back inside the next one (`VNEWF`)
   before it returns, so the other buffer is free to draw on at once.
@@ -364,8 +364,8 @@ so in turn:
    results*); the other modes and the window's horizontal rules aren't.
 2. **cz88gfx 1.8:** double buffering, then the window, with C bindings, a
    check in `CZ88CHK`/`czcchk.c`, and a demo run on altairsim and then on
-   board A or B. Built and run on altairsim (`czdbwin`; above). The board
-   run and the release are still to do.
+   board A or B. Built, run on altairsim and on board B (`czdbwin`;
+   *Board results*), and released as 1.8 (2026-12-21).
 3. **czgfx 1.8** and **cz86gfx 1.9**: the same calls, ported. czgfx's
    rev-A board workarounds stay. czgfx 1.8 is built and run on altairsim
    (`dbwin`: frame, overlay and registers byte-identical to `czdbwin`'s).

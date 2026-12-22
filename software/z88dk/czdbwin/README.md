@@ -3,7 +3,7 @@
 CZDBWIN tries out what cz88gfx 1.8 adds (`docs/design/double-buffer-window.md`;
 *Double buffering* and *The window screen* in
 `software/z88dk/cz88gfx/REFERENCE.md`). It is a z88dk program for the 8080 at
-1024x768. It pins cz88gfx `dev` until 1.8 is released.
+1024x768. It pins cz88gfx 1.8.
 
 ```bash
 software/z88dk/czdbwin/build.sh
