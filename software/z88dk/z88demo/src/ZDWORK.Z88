@@ -7,19 +7,36 @@
 ; panel, so the window can be as big as the screen: 80 x 25 text in five
 ; sizes (Z), scrolled in the window. The pen and the polygons draw on any
 ; of four planes (C): the window's picture or overlay, the base screen's
-; picture or overlay. Drawing on one never touches the others.
+; picture or overlay. Drawing on one never touches the others. Vectors can
+; bounce about (B) in either buffer's picture meanwhile (ZDVEC.Z88).
 ;
         INCLUDE "CZ88GFX.INC"
 ;
         PUBLIC  SCRWRK
-        EXTERN  PRINT,GETKEY,SCR2
+        EXTERN  PRINT,GETKEY,KEYRDY,SCR2
         EXTERN  WSETUP,WKEY,SETSZ,PLACE,RESHOW,DOOV,DISP,CURON,WFIT
         EXTERN  PENMID,CLRTXT,FLDPAN
+        EXTERN  VECF,VINIT,VSTEP,VDROP,VALL,PACE,PAUSE,DLV,MFAST,MSLOW
         EXTERN  TSIZE,WINX,WINY,TWOBUF,HUDP,TGTN
 ;
         SECTION code_user
 ;
-SCRWRK: CALL    SCR2            ;the picture
+DLVEC   EQU     3               ;the vectors' pace: 26 ms a step at 2 MHz
+;
+SCRWRK: XRA     A
+        STA     VECF
+        CALL    PACE
+        LDA     DLV
+        ORA     A
+        JNZ     SCW1
+        MVI     A,DLVEC         ;real speed: no GFLIP to wait for here
+        STA     DLV
+SCW1:   CALL    WORK
+        XRA     A               ;(ZDWIN looks at it on screen A too)
+        STA     VECF
+        RET
+;
+WORK:   CALL    SCR2            ;the picture
         LXI     H,HUDWRK
         SHLD    HUDP
         XRA     A
@@ -39,7 +56,14 @@ SCRWRK: CALL    SCR2            ;the picture
         CALL    CURON
         CALL    SAY
 ;
-WRKLP:  CALL    GETKEY
+WRKLP:  LDA     VECF
+        ORA     A
+        JZ      WRK0            ;nothing moves: wait for a key
+        CALL    VSTEP
+        CALL    PAUSE
+        CALL    KEYRDY
+        JZ      WRKLP
+WRK0:   CALL    GETKEY
         CPI     'Q'
         RZ
         CPI     1BH
@@ -53,12 +77,43 @@ WRK1:   CPI     '.'
         JNZ     WRK2
         MVI     A,'>'
 WRK2:   STA     KEYSV
+        CALL    PENKEY          ;drawing under the vectors: they come off
+        CZ      VALL
         LXI     H,BKEYS
+        LDA     KEYSV
         CALL    DISP
-        JNC     WRKLP
+        JNC     WRK3
         LDA     KEYSV
         CALL    WKEY
+WRK3:   CALL    PENKEY          ;and go on again
+        CZ      VALL
         JMP     WRKLP
+;
+; PENKEY -- Z if key KEYSV draws on the picture the vectors are on
+;
+PENKEY: LDA     KEYSV
+        LXI     H,PKEYS
+        MVI     B,NPKEY
+PNK1:   CMP     M
+        JZ      ONVEC
+        INX     H
+        DCR     B
+        JNZ     PNK1
+        DCR     B               ;NZ
+        RET
+PKEYS:  DB      "PIJKL"
+NPKEY   EQU     5
+;
+; ONVEC -- Z if the target is the picture the vectors are on
+;
+ONVEC:  LDA     TGTN            ;0 the window's, 2 the base's
+        MOV     C,A
+        LDA     VECF            ;2 the window's, 1 the base's
+        DCR     A
+        XRI     1
+        ADD     A
+        CMP     C
+        RET
 ;
 BKEYS:  DB      'Z'
         DW      KSIZE
@@ -66,6 +121,14 @@ BKEYS:  DB      'Z'
         DW      KTGT
         DB      'X'
         DW      KCLR
+        DB      'B'
+        DW      KVEC
+        DB      '+'
+        DW      MFAST
+        DB      '='
+        DW      MFAST
+        DB      '-'
+        DW      MSLOW
         DB      0
 ;
 ; Z -- the next text size
@@ -76,6 +139,9 @@ KSIZE:  LDA     TSIZE
         JC      KSZ1
         XRA     A
 KSZ1:   STA     TSIZE
+        LDA     VECF            ;(the panel is drawn afresh)
+        CPI     2
+        CZ      VDROP
         CALL    SETSZ
         CALL    WFIT
         LDA     TSIZE           ;the biggest: flush with the top
@@ -115,7 +181,9 @@ PICK:   MOV     E,A             ;print the A'th string in the table at HL
 ;
 ; X -- clear the target
 ;
-KCLR:   LDA     TGTN
+KCLR:   CALL    ONVEC
+        CZ      VDROP
+        LDA     TGTN
         ORA     A
         JZ      KCL0
         DCR     A
@@ -127,6 +195,22 @@ KCL0:   CALL    FLDPAN          ;the window's picture (and its text again)
         JMP     RESHOW
 KCL1:   CALL    CLRTXT          ;its overlay (likewise)
         JMP     RESHOW
+; B -- bouncing vectors: in the frame buffer, in the window's, none
+;
+KVEC:   CALL    VDROP
+        LDA     VECF
+        INR     A
+        CPI     3
+        JC      KVC1
+        XRA     A
+KVC1:   STA     VECF
+        PUSH    PSW
+        CALL    VINIT
+        LXI     D,MVEC
+        CALL    PRINT
+        POP     PSW
+        LXI     H,VCMSG
+        JMP     PICK
 ;
 SZMSG:  DW      MSZ0,MSZ1,MSZ2,MSZ3,MSZ4
 MSZ0:   DB      "8x8 text, window 672 x 200$"
@@ -139,6 +223,11 @@ MTG0:   DB      "the window's picture",0DH,0AH,"$"
 MTG1:   DB      "the window's overlay",0DH,0AH,"$"
 MTG2:   DB      "the base picture",0DH,0AH,"$"
 MTG3:   DB      "the base overlay",0DH,0AH,"$"
+VCMSG:  DW      MVC0,MVC1,MVC2
+MVC0:   DB      "off",0DH,0AH,"$"
+MVC1:   DB      "in the frame buffer",0DH,0AH,"$"
+MVC2:   DB      "in the window buffer",0DH,0AH,"$"
+MVEC:   DB      0DH,0AH,"  bouncing vectors $"
 MSAY:   DB      0DH,0AH,"  $"
 MSAY2:  DB      "; drawing on $"
 ;
@@ -146,6 +235,7 @@ HUDWRK: DB      "Window workbench: one buffer, any size of window",0
         DB      "V window on/off   W A S D move it   Z size   T its text   N U line   < > page   M smooth",0
         DB      "C draw on: window picture, window overlay, base picture, base overlay   X clear it",0
         DB      "I J K L pen   0-7 its color   P polygon   O overlays   G grid   H help   Q menu",0
+        DB      "B bouncing vectors: in the frame buffer, in the window buffer, off   + - their speed",0
         DB      0
 KEYSV:  DB      0
 ;

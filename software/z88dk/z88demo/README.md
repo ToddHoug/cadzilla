@@ -45,14 +45,21 @@ is the window's to show. `Z` goes through five sizes of the 80x25 text:
 
 Each is exactly 25 lines high, so no part of a 26th shows.
 
+`B` sets AUTODEMO's bouncing vectors going: over the still picture in the frame
+buffer, then inside the window, in the window buffer, then off. They are drawn
+in `OMEOR`, so what is under them comes back. All the other keys work
+meanwhile. Clearing, resizing or a long scroll of the picture they are on
+starts their trail again.
+
 | Key | Does | Screen |
 |---|---|---|
 | Space, `.` | run or stop, one step | A |
-| `F`, `R`, `+` `-` | breathe, turn round, faster or slower | A |
-| `B` | tracking box on the overlay | A |
+| `F`, `R` | breathe, turn round | A |
+| `+` `-` | faster or slower | both |
+| `B` | tracking box on the overlay (A); bouncing vectors in the frame buffer, in the window buffer, off (B) | both |
 | `V`, `W` `A` `S` `D` | window on or off, move it | both |
 | `T` | window text or sketch (A), its text on or off (B) | both |
-| `N` `U`, `>` `<` | scroll a line, a page | both |
+| `N` `U`, `>` `<` | scroll a line, a page (not with the text off) | both |
 | `M` | scroll smoothly, a raster at a time, or by lines | both |
 | `I` `J` `K` `L`, `0`-`7` | move the pen, its color | both |
 | `P`, `X` | draw a polygon, clear the drawing | both |
@@ -85,6 +92,7 @@ Each region has the overlay memory that belongs to it.
 | `src/Z88DEMO.Z88` | the menu, the console, the ten screens |
 | `src/ZDMONST.Z88` | screen A |
 | `src/ZDWORK.Z88` | screen B |
+| `src/ZDVEC.Z88` | screen B's bouncing vectors |
 | `src/ZDWIN.Z88` | the window, its text and the drawing keys, for both |
 | `src/ZDTEXT.Z88` | the 57 lines of text |
 | `src/ZILLA.INC` | the monster's poses, written by `tools/mkzilla.py` (`--preview FILE.png` makes a picture) |
@@ -101,6 +109,9 @@ against revision A's rules. If it fails after a change, set the
   frames, both ways, breathing.
 - The text is right at both ends and between, at all five sizes. Drawing on
   one of screen B's four targets leaves the other three alone.
+- Bouncing vectors: after some 100 other keys with them running in either
+  buffer, turning them off leaves both pictures and overlays identical to a
+  run without them. About 30 steps a second at 2 MHz.
 - At real speed (`work/cadzilla-real.toml`, 2 MHz) screen A takes about 17
   seconds to draw, then runs at about 5 frames a second. `+` can't make that
   faster; it shortens a wait that is already zero there.
@@ -124,6 +135,9 @@ line. That was a bug in `TBOX`; the fixed build was checked on the board too.
 
 In that build the buildings hit by the breath turned to wireframe. They
 now disappear, which was checked on the board the same day.
+
+Screen B's bouncing vectors were added after that. They ran on board B the same
+day, and looked right.
 
 The keys are read once a frame, and the console port holds one unread
 character: two keys sent within a frame can lose one. A script that types at

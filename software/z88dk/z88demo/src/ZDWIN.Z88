@@ -29,8 +29,8 @@
         PUBLIC  WSETUP,WKEY,SETSZ,PLACE,RESHOW,DOOV,DISP,SHAPE,STRZ
         PUBLIC  CUROFF,CURON,TITLES,FLDPAN,WFIT,CLRTXT,PENMID
         PUBLIC  TSIZE,WKIND,WINX,WINY,TWOBUF,HUDP,TGTN,OVRST,WW,WH
-        PUBLIC  GRDF,HUDF,TXTON
-        EXTERN  RAND,PRINT,DOC,NDOC
+        PUBLIC  GRDF,HUDF,TXTON,VIEWY,PANCOL
+        EXTERN  RAND,PRINT,DOC,NDOC,VDROPW
 ;
         SECTION code_user
 ;
@@ -264,8 +264,9 @@ ENS1:   ADI     NVIEW-1
         JC      ENSDR
 ;
 ; Down: LTOP becomes slot 0. MVD = LTOP - LBASE slots, a band at a time
-; from the top.
+; from the top. (VDROPW: screen B's vectors come off the picture first.)
 ;
+        CALL    VDROPW
         LXI     H,LBASE
         LDA     LTOP
         SUB     M
@@ -304,7 +305,8 @@ EDN2:   LDA     MVT
 ; lines go down MVD slots, a band at a time from the bottom; the lines
 ; before them are then drawn.
 ;
-ENSUP:  LDA     NSLOT           ;LBASE = max(0, LTOP - (NSLOT - 26))
+ENSUP:  CALL    VDROPW
+        LDA     NSLOT           ;LBASE = max(0, LTOP - (NSLOT - 26))
         SUI     NVIEW+1
         MOV     B,A
         LDA     LTOP
@@ -781,9 +783,14 @@ CLRTXT: CALL    PBEG
         CALL    PEND
         JMP     LRESET
 ;
-; N U -- a line down, a line up; > < -- a page (24 lines); M -- smooth
+; N U -- a line down, a line up; > < -- a page (24 lines); M -- smooth.
+; Not with the text off: ENSURE, which keeps the view on the panel, has
+; nothing to do then.
 ;
-KNEXT:  CALL    LMAX
+KNEXT:  LDA     TXTON
+        ORA     A
+        RZ
+        CALL    LMAX
         LXI     H,LTOP
         CMP     M
         RZ
@@ -803,7 +810,10 @@ KNX1:   STA     LFR
 KNX2:   LXI     H,LTOP
         INR     M
         JMP     RESHOW
-KPREV:  LXI     H,LTOP
+KPREV:  LDA     TXTON
+        ORA     A
+        RZ
+        LXI     H,LTOP
         MOV     A,M
         ORA     A
         RZ
@@ -819,7 +829,10 @@ KPV1:   DCR     A
         ORA     A
         JNZ     KPV1
         RET
-KPGDN:  CALL    LMAX
+KPGDN:  LDA     TXTON
+        ORA     A
+        RZ
+        CALL    LMAX
         MOV     B,A
         LDA     LTOP
         ADI     NVIEW-1
@@ -828,7 +841,10 @@ KPGDN:  CALL    LMAX
         MOV     A,B
 KPD1:   STA     LTOP
         JMP     RESHOW
-KPGUP:  LDA     LTOP
+KPGUP:  LDA     TXTON
+        ORA     A
+        RZ
+        LDA     LTOP
         SUI     NVIEW-1
         JNC     KPD1
         XRA     A

@@ -26,6 +26,7 @@
 ;   Z88DEMO.Z88  the menu, the console, the ten still screens
 ;   ZDMONST.Z88  screen A: the CADzilla monster, double buffered
 ;   ZDWORK.Z88   screen B: the window workbench, one buffer
+;   ZDVEC.Z88    screen B's bouncing vectors
 ;   ZDWIN.Z88    the window, its scrolling text and the sketching (A and B)
 ;   ZDTEXT.Z88   the text
 ;   ZILLA.INC    the monster's poses, from tools/mkzilla.py
@@ -1368,6 +1369,7 @@ MSGA0:  DB      "CADzilla attacks -- double buffering (GDBUF, GFLIP), a window (
 MSGB0:  DB      "Window workbench -- one buffer; the window's panel is all of the other",CR,LF
         DB      "  V window  W A S D move  Z size  T its text  N U line  < > page  M smooth",CR,LF
         DB      "  C drawing target  I J K L pen  0-7 color  P polygon  X clear",CR,LF
+        DB      "  B bouncing vectors: frame buffer, window buffer, off  + - speed",CR,LF
         DB      "  O overlays  G grid  H help   Q or ESC: the menu",CR,LF,'$'
 ;
 ; The menu on the monitor: DB color, text, 0
@@ -1504,7 +1506,7 @@ OLDSP:  DS      2
 ; and on the revision A board no board IN or OUT may have its next fetch at
 ; xx70H-77H. After any code change run tools/chkio.py; if it fails, change
 ; the size here as its --pads says.
-        DEFS    4
+        DEFS    8
 ;
         DS      256             ;(screen A nests deeply, and the BIOS adds to it)
 STACK:

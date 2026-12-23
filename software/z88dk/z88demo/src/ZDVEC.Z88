@@ -1,0 +1,347 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Todd Houg
+;
+; ZDVEC.Z88 -- Z88DEMO screen B's bouncing vectors (AUTODEMO's screen 1)
+;
+; Two end points fly about, each on its own random path, and bounce off the
+; edges; the line between them leaves a trail of its last NRING positions.
+; They fly over the base picture (buffer 0) or, inside what the window shows,
+; over the window's picture (buffer 1): VECF.
+;
+; AUTODEMO erases a line in black. Here there is a picture underneath, so
+; the lines are drawn in OMEOR, and drawing one again takes it off. That
+; only works if nothing else changed the pixels meanwhile, so:
+;   - what draws on the same picture (the pen, a polygon) has the trail
+;     taken off before and put back after (VALL twice)
+;   - what clears, moves or resizes the picture drops the trail first
+;     (VDROP); it grows again
+; The ring has the lines where they are in the buffer, so a trail scrolls
+; with the window's text. The end points are relative to the view.
+;
+        INCLUDE "CZ88GFX.INC"
+;
+        PUBLIC  VECF,VINIT,VSTEP,VDROP,VDROPW,VALL
+        EXTERN  RAND,VIEWY,WW,WH,PANCOL
+;
+        SECTION code_user
+;
+NRING   EQU     32              ;the lines on the screen
+;
+; VINIT -- new end points anywhere, no trail
+;
+VINIT:  CALL    VCLR
+        LXI     H,EP0
+        CALL    EPINIT
+        LXI     H,EP1
+;
+; EPINIT -- the mover at HL: a random place and random velocities
+; (X 0-1023, Y 0-511; the first step brings it inside the edges)
+;
+EPINIT: CALL    EPI1
+        CALL    EPI1
+        CALL    NEWVEL
+        JMP     NEWVEL
+EPI1:   PUSH    H
+        CALL    RAND
+        MOV     A,H
+        ANI     1
+        MOV     D,A
+        MOV     E,L
+        POP     H
+STW:    MOV     M,E             ;the word at HL = DE, HL += 2
+        INX     H
+        MOV     M,D
+        INX     H
+        RET
+;
+VCLR:   LXI     H,RCOL
+        MVI     B,NRING
+        XRA     A
+        STA     RIDX
+VCL1:   MOV     M,A
+        INX     H
+        DCR     B
+        JNZ     VCL1
+        RET
+;
+; VSTEP -- one frame: the oldest line off, the end points on, a new line
+;
+VSTEP:  CALL    VBOX
+        CALL    VBEG
+        CALL    VLINE           ;the oldest, if there is one
+        LXI     H,EP0
+        CALL    MOVEEP
+        LXI     H,EP1
+        CALL    MOVEEP
+        CALL    RPTR            ;the new line takes its place
+        LXI     D,EP0
+        CALL    PUTEP
+        LXI     D,EP1
+        CALL    PUTEP
+        LDA     LCOL            ;colors drift through the hues
+        ADI     5
+        STA     LCOL
+        ORI     18H             ;never dark
+        MOV     C,A
+        LDA     VECF            ;what makes that color on the background
+        CPI     2
+        MOV     A,C
+        JNZ     VST1
+        XRI     PANCOL
+VST1:   MOV     C,A
+        CALL    CPTR
+        MOV     M,C
+        CALL    VLINE
+        LXI     H,RIDX
+        CALL    NEXT
+        JMP     VEND
+;
+; VDROP -- take the trail off and forget it. VALL -- draw every line of it:
+; off if it is on, on if it is off. Both do nothing if there is none.
+;
+VDROP:  CALL    VALL
+        JMP     VCLR
+VALL:   LDA     VECF
+        ORA     A
+        RZ
+        CALL    VBEG
+        CALL    VLINES
+        JMP     VEND
+;
+; VDROPW -- for ENSURE, about to move the window's picture: VDROP, if the
+; vectors are on it. Drawing on buffer 1's overlay, before and after.
+;
+VDROPW: LDA     VECF
+        CPI     2
+        RNZ
+        GFRAME
+        GMODE   OMEOR
+        CALL    VLINES
+        GMODE   0
+        GOVL
+        JMP     VCLR
+;
+VLINES: MVI     B,NRING
+VLS1:   PUSH    B
+        CALL    VLINE
+        LXI     H,RIDX
+        CALL    NEXT
+        POP     B
+        DCR     B
+        JNZ     VLS1
+        RET
+;
+; VBEG / VEND -- draw on the vectors' picture in OMEOR / on buffer 0 again
+;
+VBEG:   LDA     VECF
+        DCR     A
+        CALL    CZDRWB
+        GMODE   OMEOR
+        RET
+VEND:   GMODE   0
+        XRA     A
+        JMP     CZDRWB
+;
+; VBOX -- the edges: XMAXV, YMAXV, and VOY, the buffer's Y of the view's 0
+;
+VBOX:   LXI     H,1023
+        SHLD    XMAXV
+        LXI     H,767
+        SHLD    YMAXV
+        LXI     H,0
+        SHLD    VOY
+        LDA     VECF
+        CPI     2
+        RNZ
+        LHLD    WW              ;(altairsim shows 16 pixels less)
+        LXI     D,-17
+        DAD     D
+        SHLD    XMAXV
+        LHLD    WH
+        DCX     H
+        SHLD    YMAXV
+        CALL    VIEWY
+        SHLD    VOY
+        RET
+;
+; NEXT -- the ring index at HL on by one
+;
+NEXT:   MOV     A,M
+        INR     A
+        CPI     NRING
+        JNZ     NXT1
+        XRA     A
+NXT1:   MOV     M,A
+        RET
+;
+; RPTR -- HL -> the ring's line RIDX.  CPTR -- HL -> its color
+;
+RPTR:   LDA     RIDX
+        MOV     L,A
+        MVI     H,0
+        DAD     H
+        DAD     H
+        DAD     H
+        LXI     D,RING
+        DAD     D
+        RET
+CPTR:   LDA     RIDX
+        MOV     E,A
+        MVI     D,0
+        LXI     H,RCOL
+        DAD     D
+        RET
+;
+; PUTEP -- the end point at DE to the ring at HL, Y in the buffer's terms
+;
+PUTEP:  LDAX    D               ;X
+        MOV     M,A
+        INX     D
+        INX     H
+        LDAX    D
+        MOV     M,A
+        INX     D
+        INX     H
+        PUSH    H
+        XCHG
+        CALL    CZLDW           ;DE = Y
+        LHLD    VOY
+        DAD     D
+        XCHG
+        POP     H
+        JMP     STW
+;
+; VLINE -- draw the ring's line RIDX, if there is one
+;
+VLINE:  CALL    CPTR
+        MOV     A,M
+        ORA     A
+        RZ
+        CALL    CZCOL
+        CALL    RPTR
+        CALL    CZLDW           ;DE = x0
+        PUSH    D
+        CALL    CZLDW           ;DE = y0
+        XTHL                    ;HL = x0, the pointer on the stack
+        CALL    CZMOVE
+        POP     H
+        CALL    CZLDW
+        PUSH    D
+        CALL    CZLDW
+        XTHL
+        CALL    CZLINE
+        POP     H
+        RET
+;
+; A mover is four words: X, Y, VX, VY. MOVEEP moves the one at HL a step
+; inside 0..XMAXV, 0..YMAXV. When one axis bounces, the other gets a new
+; random velocity too: a new path.
+;
+MOVEEP: SHLD    EPP
+        LHLD    XMAXV
+        XCHG
+        LHLD    EPP
+        CALL    MOVEA
+        JNC     MEP1
+        LHLD    EPP
+        LXI     D,6
+        DAD     D
+        CALL    NEWVEL          ;X bounced: new VY
+MEP1:   LHLD    YMAXV
+        XCHG
+        LHLD    EPP
+        INX     H
+        INX     H
+        CALL    MOVEA
+        RNC
+        LHLD    EPP
+        LXI     D,4
+        DAD     D
+;
+; NEWVEL -- the word at HL = a random velocity, either way; HL += 2
+;
+NEWVEL: PUSH    H
+        CALL    RAND
+        MOV     A,H
+        ANI     1
+        POP     H
+        CALL    SPEED
+        JMP     STW
+;
+; SPEED -- DE = a random speed, 6 to 36; minus that if A = 1. Keeps HL
+;
+SPEED:  PUSH    H
+        MOV     E,A
+        CALL    RAND            ;(preserves DE)
+        MOV     A,L
+        POP     H
+        ANI     15
+        ADI     3
+        ADD     A
+        DCR     E               ;Z if A was 1
+        MOV     E,A
+        MVI     D,0
+        RNZ
+        CMA
+        INR     A
+        MOV     E,A
+        DCR     D
+        RET
+;
+; MOVEA -- one axis: HL -> the position, its velocity 4 bytes on, DE = the
+; largest position. Past 0 or DE: on that edge, with a new random speed
+; away from it, and CY.
+;
+MOVEA:  PUSH    H
+        PUSH    D
+        MOV     E,M
+        INX     H
+        MOV     D,M             ;DE = the position
+        INX     H
+        INX     H
+        INX     H
+        MOV     A,M
+        INX     H
+        MOV     H,M
+        MOV     L,A
+        DAD     D
+        XCHG                    ;DE = the new one
+        POP     H               ;HL = the largest
+        MOV     A,D
+        ORA     A
+        MVI     A,0             ;(away from 0: plus)
+        JM      MVA1
+        MOV     A,L
+        SUB     E
+        MOV     A,H
+        SBB     D
+        JC      MVA2
+        POP     H
+        CALL    STW
+        ORA     A
+        RET
+MVA1:   LXI     H,0
+        JMP     MVA3
+MVA2:   MVI     A,1
+MVA3:   XCHG                    ;DE = the edge
+        POP     H
+        CALL    STW
+        INX     H
+        INX     H
+        CALL    SPEED
+        CALL    STW
+        STC
+        RET
+;
+VECF:   DB      0               ;0 none, 1 the base picture, 2 the window's
+EP0:    DS      8
+EP1:    DS      8
+EPP:    DW      0
+XMAXV:  DW      0
+YMAXV:  DW      0
+VOY:    DW      0
+LCOL:   DB      0
+RIDX:   DB      0               ;the oldest line, the next to be replaced
+RCOL:   DS      NRING           ;the lines' colors, 0 = none
+RING:   DS      NRING*8         ;x0,y0,x1,y1
+;
